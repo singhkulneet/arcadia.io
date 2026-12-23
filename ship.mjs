@@ -7,6 +7,7 @@ const BUILT = ['games.html', 'docs']
 
 git('checkout', '--', ...BUILT)
 if (git('status', '--porcelain')) { console.error('Commit your source changes first (not games.html or docs/).'); process.exit(1) }
+git('config', 'core.hooksPath', '.githooks') // checks for secrets before every push
 fetchMain()
 if (git('log', 'origin/main..HEAD', '--format=%h', '--', ...BUILT)) { console.error('An unpushed commit of yours contains games.html or docs/. Take them out of it first.'); process.exit(1) }
 
@@ -17,6 +18,7 @@ for (let i = 0; i < 6; i++) {
   git('add', '-A', ...BUILT)
   const built = git('status', '--porcelain') !== ''
   if (built) git('commit', '-m', 'Rebuild games.html and the site' + (process.env.SHIP_TRAILER ? '\n\n' + process.env.SHIP_TRAILER : ''))
+  execFileSync('node', ['check-secrets.mjs', '--outgoing'], { stdio: 'inherit' }) // stops here if there's a key in it
   try { git('push', 'origin', 'HEAD:main'); console.log('On main as ' + git('rev-parse', '--short', 'HEAD')); process.exit(0) } catch (e) {
     if (built) git('reset', '-q', '--hard', 'HEAD~1') // drops only the rebuild commit made just above
     if (!/rejected|fetch first|non-fast-forward/.test(String(e.stderr))) throw e

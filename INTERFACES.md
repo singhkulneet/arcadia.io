@@ -12,6 +12,9 @@ and retries if another thread got there first. Set `ready: true` in your index.j
 menu says "Coming soon". Every push goes live on the person's site, so ship only what runs.
 To reuse another game's code, import it from its folder (`../neon-apex/city.js`) and tell that game's thread you depend on it.
 
+Never put a key, token or password in the code, a test, a commit message or a URL: the repo and site are public. A check runs before
+every push and stops it if it finds one. Don't bypass it with `--no-verify`.
+
 ## Bar for look and difficulty
 
 - The person wants high fidelity: "make them a bit more high fidelity". Use lighting with real falloff, rim light, soft shadows or

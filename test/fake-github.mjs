@@ -2,9 +2,10 @@
 import { createHash } from 'node:crypto'
 
 export class FakeGitHub {
-  constructor({ isPrivate = true } = {}) { this.files = new Map(); this.blobs = new Map(); this.commits = []; this.isPrivate = isPrivate; this.offline = false; this.token = 'github_pat_test_0123456789abcdef' }
+  constructor({ isPrivate = true } = {}) { this.files = new Map(); this.blobs = new Map(); this.commits = []; this.requests = []; this.isPrivate = isPrivate; this.offline = false; this.token = 'github_pat_test_0123456789abcdef' }
 
   handle(method, url, headers, body) {
+    this.requests.push(url + ' ' + (body ? body + Buffer.from(JSON.parse(body).content || '', 'base64') : ''))
     const { pathname } = new URL(url)
     const reply = (status, json) => ({ status, body: typeof json === 'string' ? json : JSON.stringify(json) })
     if ((headers.authorization || headers.Authorization) !== `Bearer ${this.token}`) return reply(401, {})

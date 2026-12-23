@@ -23,7 +23,7 @@ function makeDevice(name, hub) {
   const sync = new Sync(['neon-apex'])
   const save = (cash, slot = 'auto') => S.writeSave('neon-apex', slot, { data: { cash }, difficulty: 'fun', summary: `$${cash}`, playSeconds: 5, saveVersion: 1 })
   const cash = (slot = 'auto') => { const s = S.getSave('neon-apex', slot); return s && s.data.cash }
-  return { S, sync, save, cash, connect: () => sync.connect('me/arcadia-saves', hub.token), conflicts: () => Object.keys(S.conflicts()) }
+  return { storage: m, S, sync, save, cash, connect: () => sync.connect('me/arcadia-saves', hub.token), conflicts: () => Object.keys(S.conflicts()) }
 }
 async function pair() {
   const hub = new FakeGitHub(), phone = makeDevice('iPhone', hub), mac = makeDevice('Mac', hub)
@@ -39,6 +39,17 @@ test('a save moves from one device to the other and back', async () => {
   phone.save(300); phone.save(310); await phone.sync.run(); await mac.sync.run()
   assert.equal(mac.cash(), 310)
   assert.deepEqual(mac.conflicts(), [])
+})
+
+test('the access key never leaves the device except as the request header', async () => {
+  const { hub, phone } = await pair()
+  phone.save(1, '1'); await phone.sync.run()
+  assert.ok(hub.requests.length > 5)
+  for (const r of hub.requests) assert.ok(!r.includes(hub.token) && r.startsWith('https://api.github.com/'), 'no key in a URL or a body')
+  for (const text of hub.blobs.values()) assert.ok(!text.includes(hub.token), 'no key in a synced save')
+  assert.ok(!JSON.stringify(phone.S.getSave('neon-apex', '1')).includes(hub.token), 'no key in an exported save')
+  phone.sync.disconnect()
+  assert.ok(![...phone.storage.values()].some(v => v.includes(hub.token)), 'stopping sync erases the key')
 })
 
 test('nothing is written when nothing changed', async () => {
