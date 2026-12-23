@@ -4,11 +4,12 @@ import { settings, setSetting, device, renameDevice, reducedMotion, DIFFICULTIES
 import { storageWorks, uid } from '../core/store.js'
 import { audio } from '../core/audio.js'
 import { titleOf } from './catalog.js'
+import { versionLine } from './version.js'
 import { offline, offlineText, onOffline } from './offline.js'
 
 export const saveLine = s => [s.summary, `${s.device.id === device.id ? 'this device' : s.device.name}, ${ago(s.savedAt)}`].filter(Boolean).join(' · ')
 const panel = (title, close, ...body) => h('div.sheet', { role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
-  h('header', h('h2', title), h('button.quiet', { onclick: () => { audio.play('back'); close() } }, 'Close')), h('div.body', body))
+  h('header', h('h2', title), h('button.quiet', { onclick: () => { audio.play('back'); close() } }, 'Close')), h('div.body', body, versionLine()))
 
 // ---- export and import
 function fileName(rec) { return `arcadia-${rec.game}-${rec.slot === 'auto' ? 'autosave' : 'slot' + rec.slot}.json` }
@@ -142,26 +143,56 @@ export const NEW_REPO = 'https://github.com/new?name=arcadia-saves&visibility=pr
 export const NEW_KEY = 'https://github.com/settings/personal-access-tokens/new?name=Arcadia%20saves&contents=write&expires_in=366'
 const link = (href, text) => h('a', { href, target: '_blank', rel: 'noopener noreferrer' }, text)
 
+/** One line for the top of the sync menu, the pause screen and the cloud button's label. */
+export function syncText(sync) {
+  if (!sync.config) return 'Sync is off'
+  if (sync.state === 'busy') return 'Syncing…'
+  if (sync.state === 'error') return 'Sync needs attention'
+  const last = sync.lastOk ? `Last synced ${ago(sync.lastOk)}` : 'Not synced yet'
+  return sync.state === 'offline' ? `Offline. ${last}` : last
+}
+
+export function openSync({ sync, onSynced }) {
+  openLayer(close => panel('Sync', close, syncSection(sync, onSynced)), { className: 'dim' })
+}
+
+function savesStatus(gameIds) {
+  const waiting = S.conflicts(), rows = []
+  for (const g of gameIds) {
+    const saves = S.listSaves(g).filter(x => x.save)
+    if (!saves.length) continue
+    const newest = Math.max(...saves.map(x => x.save.savedAt))
+    const state = saves.some(x => waiting[`${g}/${x.slot}`]) ? 'Two versions, choose one' : S.SLOTS.some(s => S.isDirty(g, s)) ? 'Waiting to sync' : 'Synced'
+    rows.push(h('tr', h('td', titleOf(g)), h('td', `Saved ${ago(newest)}`), h('td' + (state === 'Synced' ? '.good' : '.wait'), state)))
+  }
+  return rows.length ? h('table', rows) : h('p.dimtext', 'No saves on this device yet.')
+}
+
 function syncSection(sync, onSynced) {
-  const box = h('section.sync')
+  const box = h('section')
   const draw = () => {
-    if (!box.isConnected && box.dataset.on) { off(); return }
+    if (!box.isConnected && box.dataset.on) { off(); clearInterval(clock); return }
     const cfg = sync.config
-    const status = { busy: 'Syncing…', offline: 'You’re offline. Saves stay on this device and sync later.', error: sync.error }[sync.state] || (sync.lastOk ? `Last synced ${ago(sync.lastOk)}.` : 'Not synced yet.')
     if (cfg) {
-      box.replaceChildren(h('h3', 'Sync between devices'),
-        h('p', `Saves sync to ${cfg.repo}${cfg.public ? ', which is public' : ''}. `, status),
+      const at = sync.lastOk ? new Date(sync.lastOk).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' }) : ''
+      const more = { busy: '', offline: 'Your saves are safe on this device and sync when you’re back online.', error: sync.error }[sync.state] ?? ''
+      const had = document.activeElement && box.contains(document.activeElement) ? document.activeElement.textContent : null
+      box.replaceChildren(h('div', h('p.lead', syncText(sync)), at ? h('p.dimtext', at) : ''),
+        more ? h('p' + (sync.state === 'error' ? '.error' : ''), more) : '',
+        savesStatus(sync.gameIds),
+        h('p.dimtext', `Saves go to ${cfg.repo}${cfg.public ? ', which is public' : ''}. They sync when you open Arcadia, at checkpoints, and when you leave a game.`),
         h('div.row', h('button', { disabled: sync.state === 'busy', async onclick() { await sync.run(); onSynced() } }, 'Sync now'),
           h('button.quiet', { async onclick() {
             if (await ask('Stop syncing on this device?', 'Your saves stay here and on GitHub. The access key is removed from this device.', [{ label: 'Cancel' }, { label: 'Stop syncing', value: true, danger: true }])) { sync.disconnect(); draw() }
           } }, 'Stop syncing')))
+      if (had) { const again = [...box.querySelectorAll('button')].find(b => b.textContent === had && !b.disabled); if (again) again.focus() }
       return
     }
     if (box.querySelector('form')) return // keep what's being typed
     const repo = h('input', { type: 'text', value: owner ? `${owner}/arcadia-saves` : '', placeholder: 'yourname/arcadia-saves', autocomplete: 'off', autocapitalize: 'off', spellcheck: false })
     const key = h('input', { type: 'password', autocomplete: 'off', placeholder: 'github_pat_…' })
     const error = h('p.error', { role: 'alert' }), go = h('button.primary', { type: 'submit' }, 'Connect')
-    box.replaceChildren(h('h3', 'Sync between devices'),
+    box.replaceChildren(h('p.lead', 'Sync is off'),
       h('p', 'Games autosave at every checkpoint. Connect a GitHub repo and each of those saves goes there too, so you can pick up on another device. Do this once on each device.'),
       h('ol', h('li', link(NEW_REPO, 'Create a repo for saves'), ', once for all devices. Private is best: in a public one, anyone can see your saves.'),
         h('li', link(NEW_KEY, 'Create an access key'), '. Under Repository access choose “Only select repositories” and pick that repo. Contents should already say “Read and write”.'),
@@ -176,12 +207,13 @@ function syncSection(sync, onSynced) {
       h('p.dimtext', 'The key is stored only on this device. Anyone who can unlock this device could use it, so limit it to the saves repo.'))
   }
   const off = sync.onChange(() => draw())
+  const clock = setInterval(draw, 20000) // keeps “5 minutes ago” true
   draw(); setTimeout(() => { box.dataset.on = 1 })
   return box
 }
 
-export function openSettings({ sync, onSynced, inGame, at }) {
-  const layer = openLayer(close => {
+export function openSettings({ openSyncMenu }) {
+  openLayer(close => {
     const qnote = h('p.dimtext', QUALITY_NOTE[settings.quality])
     const offlineBox = h('p')
     const showOffline = () => { const [a, b] = offlineText(); offlineBox.replaceChildren(h('b', a + '. '), b) }
@@ -193,11 +225,9 @@ export function openSettings({ sync, onSynced, inGame, at }) {
         field('Reduce flashes and shaking', check('reducedMotion', reducedMotion())), field('Show frame rate', check('showFps'))),
       h('section', h('h3', 'Sound'), field('Music', slider('music', 0, 1, 0.05)), field('Effects', slider('sfx', 0, 1, 0.05, () => audio.play('coin'))), field('Mute everything', check('muted'))),
       h('section', h('h3', 'Touch controls'), field('Button size', slider('touchScale', 0.75, 1.4, 0.05)), field('Button visibility', slider('touchOpacity', 0.15, 1, 0.05)), field('Swap left and right', check('touchSwap')), field('Vibration', check('haptics'), h('p.dimtext', 'iPhone browsers don’t allow vibration from a page.'))),
-      inGame ? null : syncSection(sync, onSynced),
+      openSyncMenu ? h('section', h('h3', 'Saves'), h('div.row', h('button', { onclick: openSyncMenu }, 'Sync between devices'))) : null,
       h('section', h('h3', 'This device'), field('Name shown on saves', name), h('p', offlineBox),
         storageWorks() ? null : h('p.error', 'This browser window can’t keep saves. Leave private browsing, or export your save before you close it.')),
       h('section', h('h3', 'About'), h('p.dimtext', 'Every game, character, city and sound here is original. Set in the B612 typeface (SIL Open Font License). 3D by three.js (MIT License).')))
   }, { className: 'dim' })
-  const target = at && layer.el.querySelector(at)
-  if (target) target.scrollIntoView({ block: 'start' })
 }

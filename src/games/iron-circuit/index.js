@@ -373,7 +373,6 @@ async function create(ctx) {
 
 export default {
   id: 'iron-circuit',
-  ready: true,
   saveVersion: 1,
   newSave,
   describe: d => d.arcade ? `Ladder: ${fighterById(d.arcade.fighter).name.split(' ')[0]}, fight ${d.arcade.rung + 1} of ${LADDER}` : `${d.wins || 0} wins, ${Object.keys(d.cleared || {}).length} of ${FIGHTERS.length} ladders`,

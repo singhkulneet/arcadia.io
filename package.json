@@ -1,12 +1,13 @@
 {
   "name": "arcadia",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "description": "Five original browser games that play offline",
   "scripts": {
     "build": "node build.mjs",
     "prepare": "git config core.hooksPath .githooks || exit 0",
+    "new-game": "node new-game.mjs",
     "check-secrets": "node check-secrets.mjs",
     "ship": "node ship.mjs",
     "dev": "node build.mjs --dev",

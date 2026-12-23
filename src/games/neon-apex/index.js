@@ -354,7 +354,6 @@ function create(ctx) {
 
 export default {
   id: 'neon-apex',
-  ready: true,
   saveVersion: 1,
   newSave,
   describe(d) { const n = Object.keys(d.done || {}).length; return `${n}/${EVENTS.length} events, $${(d.cash || 0).toLocaleString('en')}`; },

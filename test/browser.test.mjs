@@ -97,6 +97,32 @@ test('every finished game starts, runs, and gives its canvas back', async () => 
   assert.deepEqual(outside, []); await ctx.close()
 })
 
+test('every menu, and every menu inside a game, shows the version', async () => {
+  const { ctx, page } = await open(FILE, { viewport: { width: 640, height: 360 } })
+  const real = /Version 1\.\w+ · \S+ · \w+ \d+, \d{4}/
+  assert.match(await page.textContent('.menu > .version'), real)
+  for (const [open, sheet] of [['text=Settings', '[aria-label=Settings]'], ['[aria-label^="Sync."]', '[aria-label=Sync]'], ['.actions >> text=Saves', '[aria-label$=saves]']]) {
+    await page.click(open); assert.match(await page.textContent(`.sheet${sheet} .version`), real); await page.keyboard.press('Escape')
+  }
+  await page.click('.big'); await page.waitForFunction(() => window.__shell.session && window.__shell.session.running, null, { timeout: 60000 })
+  assert.equal(await page.isVisible('#stage > .version'), true, 'on a game\'s title menu')
+  await page.keyboard.press('Escape'); assert.match(await page.textContent('.pause .version'), real)
+  await page.click('text=Back to menu'); await pick(page); await page.click('.big'); await page.waitForFunction(() => window.__shell.session && window.__shell.session.running)
+  assert.equal(await page.isVisible('#stage > .version'), false, 'not over the play')
+  await ctx.close()
+})
+
+test('the list can be narrowed, and a long list still works', async () => {
+  const { ctx, page, errors } = await open(FILE + '#many')
+  const count = () => page.locator('.window').count(), all = await count()
+  await page.click('.chips >> text=Racing')
+  assert.ok(await count() > 1 && await count() < all)
+  await page.click('.chips >> text=All'); assert.equal(await count(), all)
+  await page.locator('.window').nth(all - 1).click()
+  assert.equal(await page.locator('.window').nth(all - 1).getAttribute('aria-pressed'), 'true')
+  assert.deepEqual(errors, []); await ctx.close()
+})
+
 test('touch buttons and stick drive the game', async () => {
   const { ctx, page } = await open(FILE, { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true })
   await page.tap('.window:last-child'); await page.tap('.big'); await page.waitForFunction(() => window.__shell.session && window.__shell.session.running)
@@ -116,6 +142,10 @@ test('touch buttons and stick drive the game', async () => {
   await page.waitForTimeout(80)
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   assert.ok(Math.abs(await page.evaluate(() => __shell.session.canvas.getContext('2d').looked) - 60) < 16, 'dragging the free right side looks around')
+  await page.evaluate(() => { const s = __shell.session; s.stopLoop(); const c = s.canvas, f = (t, id, x) => c.dispatchEvent(new PointerEvent(t, { pointerId: id, clientX: x, clientY: 9, bubbles: true })); f('pointerdown', 71, 10); f('pointerdown', 72, 700); f('pointerup', 72, 700); s.step() })
+  assert.deepEqual(await page.evaluate(() => __shell.input.touches.map(t => [t.x, t.fresh, t.up])), [[10, true, false], [700, true, true]], 'two fingers at once, and a tap too quick to miss')
+  await page.evaluate(() => __shell.session.step()); assert.equal(await page.evaluate(() => __shell.input.touches.length), 1)
+  await page.evaluate(() => __shell.session.startLoop())
   await page.tap('.pausebtn'); await page.waitForSelector('text=Paused')
   await ctx.close()
 })
@@ -124,8 +154,8 @@ test('two devices sync, and a conflict asks which save to keep', async () => {
   const hub = new FakeGitHub()
   const a = await open(FILE, {}, hub), b = await open(FILE, {}, hub)
   const connect = async p => {
-    await p.click('header >> text=Settings'); await p.fill('[placeholder*=arcadia-saves]', 'me/arcadia-saves'); await p.fill('[type=password]', hub.token)
-    await p.click('button:text-is("Connect")'); await p.waitForSelector('text=Saves sync to me/arcadia-saves'); await p.click('text=Close')
+    await p.click('[aria-label^="Sync."]'); await p.fill('[placeholder*=arcadia-saves]', 'me/arcadia-saves'); await p.fill('[type=password]', hub.token)
+    await p.click('button:text-is("Connect")'); await p.waitForSelector('text=Last synced just now'); await p.click('text=Close')
   }
   await playSandbox(a.page); await collect(a.page, 5); await a.page.keyboard.press('Escape'); await a.page.click('text=Back to menu')
   await connect(a.page); await connect(b.page)
@@ -135,18 +165,18 @@ test('two devices sync, and a conflict asks which save to keep', async () => {
   await collect(a.page, 1); await a.page.waitForSelector('.toast:text-is("Saved")')
   const t = Date.now(); while (hub.commits.length === before && Date.now() - t < 18000) await a.page.waitForTimeout(200)
   assert.ok(hub.commits.length > before, 'a checkpoint reaches GitHub while the game is still running')
-  await collect(a.page, -1); await a.page.keyboard.press('Escape'); await a.page.click('text=Back to menu'); await a.page.waitForSelector('text=Saves synced')
+  await collect(a.page, -1); await a.page.keyboard.press('Escape'); await a.page.click('text=Back to menu'); await a.page.waitForSelector('.sign >> text=/Last synced/')
   await b.page.evaluate(() => window.dispatchEvent(new Event('online'))); await b.page.waitForTimeout(500)
   const leave = async (p, n) => { await playSandbox(p); await collect(p, n); await p.keyboard.press('Escape'); await p.click('text=Back to menu') }
   await b.ctx.route('https://api.github.com/**', r => r.abort())
   await leave(b.page, 1)
-  await leave(a.page, 2); await a.page.waitForSelector('text=Saves synced')
+  await leave(a.page, 2); await a.page.waitForSelector('.sign >> text=/Last synced/')
   await b.ctx.unroute('https://api.github.com/**'); await b.ctx.route('https://api.github.com/**', async r => { const q = r.request(), h = { 'access-control-allow-origin': '*' }; r.fulfill({ ...hub.handle(q.method(), q.url(), await q.allHeaders(), q.postData()), headers: h }) })
   await b.page.evaluate(() => window.dispatchEvent(new Event('online')))
   await b.page.waitForSelector('text=Which save do you want to keep?')
   if (process.env.SHOTS) await b.page.screenshot({ path: '/tmp/conflict.png' })
   await b.page.click('text=/Keep both, put/')
-  await b.page.waitForSelector('text=Saves synced')
+  await b.page.waitForSelector('.sign >> text=/Last synced/')
   assert.match(await b.page.textContent('.big'), /6 dots/)
   await b.page.click('text=Saves >> visible=true >> nth=-1')
   await b.page.waitForSelector('text=7 dots')

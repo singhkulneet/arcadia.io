@@ -8,8 +8,8 @@ If a game needs a change here, message the "Build game menu and offline saves" t
 
 Clone singhkulneet/arcadia.io, `npm install`, `npm run dev` (builds dist/dev.html). Work only in `src/games/<your id>/`.
 Commit your source, but never `games.html` or `docs/`, then run `npm run ship`: it rebases on main, rebuilds those two and pushes,
-and retries if another thread got there first. Set `ready: true` in your index.js when the game is worth playing; until then the
-menu says "Coming soon". Every push goes live on the person's site, so ship only what runs.
+and retries if another thread got there first. Set `ready: true` in your info.js when the game is worth playing; until then the
+menu says "Soon". Every push goes live on the person's site, so ship only what runs.
 To reuse another game's code, import it from its folder (`../neon-apex/city.js`) and tell that game's thread you depend on it.
 
 Never put a key, token or password in the code, a test, a commit message or a URL: the repo and site are public. A check runs before
@@ -34,16 +34,37 @@ every push and stops it if it finds one. Don't bypass it with `--no-verify`.
 - Plain ES modules, bundled by esbuild into ONE classic script. `three` 0.188.0 is available: `import * as THREE from 'three'`.
 - No network, no fetch, no external files, no `eval`, no workers from URLs. Make art and sound in code.
   Small binaries may be imported (`import url from './x.webp'` gives a data: URL). Aim for under 1.5 MB per game.
-- No work at import time beyond declaring constants. All five games are in the bundle and only one may cost anything.
 - Everything original: names, characters, cars, places, music.
 - Do not add your own `requestAnimationFrame` loop, key/touch/gamepad listeners, `AudioContext`, or `localStorage` use.
+
+## Adding a game
+
+    npm run new-game my-game "My Game"
+
+makes `src/games/my-game/` with a small game that already runs. Every folder with an `info.js` is in the menu; no shared file needs editing.
+
+`info.js` is what the menu shows, and the only part that loads with it: `title`, `kind`, `text`, `category` (see `CATEGORIES` in
+`src/shell/catalog.js`), `players`, `orientation`, `order`, `ready`, and `art`, an SVG from the helpers in `src/shell/art-kit.js`.
+`index.js` is the game. Its code doesn't run until someone plays it, so a long list of games costs the menu nothing.
+
+- `players: { min: 2, max: 8, on: 'both' }`: leave `min` out if it can be played alone. `on: 'touch'` puts it under "With a friend" on touchscreens, `'computer'` on computers, `'both'` on both.
+- `orientation: 'portrait'` or `'any'` changes which way a phone has to be held. The default is `'landscape'`.
+- Two people on one touchscreen: give the control set `touches: true` and read `input.touches`, a list of every finger on the canvas:
+  `{ id, x, y, startX, startY, fresh, up }` in CSS pixels. `fresh` is true for one update, and `up` when it has lifted. A mouse counts as one finger.
+  Handle drags this way rather than with your own listeners, so pausing and quick taps work. For taps on a map or board, a click
+  handler on elements in `ctx.ui` is fine too.
+- Two people with sticks and buttons on one touchscreen: `touch: { seats: [{ left, right }, { left, right }] }`, each seat written like
+  a normal touch spec with its own action names. Each gets half the screen, side by side; add `facing: 'ends'` for a phone held
+  upright between two people, where the far half is turned around and "up" on its stick is away from that player.
+- `pause: 'side'` on a control set moves the pause button to the middle of the right edge. The default is the top right corner.
+- Up to four controllers: `pad`, `pad2`, `pad3`, `pad4` on actions and axes. `input.padCount` says how many are connected.
+- The version line shows by itself whenever the current control set has `ui: true`. Keep the bottom 18 px of your menus clear.
 
 ## A game module: `src/games/<id>/index.js`
 
 ```js
 export default {
   id: 'neon-apex',               // folder name, save key. Never change it.
-  ready: true,                   // false = shown in the menu as "Coming soon"
   saveVersion: 1,
   newSave() { return { cash: 0 } },          // plain JSON data
   migrate(data, fromVersion) { return data },// optional, called when an older save loads
@@ -52,8 +73,6 @@ export default {
   async create(ctx) { return instance },     // build the world; a loading screen shows meanwhile
 }
 ```
-
-Title, tagline and menu art live in `src/shell/catalog.js` (shell-owned).
 
 ### instance
 

@@ -1,12 +1,43 @@
-import { art } from './art.js'
+// Every folder in src/games/ that has an info.js, found at build time. Adding a game means adding a folder.
+import found from 'games:all'
 
-export const catalog = [
-  { id: 'neon-apex', title: 'Neon Apex', kind: 'Street racing', text: 'Drift a rain-soaked city at night, outrun rival crews and the police, and spend your winnings on the car.' },
-  { id: 'iron-circuit', title: 'Iron Circuit', kind: 'One-on-one fighter', text: 'Six fighters, each with their own style, combos and super move. Play the computer or a friend beside you.' },
-  { id: 'ruckus-isles', title: 'Ruckus Isles', kind: 'Platform brawler', text: 'Up to four fighters knock each other off floating islands. The harder you get hit, the further you fly.' },
-  { id: 'skytether', title: 'Skytether', kind: 'Swinging hero', text: 'A masked courier swings between towers on energy tethers, runs up walls and stops crimes on the way.' },
-  { id: 'saltwater-city', title: 'Saltwater City', kind: 'Open-world crime', text: 'Roam a beach city on foot or by car. Take jobs, buy things, and see how much trouble you can get away with.' },
-].map(g => ({ ...g, art: art[g.id]() }))
+/** Menu groups, in the order their buttons appear. A game names one in its info.js. */
+export const CATEGORIES = {
+  racing: 'Racing',
+  fighting: 'Fighting',
+  action: 'Action',
+  strategy: 'Strategy',
+  duel: 'Duels',
+  party: 'Party',
+  classic: 'Classics',
+}
 
-if (__DEV__) catalog.push({ id: 'sandbox', title: 'Sandbox', kind: 'Developer test', text: 'Reference game for the shared interfaces.', art: '' })
-export const titleOf = id => (catalog.find(g => g.id === id) || { title: id }).title
+export const catalog = found
+  .sort((a, b) => a.order - b.order || a.title.localeCompare(b.title))
+  .map(g => ({ ...g, art: g.art() }))
+
+if (__DEV__ && location.hash.includes('many')) { // see how the menu copes with a long list
+  const cats = Object.keys(CATEGORIES)
+  for (let i = 0; i < 18; i++) catalog.push({ ...catalog[i % 5], id: 'copy-' + i, title: `${catalog[i % 5].title} ${i + 2}`, category: cats[i % 7], players: i % 3 ? { max: 1 } : { max: 2, on: 'both' }, ready: i % 4 > 0 })
+}
+
+export const infoOf = id => catalog.find(g => g.id === id)
+export const titleOf = id => (infoOf(id) || { title: id }).title
+
+const TOUCH = matchMedia('(pointer: coarse)').matches
+/** Can two people play this on the device in front of them? */
+export const playableTogether = g => g.players.max > 1 && (g.players.on === 'both' || !g.players.on || (g.players.on === 'touch') === TOUCH)
+export function playersText(g) {
+  if (g.players.max < 2) return '1 player'
+  const { min = 1, max } = g.players, count = min === max ? `${max} players` : `${min} to ${max} players`
+  return count + (playableTogether(g) ? '' : g.players.on === 'computer' ? ' on a computer' : ' on a touchscreen')
+}
+
+/** The buttons above the games. Each one appears only when it would narrow the list to two games or more. */
+export function filters(recent) {
+  const all = [['all', 'All', () => true]]
+  const rest = [['together', 'With a friend', playableTogether], ...Object.entries(CATEGORIES).map(([id, label]) => [id, label, g => g.category === id])]
+    .filter(([id, , test]) => { const n = catalog.filter(test).length; return (n > 1 || (id === 'together' && n)) && n < catalog.length })
+  if (catalog.length > 6 && recent.length > 1) all.push(['recent', 'Recent', g => recent.includes(g.id)])
+  return rest.length ? [...all, ...rest] : all
+}

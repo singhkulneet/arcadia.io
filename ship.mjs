@@ -8,6 +8,7 @@ const BUILT = ['games.html', 'docs']
 git('checkout', '--', ...BUILT)
 if (git('status', '--porcelain')) { console.error('Commit your source changes first (not games.html or docs/).'); process.exit(1) }
 git('config', 'core.hooksPath', '.githooks') // checks for secrets before every push
+if (git('rev-parse', '--is-shallow-repository') === 'true') git('fetch', '--unshallow', 'origin') // the version number counts commits
 fetchMain()
 if (git('log', 'origin/main..HEAD', '--format=%h', '--', ...BUILT)) { console.error('An unpushed commit of yours contains games.html or docs/. Take them out of it first.'); process.exit(1) }
 

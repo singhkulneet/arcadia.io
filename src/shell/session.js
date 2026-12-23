@@ -4,14 +4,15 @@ import { QualityGovernor, measureView, publicSettings } from '../core/quality.js
 import { settings, difficultyFor, onSetting } from '../core/settings.js'
 import { writeSave, getSave, StorageFull } from '../core/saves.js'
 import { h, toast } from './dom.js'
+import { versionLine } from './version.js'
 
 const STEP = 1 / 60
 
 /** One running game: canvas, frame loop, autosave. Nothing of it survives destroy(). */
 export class Session {
   /** save: a save record to continue from, or null for a new game. */
-  constructor(game, { save, input, onPause, onExit, onCrash }) {
-    Object.assign(this, { game, input, onPause, onExit, onCrash })
+  constructor(game, info, { save, input, onPause, onExit, onCrash }) {
+    Object.assign(this, { game, info, input, onPause, onExit, onCrash })
     this.difficulty = difficultyFor(game.id)
     let data = save ? structuredClone(save.data) : game.newSave()
     const version = save ? save.saveVersion : game.saveVersion
@@ -32,7 +33,8 @@ export class Session {
     this.touchRoot = h('div.touch')
     this.pauseButton = h('button.pausebtn', { 'aria-label': 'Pause', tabIndex: -1, onclick: () => this.onPause() }, h('i'), h('i'))
     this.fpsEl = h('div.fps', { hidden: !settings.showFps })
-    stage.replaceChildren(this.canvas, this.ui, this.touchRoot, this.pauseButton, this.fpsEl)
+    this.versionEl = versionLine()
+    stage.replaceChildren(this.canvas, this.ui, this.touchRoot, this.pauseButton, this.fpsEl, this.versionEl)
     this.touch = new TouchControls(this.touchRoot, this.input)
 
     this.governor = new QualityGovernor(q => this.applyQuality(q))
@@ -69,6 +71,8 @@ export class Session {
     if (!set) throw new Error(`No control set "${name}"`)
     this.input.use(set)
     this.touch.build(set.touch)
+    this.pauseButton.classList.toggle('at-side', set.pause === 'side')
+    this.versionEl.hidden = !set.ui // in a game's menus, not over the play
   }
 
   applyQuality(q) {
@@ -78,10 +82,13 @@ export class Session {
     this.instance.resize(this.view)
   }
 
-  /** Games are played sideways: on a phone held upright, wait. */
+  /** Most games are played sideways. On a phone held the wrong way, wait. */
   checkOrientation() {
-    this.held = this.view.portrait && this.view.w < 600 && matchMedia('(pointer: coarse)').matches
-    document.documentElement.toggleAttribute('data-turn', this.held)
+    const want = this.info.orientation || 'landscape'
+    const phone = Math.min(this.view.w, this.view.h) < 600 && matchMedia('(pointer: coarse)').matches
+    this.held = phone && want !== 'any' && this.view.portrait !== (want === 'portrait')
+    if (this.held) document.documentElement.dataset.turn = want === 'portrait' ? 'Hold your phone upright to play' : 'Turn your phone sideways to play'
+    else delete document.documentElement.dataset.turn
     if (this.held) this.stopLoop(); else if (this.running) this.startLoop()
   }
 
@@ -186,7 +193,7 @@ export class Session {
     audio.song(null)
     window.removeEventListener('resize', this.onResize)
     if (this.offSetting) this.offSetting()
-    document.documentElement.removeAttribute('data-turn')
+    delete document.documentElement.dataset.turn
     try { if (this.instance) this.instance.destroy() } catch (e) { console.error(e) }
     // iOS allows few live WebGL contexts and frees them late, so give this one back now.
     const gl = this.canvas && (this.canvas.getContext('webgl2') || this.canvas.getContext('webgl'))

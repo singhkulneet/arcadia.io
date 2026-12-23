@@ -24,7 +24,9 @@ Saves are kept on the device: an autosave plus three slots per game. To move bet
     npm run build    # games.html and docs/ (the site GitHub Pages serves)
     npm test         # needs Chromium: npx playwright install chromium
 
-[INTERFACES.md](INTERFACES.md) describes how a game plugs into the menu.
+    npm run new-game my-game "My Game"   # adds a game to the menu
+
+[INTERFACES.md](INTERFACES.md) describes how a game plugs in.
 
 ## Third-party
 

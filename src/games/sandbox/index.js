@@ -3,7 +3,6 @@ const SONG = { bpm: 112, bars: 2, tracks: [{ wave: 'triangle', volume: 0.12, dec
 
 export default {
   id: 'sandbox',
-  ready: true,
   saveVersion: 1,
   newSave: () => ({ dots: 0 }),
   describe: d => `${d.dots} dots collected`,
@@ -12,6 +11,7 @@ export default {
       actions: { dash: { keys: ['Space'], pad: ['A'] } },
       axes: { x: { neg: ['ArrowLeft', 'KeyA'], pos: ['ArrowRight', 'KeyD'], pad: 'LX' }, y: { neg: ['ArrowUp', 'KeyW'], pos: ['ArrowDown', 'KeyS'], pad: 'LY' }, lookX: { pad: 'RX' }, lookY: { pad: 'RY' } },
       mouse: true,
+      touches: true,
       touch: { left: { type: 'stick', x: 'x', y: 'y' }, look: true, right: [{ action: 'dash', label: 'Dash', size: 'l' }] },
     } },
     start: 'play',

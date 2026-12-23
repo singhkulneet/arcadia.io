@@ -1069,7 +1069,6 @@ async function create(ctx) {
 
 export default {
   id: 'saltwater-city',
-  ready: true,
   saveVersion: 1,
   newSave,
   describe: d => (d.done ? `Story done · $${d.money.toLocaleString()}` : `Job ${d.story + 1}/${STORY.length} · $${d.money.toLocaleString()}`),

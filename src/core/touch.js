@@ -13,10 +13,24 @@ export class TouchControls {
 
   build(spec) {
     this.root.replaceChildren()
-    this.root.style.setProperty('--ts', settings.touchScale)
     this.root.style.setProperty('--to', settings.touchOpacity)
+    this.root.style.setProperty('--ts', settings.touchScale)
     if (!spec) return
-    const swap = settings.touchSwap
+    if (!spec.seats) return this.side(this.root, spec, false, settings.touchSwap)
+    // Two people on one screen: side by side, or at opposite ends with the far half turned to face its player.
+    const ends = spec.facing === 'ends'
+    spec.seats.slice(0, 2).forEach((seat, i) => {
+      const half = document.createElement('div')
+      half.className = `seat ${ends ? 'end' : 'half'}${i + 1}`
+      this.root.append(half)
+      const room = ends ? innerWidth : innerWidth / 2
+      half.style.setProperty('--ts', settings.touchScale * Math.min(1, room / 400))
+      this.side(half, seat, ends && i === 1, settings.touchSwap)
+    })
+  }
+
+  side(into, spec, turned, swap) {
+    this.into = into; this.turned = turned
     if (spec.left) this.stick(spec.left, swap ? 'right' : 'left')
     if (spec.look) this.lookArea(spec.look, swap ? 'left' : 'right') // before the buttons, so they sit on top
     ;(spec.right || []).forEach((b, i) => this.button(b, ARC[i % ARC.length], swap ? 'left' : 'right'))
@@ -38,7 +52,7 @@ export class TouchControls {
     })
     el.addEventListener('pointerup', up)
     el.addEventListener('pointercancel', up)
-    this.root.append(el)
+    this.into.append(el)
   }
 
   lookArea(axes, side) {
@@ -56,7 +70,7 @@ export class TouchControls {
     })
     const up = e => { if (e.pointerId === id) id = null }
     zone.addEventListener('pointerup', up); zone.addEventListener('pointercancel', up)
-    this.root.append(zone)
+    this.into.append(zone)
   }
 
   stick(spec, side) {
@@ -66,14 +80,15 @@ export class TouchControls {
     const base = document.createElement('div'); base.className = 'tstick ' + spec.type
     const knob = document.createElement('i'); base.append(knob); zone.append(base)
     let id = null, ox = 0, oy = 0
+    const turn = this.turned ? -1 : 1 // the far player's left is our right
     const reach = () => 52 * settings.touchScale
     const move = e => {
       if (e.pointerId !== id) return
       const r = reach()
-      let dx = (e.clientX - ox) / r, dy = spec.type === 'stick' ? (e.clientY - oy) / r : 0
+      let dx = turn * (e.clientX - ox) / r, dy = spec.type === 'stick' ? turn * (e.clientY - oy) / r : 0
       const len = Math.hypot(dx, dy)
       if (len > 1) { // drag the centre along, so reversing direction is instant
-        ox += (dx - dx / len) * r; oy += spec.type === 'stick' ? (dy - dy / len) * r : 0
+        ox += turn * (dx - dx / len) * r; oy += spec.type === 'stick' ? turn * (dy - dy / len) * r : 0
         dx /= len; dy /= len
       }
       const curve = v => Math.abs(v) < 0.08 ? 0 : v
@@ -94,12 +109,12 @@ export class TouchControls {
       try { zone.setPointerCapture(id) } catch (_) {}
       ox = e.clientX; oy = e.clientY
       const box = zone.getBoundingClientRect()
-      base.style.left = ox - box.left + 'px'; base.style.top = oy - box.top + 'px'
+      base.style.left = (turn > 0 ? ox - box.left : box.right - ox) + 'px'; base.style.top = (turn > 0 ? oy - box.top : box.bottom - oy) + 'px'
       base.classList.add('on'); move(e)
     })
     zone.addEventListener('pointermove', move)
     zone.addEventListener('pointerup', up)
     zone.addEventListener('pointercancel', up)
-    this.root.append(zone)
+    this.into.append(zone)
   }
 }
