@@ -136,9 +136,9 @@ export class Input {
   /** Once per fixed update, before the game's update. */
   sample() {
     this.was = this.now
-    // A finger stays listed for at least one update, so even the quickest tap is seen.
-    this.touches = this.touches.filter(t => !(t.up && t.seen))
-    for (const t of this.touches) { t.fresh = !t.seen; t.seen = true }
+    // Every finger is listed until one update has seen it with up: true, so neither a quick tap nor a release is missed.
+    this.touches = this.touches.filter(t => !t.done)
+    for (const t of this.touches) { t.fresh = !t.seen; t.seen = true; t.done = t.up }
     const now = {}, s = this.set
     if (s && s.actions) {
       const pads = this.pads()

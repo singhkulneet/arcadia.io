@@ -50,7 +50,7 @@ makes `src/games/my-game/` with a small game that already runs. Every folder wit
 - `players: { min: 2, max: 8, on: 'both' }`: leave `min` out if it can be played alone. `on: 'touch'` puts it under "With a friend" on touchscreens, `'computer'` on computers, `'both'` on both.
 - `orientation: 'portrait'` or `'any'` changes which way a phone has to be held. The default is `'landscape'`.
 - Two people on one touchscreen: give the control set `touches: true` and read `input.touches`, a list of every finger on the canvas:
-  `{ id, x, y, startX, startY, fresh, up }` in CSS pixels. `fresh` is true for one update, and `up` when it has lifted. A mouse counts as one finger.
+  `{ id, x, y, startX, startY, fresh, up }` in CSS pixels. `fresh` is true for one update, and `up` is true for one update when it lifts, after which it leaves the list. Pausing empties the list without an `up`. A mouse counts as one finger.
   Handle drags this way rather than with your own listeners, so pausing and quick taps work. For taps on a map or board, a click
   handler on elements in `ctx.ui` is fine too.
 - Two people with sticks and buttons on one touchscreen: `touch: { seats: [{ left, right }, { left, right }] }`, each seat written like

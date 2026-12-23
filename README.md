@@ -1,12 +1,7 @@
 # Arcadia
 
-Five original browser games that play offline, behind one menu. A game still being built says "Soon" in the menu.
-
-- **Neon Apex:** street racing
-- **Iron Circuit:** one-on-one fighter
-- **Ruckus Isles:** platform brawler
-- **Skytether:** swinging hero
-- **Saltwater City:** open-world crime
+Original browser games that play offline, behind one menu: racing, fighting, open cities, two-player duels on one touchscreen,
+classics and more. The menu lists them all, by type and by who's playing. A game still being built says "Soon".
 
 ## Play
 

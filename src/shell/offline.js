@@ -28,9 +28,9 @@ export async function initOffline() {
   if (onDisk) return set('ready')
   if (!('serviceWorker' in navigator) || !window.isSecureContext) return set('unsupported')
   try {
-    // A second worker taking over means a newer version finished downloading while this page was open.
-    const had = !!navigator.serviceWorker.controller
-    navigator.serviceWorker.addEventListener('controllerchange', () => { if (had || offline.state === 'ready') { offline.updateReady = true; set(offline.state) } })
+    // The first worker to take over is just the first visit. Another one after it means a newer version finished downloading while this page was open.
+    let had = !!navigator.serviceWorker.controller
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) { offline.updateReady = true; set(offline.state) } had = true })
     await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
     await navigator.serviceWorker.ready
     if (!(await caches.match('./', { ignoreSearch: true }))) throw new Error('not stored')

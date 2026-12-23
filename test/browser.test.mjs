@@ -82,7 +82,7 @@ test('Refresh loads a newly published version, and says so when there is none', 
 
 test('every finished game starts, runs, and gives its canvas back', async () => {
   const { ctx, page, errors, outside } = await open(FILE, { viewport: { width: 480, height: 270 }, offline: true })
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0, n = await page.locator('.window').count(); i < n; i++) {
     const tile = page.locator('.window').nth(i)
     if (await tile.evaluate(e => e.classList.contains('soon'))) continue
     const name = await tile.getAttribute('aria-label')
@@ -90,7 +90,7 @@ test('every finished game starts, runs, and gives its canvas back', async () => 
     await page.click('.big')
     await page.waitForFunction(() => window.__shell.session && window.__shell.session.running, null, { timeout: 60000 })
     await page.evaluate(() => __shell.step(30))
-    await page.keyboard.press('Escape'); await page.click('text=Back to menu')
+    await page.keyboard.press('Escape'); await page.click('.pause >> text=Back to menu', { timeout: 5000 }).catch(e => { throw new Error(`${name}: ${e.message}`) })
     assert.equal(await page.evaluate(() => document.querySelectorAll('#stage canvas').length), 0, name)
     assert.deepEqual(errors, [], name)
   }
@@ -145,6 +145,7 @@ test('touch buttons and stick drive the game', async () => {
   await page.evaluate(() => { const s = __shell.session; s.stopLoop(); const c = s.canvas, f = (t, id, x) => c.dispatchEvent(new PointerEvent(t, { pointerId: id, clientX: x, clientY: 9, bubbles: true })); f('pointerdown', 71, 10); f('pointerdown', 72, 700); f('pointerup', 72, 700); s.step() })
   assert.deepEqual(await page.evaluate(() => __shell.input.touches.map(t => [t.x, t.fresh, t.up])), [[10, true, false], [700, true, true]], 'two fingers at once, and a tap too quick to miss')
   await page.evaluate(() => __shell.session.step()); assert.equal(await page.evaluate(() => __shell.input.touches.length), 1)
+  assert.deepEqual(await page.evaluate(() => { const s = __shell.session; s.canvas.dispatchEvent(new PointerEvent('pointerup', { pointerId: 71, bubbles: true })); const seen = []; for (let i = 0; i < 2; i++) { s.step(); seen.push(__shell.input.touches.map(t => t.up)) } return seen }), [[true], []], 'a release is reported once')
   await page.evaluate(() => __shell.session.startLoop())
   await page.tap('.pausebtn'); await page.waitForSelector('text=Paused')
   await ctx.close()
