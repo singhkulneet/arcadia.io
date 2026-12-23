@@ -1,7 +1,7 @@
 # Arcadia
 
-Five original browser games that play offline, behind one menu. **Neon Apex** (street racing) is playable now.
-Iron Circuit, Ruckus Isles, Skytether and Saltwater City are coming soon.
+Five original browser games that play offline, behind one menu. **Neon Apex** (street racing) and **Iron Circuit**
+(one-on-one fighter) are playable now. Ruckus Isles, Skytether and Saltwater City are on the way.
 
 ## Play
 

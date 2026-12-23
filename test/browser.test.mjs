@@ -8,12 +8,12 @@ import { chromium } from 'playwright'
 import { FakeGitHub } from './fake-github.mjs'
 
 const FILE = 'file://' + resolve('dist/dev.html')
-let browser, server, site
+let browser, server, site, release = ''
 before(async () => {
   browser = await chromium.launch()
   server = http.createServer(async (q, r) => {
     const p = new URL(q.url, 'http://x').pathname
-    try { const f = p === '/' ? '/index.html' : p, b = await readFile('dist/site' + f); r.setHeader('content-type', { '.html': 'text/html', '.js': 'text/javascript', '.png': 'image/png', '.webmanifest': 'application/manifest+json' }[extname(f)]); r.end(b) } catch (e) { r.statusCode = 404; r.end() }
+    try { const f = p === '/' ? '/index.html' : p, raw = await readFile('dist/site' + f), b = release && /index|sw/.test(f) ? raw.toString().replace('<title>Arcadia', '<title>' + release).replace(/const CACHE = 'arcadia-/, `$&${release}`) : raw; r.setHeader('content-type', { '.html': 'text/html', '.js': 'text/javascript', '.png': 'image/png', '.webmanifest': 'application/manifest+json' }[extname(f)]); r.end(b) } catch (e) { r.statusCode = 404; r.end() }
   }).listen(0)
   site = `http://localhost:${server.address().port}/`
 })
@@ -66,6 +66,18 @@ test('the web version opens again with the internet off', async () => {
   await playSandbox(again)
   assert.deepEqual(errors, [])
   await ctx.close()
+})
+
+test('Refresh loads a newly published version, and says so when there is none', async () => {
+  const { ctx, page, errors } = await open(site)
+  await page.waitForSelector('text=Ready for airplane mode')
+  await page.click('.refresh'); await page.waitForSelector('text=You have the newest version')
+  release = 'v2'
+  await page.click('.refresh'); await page.waitForSelector('text=Updated to the newest version')
+  assert.equal(await page.title(), 'v2')
+  await ctx.setOffline(true); await page.click('.refresh'); await page.waitForSelector('text=/You.re offline/')
+  release = ''
+  assert.deepEqual(errors, []); await ctx.close()
 })
 
 test('touch buttons and stick drive the game', async () => {

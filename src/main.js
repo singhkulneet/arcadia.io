@@ -3,12 +3,12 @@ import { catalog, titleOf } from './shell/catalog.js'
 import { games } from './games/index.js'
 import { Session } from './shell/session.js'
 import { openSaves, openSettings, resolveConflicts, saveLine } from './shell/panels.js'
-import { offline, initOffline, onOffline, offlineText } from './shell/offline.js'
+import { offline, initOffline, onOffline, offlineText, fetchUpdate } from './shell/offline.js'
 import * as S from './core/saves.js'
 import { Sync } from './core/sync.js'
 import { Input } from './core/input.js'
 import { audio } from './core/audio.js'
-import { askForProtectedStorage } from './core/store.js'
+import { askForProtectedStorage, read, write, remove } from './core/store.js'
 import { settings, setSetting, setDifficulty, difficultyFor, DIFFICULTIES } from './core/settings.js'
 
 const gameIds = catalog.map(g => g.id)
@@ -21,7 +21,8 @@ let selected = Math.max(0, gameIds.indexOf(settings.lastGame))
 // ---- menu
 const ICONS = {
   plane: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15.5v-1.8l-7.4-4.6V4.3a1.6 1.6 0 0 0-3.2 0v4.8L3 13.7v1.8l7.4-2.2v4.6l-2 1.5V21l3.6-1 3.6 1v-1.600l-2-1.500v-4.600z"/></svg>',
-  sync: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5V2L7.5 6 12 10V7a5 5 0 0 1 4.6 7l1.5 1.500A7 7 0 0 0 12 5zM12 17a5 5 0 0 1-4.6-7L5.9 8.500A7 7 0 0 0 12 19v3l4.5-4L12 14z"/></svg>',
+  sync: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.6 10.2A6.8 6.8 0 0 0 5.7 8.5 5.2 5.2 0 0 0 6.2 19h12a4.4 4.4 0 0 0 .4-8.8zM12 9.5l4 4h-2.7v3.5h-2.6v-3.5H8z"/></svg>',
+  refresh: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5V2L7.5 6 12 10V7a5 5 0 0 1 4.6 7l1.5 1.500A7 7 0 0 0 12 5zM12 17a5 5 0 0 1-4.6-7L5.9 8.500A7 7 0 0 0 12 19v3l4.5-4L12 14z"/></svg>',
 }
 
 function view(art) {
@@ -74,7 +75,8 @@ function buildMenu() {
     const syncText = !sync.config ? 'Sync is off' : { busy: 'Syncing', ok: 'Saves synced', offline: 'Offline, will sync later', error: 'Sync needs attention' }[sync.state] || 'Sync is on'
     signs.replaceChildren(
       h('button.sign' + (on ? '.lit' : offline.state === 'failed' || offline.state === 'needs-icon' ? '.warn' : ''), { onclick: () => ask(offlineText()[0], offlineText()[1], [{ label: 'OK', primary: true }]) }, h('i', { html: ICONS.plane }), h('span', text)),
-      h('button.sign' + (sync.state === 'ok' ? '.lit' : sync.state === 'error' ? '.warn' : ''), { 'aria-label': syncText, onclick: () => settingsPanel('.sync') }, h('i', { html: ICONS.sync }), h('span', syncText)))
+      h('button.sign' + (sync.state === 'ok' ? '.lit' : sync.state === 'error' ? '.warn' : ''), { 'aria-label': syncText, onclick: () => settingsPanel('.sync') }, h('i', { html: ICONS.sync }), h('span', syncText)),
+      ...(offline.onDisk && !sync.config ? [] : [h('button.sign.refresh' + (refreshing ? '.spin' : offline.updateReady ? '.lit' : ''), { disabled: refreshing, 'aria-label': 'Refresh', onclick: refreshAll }, h('i', { html: ICONS.refresh }), h('span', refreshing ? 'Refreshing' : offline.updateReady ? 'Update ready' : 'Refresh'))]))
   }
 
   menu = { drawInfo, drawSigns }
@@ -88,6 +90,22 @@ function buildMenu() {
 const refresh = () => { if (menu) { menu.drawInfo(); menu.drawSigns() } }
 const settingsPanel = at => openSettings({ sync, at: typeof at === 'string' ? at : null, inGame: !!session, onSynced: afterSync })
 function toggleFullscreen() { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}) }
+
+/** Brings in newer saves and the newest version, then reloads if there was one. */
+let refreshing = false
+async function refreshAll() {
+  if (refreshing) return
+  if (navigator.onLine === false) return toast('You’re offline. The games still work, and you can refresh later.')
+  refreshing = true; menu.drawSigns()
+  const [synced, update] = await Promise.all([sync.run(), offline.onDisk ? 'none' : fetchUpdate()])
+  refreshing = false
+  if (update === 'new' && !session && !starting) { write('updated', true); location.reload(); return }
+  menu.drawSigns()
+  if (sync.config && !synced) toast(sync.error || 'Your saves could not sync. They’re safe on this device.')
+  else if (update === 'failed') toast('Could not check for a new version. Try again in a minute.')
+  else toast((offline.onDisk ? '' : 'You have the newest version') + (sync.config ? (offline.onDisk ? 'Saves synced' : ', and your saves are synced') : ''))
+  afterSync()
+}
 
 async function afterSync() {
   if (session) return
@@ -250,6 +268,7 @@ onOffline(refresh)
 
 openLayer(buildMenu, { onBack: null, className: 'base', focus: false })
 initOffline()
+if (read('updated')) { remove('updated'); toast('Updated to the newest version') }
 if (sync.config) sync.run().then(afterSync)
 else askConflicts()
 

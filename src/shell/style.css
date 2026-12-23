@@ -40,6 +40,7 @@ button.quiet { background: none; border-color: transparent; color: var(--dim); p
 .signs { display: flex; gap: 8px; }
 .sign { display: flex; align-items: center; gap: 8px; background: #0d121b; border-color: #0d121b; color: #8693a8; font-size: 13px; padding: 6px 12px; }
 .sign i { display: grid; } .sign svg { width: 20px; height: 20px; fill: currentColor; }
+.refresh.spin svg { animation: spin 1s linear infinite; } @keyframes spin { to { transform: rotate(1turn); } }
 .sign.lit { color: var(--lamp); } .sign.warn { color: var(--bad); }
 
 .windows { display: flex; justify-content: center; align-items: stretch; gap: clamp(8px, 1.8vw, 30px); min-height: 0; }
@@ -113,6 +114,7 @@ details { margin-top: 6px; } summary { cursor: pointer; padding: 6px 0; } table 
 }
 @media (max-width: 860px) { .sign span { display: none; } .sign { padding: 6px 11px; } .wide { display: none; } }
 @media (max-width: 640px) {
+  .top, .signs { gap: 6px; } .sign { padding-inline: 9px; } .top > button { padding-inline: 11px; }
   .menu { grid-template-rows: auto auto 1fr; } .info { grid-template-columns: minmax(0, 1fr); align-content: start; gap: 18px; margin-top: 8px; } .windows { gap: 7px; height: 250px; } .window[aria-pressed=true] { flex-grow: 3; } .window:not([aria-pressed=true]) .name { visibility: hidden; }
   .choices { grid-template-columns: 1fr; }
 }

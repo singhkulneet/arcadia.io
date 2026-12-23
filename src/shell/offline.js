@@ -8,10 +8,29 @@ const listeners = new Set()
 export const onOffline = f => { listeners.add(f) }
 const set = s => { offline.state = s; listeners.forEach(f => f()) }
 
+/** Downloads a newer version if there is one: 'new' (stored, reload to use it), 'none' or 'failed'. */
+export async function fetchUpdate() {
+  if (offline.updateReady) return 'new'
+  try {
+    const reg = await navigator.serviceWorker.getRegistration()
+    await reg.update()
+    const next = reg.installing || reg.waiting
+    if (!next) return offline.updateReady ? 'new' : 'none'
+    return await new Promise(done => {
+      const look = () => { if (next.state === 'activated') done('new'); else if (next.state === 'redundant') done('failed') }
+      next.addEventListener('statechange', look); look()
+      setTimeout(() => done('failed'), 60000)
+    })
+  } catch (e) { return 'failed' }
+}
+
 export async function initOffline() {
   if (onDisk) return set('ready')
   if (!('serviceWorker' in navigator) || !window.isSecureContext) return set('unsupported')
   try {
+    // A second worker taking over means a newer version finished downloading while this page was open.
+    const had = !!navigator.serviceWorker.controller
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (had || offline.state === 'ready') { offline.updateReady = true; set(offline.state) } })
     await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
     await navigator.serviceWorker.ready
     if (!(await caches.match('./', { ignoreSearch: true }))) throw new Error('not stored')
