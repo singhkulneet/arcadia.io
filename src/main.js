@@ -1,8 +1,8 @@
 import { h, openLayer, topLayer, ask, toast, moveFocus } from './shell/dom.js'
 import { catalog, infoOf, titleOf, filters, playersText } from './shell/catalog.js'
-import { versionLine } from './shell/version.js'
+import { versionLine, versionText, version } from './shell/version.js'
 import { Session } from './shell/session.js'
-import { openSaves, openSettings, openSync, syncText, resolveConflicts, saveLine } from './shell/panels.js'
+import { openSaves, openSettings, openSync, openChanges, syncText, resolveConflicts, saveLine } from './shell/panels.js'
 import { offline, initOffline, onOffline, offlineText, fetchUpdate } from './shell/offline.js'
 import * as S from './core/saves.js'
 import { Sync } from './core/sync.js'
@@ -39,23 +39,37 @@ function buildMenu() {
     if (filter === 'recent') shown.sort((a, b) => settings.recent.indexOf(a.id) - settings.recent.indexOf(b.id))
     if (!shown.includes(selected)) selected = shown[0]
     chips.hidden = options.length < 2
-    chips.replaceChildren(...options.map(([id, label]) => h('button', { 'aria-pressed': String(id === filter), onclick() { audio.play('click'); filter = id; drawWindows(); drawInfo(); chips.querySelector('[aria-pressed=true]').focus() } }, label)))
-    windows.classList.toggle('many', shown.length > 6 || (innerWidth <= 640 && innerHeight > 480 && shown.length > 3)) // on a narrow screen only a grid has room for names
-    windows.replaceChildren(...shown.map(g => h('button.window' + (g.ready ? '' : '.soon'), {
+    if (chips.childElementCount !== options.length) {
+      chips.replaceChildren(...options.map(([id, label]) => h('button', { 'data-id': id, onclick() { audio.play('click'); filter = id; drawWindows(); drawInfo(); windows.scrollTop = 0 } }, label)))
+    }
+    // Kept in place when the choice changes, so the row doesn't jump back to its start.
+    for (const c of chips.children) c.setAttribute('aria-pressed', String(c.dataset.id === filter))
+    const tile = g => h('button.window' + (g.ready ? '' : '.soon'), {
       'aria-pressed': String(g === selected), 'aria-label': g.title + (g.ready ? '' : ', coming soon'), 'data-id': g.id,
       'data-first': g === selected,
       onclick() { audio.play('click'); if (g === selected && g.ready) return play(); select(g) },
       onfocus() { if (input.device !== 'touch' && this.matches(':focus-visible')) select(g) },
-    }, h('span.frame', h('span.view', { html: g.art }), g.ready ? null : h('span.badge', 'Soon')), h('span.name', g.title))))
-    const on = windows.querySelector('[aria-pressed=true]')
-    if (on && on.isConnected) on.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    }, h('span.frame', h('span.view', { html: g.art }), g.ready ? null : h('span.badge', 'Soon')), h('span.name', g.title))
+    const main = shown.filter(g => g.main), more = shown.filter(g => !g.main), kept = windows.scrollTop
+    windows.replaceChildren(...filter === 'recent' ? shown.map(tile)
+      : [...main.map(tile), main.length && more.length ? h('h3', 'More games') : '', ...more.map(tile)].filter(Boolean))
+    windows.scrollTop = kept
+    showEdges()
   }
+
+  /** Fades whichever end of the category row has more to scroll to. */
+  const showEdges = () => {
+    chips.classList.toggle('more-left', chips.scrollLeft > 4)
+    chips.classList.toggle('more-right', chips.scrollLeft < chips.scrollWidth - chips.clientWidth - 4)
+  }
+  chips.onscroll = showEdges
+  chips.onwheel = e => { if (chips.scrollWidth > chips.clientWidth && !e.deltaX) { chips.scrollLeft += e.deltaY; e.preventDefault() } }
 
   const select = g => {
     if (selected === g) return
     selected = g
     setSetting('lastGame', g.id)
-    windows.childNodes.forEach(w => w.setAttribute('aria-pressed', String(w.dataset.id === g.id)))
+    windows.querySelectorAll('.window').forEach(w => w.setAttribute('aria-pressed', String(w.dataset.id === g.id)))
     drawInfo()
   }
 
@@ -67,7 +81,9 @@ function buildMenu() {
     const seg = h('div.seg', { role: 'group', 'aria-label': 'Difficulty' })
     const drawSeg = () => seg.replaceChildren(...Object.values(DIFFICULTIES).map(d => h('button', { 'aria-pressed': String(d.id === difficultyFor(g.id).id), onclick() { audio.play('click'); setDifficulty(g.id, d.id); note.textContent = d.note; drawSeg(); seg.querySelector('[aria-pressed=true]').focus() } }, d.label)))
     drawSeg()
+    info.scrollTop = 0
     info.replaceChildren(...[
+      h('span.frame.hero', h('span.view', { html: g.art })),
       h('div.about', h('p.kind', `${g.kind} · ${playersText(g)}`), h('h2', g.title), h('p', g.text)),
       ready ? h('div.actions',
         save ? h('button.primary.big', { onclick: play }, h('b', 'Continue'), h('span', saveLine(save))) : h('button.primary.big', { onclick: () => start(g.id, null) }, h('b', 'Play')),
@@ -91,7 +107,7 @@ function buildMenu() {
   return h('main.menu',
     h('header.top', h('h1', 'Arcadia'), signs, h('button', { onclick: settingsPanel }, 'Settings'),
       document.fullscreenEnabled && !offline.installed ? h('button.wide', { onclick: toggleFullscreen }, 'Full screen') : null, chips),
-    windows, info, versionLine())
+    windows, info, h('p.version', h('button', { onclick: openChanges, 'aria-label': `${versionText}. See what changed` }, versionText)))
 }
 
 const refresh = () => { if (menu) { menu.drawWindows(); menu.drawInfo(); menu.drawSigns() } }
@@ -279,8 +295,11 @@ sync.onChange(() => { if (menu) menu.drawSigns() })
 onOffline(refresh)
 
 openLayer(buildMenu, { onBack: null, className: 'base', focus: false })
+menu.drawWindows() // again, now that the category row has a width
+const chosen = document.querySelector('.window[aria-pressed=true]')
+if (chosen) chosen.scrollIntoView({ block: 'nearest' })
 initOffline()
-if (read('updated')) { remove('updated'); toast('Updated to the newest version') }
+if (read('updated')) { remove('updated'); toast(`Updated to the newest version, ${version.number}`) }
 if (sync.config) sync.run().then(afterSync)
 else askConflicts()
 

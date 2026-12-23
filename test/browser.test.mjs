@@ -115,7 +115,7 @@ test('every menu, and every menu inside a game, shows the version', async () => 
 test('the list can be narrowed, and a long list still works', async () => {
   const { ctx, page, errors } = await open(FILE + '#many')
   const count = () => page.locator('.window').count(), all = await count()
-  await page.click('.chips >> text=Racing')
+  await page.click('.chips >> text=Fighting')
   assert.ok(await count() > 1 && await count() < all)
   await page.click('.chips >> text=All'); assert.equal(await count(), all)
   await page.locator('.window').nth(all - 1).click()

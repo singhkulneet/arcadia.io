@@ -7,18 +7,26 @@ import { existsSync } from 'node:fs'
 
 const dev = process.argv.includes('--dev')
 
-/** The last commit that changed anything but built files, so a rebuild on its own doesn't make a new version. */
-function version() {
-  const git = (...a) => execFileSync('git', a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+const pkg = JSON.parse(await readFile('package.json', 'utf8'))
+const major = pkg.version.split('.')[0]
+
+/**
+ * The version and the change log, from the commits that changed anything but built files.
+ * Leaving the rest out means a rebuild on its own doesn't make a new version.
+ */
+function history() {
+  const git = (...a) => execFileSync('git', a, { encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'ignore'] }).trim()
   const source = ['--', '.', ':!games.html', ':!docs']
   try {
-    const [hash, date] = git('log', '-1', '--format=%h %cI', ...source).split(' ')
+    const log = git('log', '--no-merges', '--format=%h%x09%cI%x09%s', ...source).split('\n').map(l => l.split('\t'))
     const whole = git('rev-parse', '--is-shallow-repository') === 'false' // a shallow clone can't count
     const changed = git('status', '--porcelain', ...source) !== ''
-    return { number: whole ? `${major}.${git('rev-list', '--count', 'HEAD', ...source)}` : `${major}.x`, hash: hash + (changed ? '+' : ''), date }
-  } catch (e) { return { number: `${major}.x`, hash: 'no git', date: new Date().toISOString() } }
+    const changes = log.slice(0, 80).map(([hash, date, text], i) => [whole ? `${major}.${log.length - i}` : `${major}.x`, hash, date, text])
+    const [number, hash, date] = changes[0]
+    return { version: { number, hash: hash + (changed ? '+' : ''), date }, changes }
+  } catch (e) { return { version: { number: `${major}.x`, hash: 'no git', date: new Date().toISOString() }, changes: [] } }
 }
-const major = JSON.parse(await readFile('package.json', 'utf8')).version.split('.')[0]
+const { version, changes } = history()
 
 /** 'games:all' lists every game's info.js, each with a load() for the game itself, which runs nothing until it's played. */
 const allGames = {
@@ -38,7 +46,7 @@ const allGames = {
 const common = {
   bundle: true, write: false, format: 'iife', target: ['safari16.4', 'chrome109'], legalComments: 'none',
   loader: { '.webp': 'dataurl', '.png': 'dataurl', '.jpg': 'dataurl', '.woff2': 'dataurl', '.mp3': 'dataurl', '.glsl': 'text', '.vert': 'text', '.frag': 'text' },
-  minify: !dev, define: { __DEV__: String(dev), __VERSION__: JSON.stringify(version()) }, plugins: [allGames], logLevel: 'warning',
+  minify: !dev, define: { __DEV__: String(dev), __VERSION__: JSON.stringify(version), __CHANGES__: JSON.stringify(changes), __HISTORY__: JSON.stringify(pkg.homepage ? pkg.homepage + '/commits/main' : '') }, plugins: [allGames], logLevel: 'warning',
 }
 const [js, css] = await Promise.all([
   build({ ...common, entryPoints: ['src/main.js'], sourcemap: dev ? 'inline' : false }),

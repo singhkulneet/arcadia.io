@@ -1,10 +1,10 @@
 import { h, openLayer, ask, toast, ago, played } from './dom.js'
 import * as S from '../core/saves.js'
 import { settings, setSetting, device, renameDevice, reducedMotion, DIFFICULTIES } from '../core/settings.js'
-import { storageWorks, uid } from '../core/store.js'
 import { audio } from '../core/audio.js'
 import { titleOf } from './catalog.js'
-import { versionLine } from './version.js'
+import { versionLine, changes, historyUrl } from './version.js'
+import { read, write, storageWorks } from '../core/store.js'
 import { offline, offlineText, onOffline } from './offline.js'
 
 export const saveLine = s => [s.summary, `${s.device.id === device.id ? 'this device' : s.device.name}, ${ago(s.savedAt)}`].filter(Boolean).join(' · ')
@@ -152,6 +152,18 @@ export function syncText(sync) {
   return sync.state === 'offline' ? `Offline. ${last}` : last
 }
 
+/** Every version, newest first, straight from the commit log. Marks what's new since this was last opened. */
+export function openChanges() {
+  const seen = read('seenVersion'), at = changes.findIndex(c => c[1] === seen)
+  const fresh = seen && at >= 0 ? at : 0
+  if (changes.length) write('seenVersion', changes[0][1])
+  openLayer(close => panel('What’s changed', close,
+    changes.length ? h('ol.changes', changes.map(([number, hash, date, text], i) => h('li',
+      h('div', text, i < fresh ? h('span.tag', 'New to you') : null),
+      h('span.dimtext', `${number} · ${hash} · ${new Date(date).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' })}`)))) : h('p', 'This copy was built without its history.'),
+    historyUrl ? h('p', link(historyUrl, 'See every change on GitHub')) : ''), { className: 'dim' })
+}
+
 export function openSync({ sync, onSynced }) {
   openLayer(close => panel('Sync', close, syncSection(sync, onSynced)), { className: 'dim' })
 }
@@ -228,6 +240,6 @@ export function openSettings({ openSyncMenu }) {
       openSyncMenu ? h('section', h('h3', 'Saves'), h('div.row', h('button', { onclick: openSyncMenu }, 'Sync between devices'))) : null,
       h('section', h('h3', 'This device'), field('Name shown on saves', name), h('p', offlineBox),
         storageWorks() ? null : h('p.error', 'This browser window can’t keep saves. Leave private browsing, or export your save before you close it.')),
-      h('section', h('h3', 'About'), h('p.dimtext', 'Every game, character, city and sound here is original. Set in the B612 typeface (SIL Open Font License). 3D by three.js (MIT License).')))
+      h('section', h('h3', 'About'), h('div.row', h('button', { onclick: openChanges }, 'What’s changed')), h('p.dimtext', 'Every game, character, city and sound here is original. Set in the B612 typeface (SIL Open Font License). 3D by three.js (MIT License).')))
   }, { className: 'dim' })
 }
