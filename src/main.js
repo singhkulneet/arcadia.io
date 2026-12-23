@@ -25,12 +25,6 @@ const ICONS = {
   refresh: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5V2L7.5 6 12 10V7a5 5 0 0 1 4.6 7l1.5 1.500A7 7 0 0 0 12 5zM12 17a5 5 0 0 1-4.6-7L5.9 8.500A7 7 0 0 0 12 19v3l4.5-4L12 14z"/></svg>',
 }
 
-function view(art) {
-  const el = h('span.view', { html: art })
-  el.append(h('span.shade'))
-  return el
-}
-
 function buildMenu() {
   const windows = h('div.windows', { role: 'group', 'aria-label': 'Games' })
   const info = h('div.info')
@@ -41,7 +35,7 @@ function buildMenu() {
     'data-first': i === selected,
     onclick() { audio.play('click'); if (i === selected && games[g.id]) return play(); select(i) },
     onfocus() { if (input.device !== 'touch' && this.matches(':focus-visible')) select(i) },
-  }, h('span.frame', view(g.art)), h('span.name', g.title))))
+  }, h('span.frame', h('span.view', { html: g.art }), games[g.id] ? null : h('span.badge', 'Soon')), h('span.name', g.title))))
 
   const select = i => {
     if (selected === i) return
