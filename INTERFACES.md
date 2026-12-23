@@ -4,14 +4,21 @@ This is the contract between the shell (menu, saves, sync, controls, sound, qual
 and a game. A game owns `src/games/<id>/` and nothing else. The shell owns the rest.
 If a game needs a change here, message the "Build game menu and offline saves" thread.
 
-## Working copy
+## Working copy and shipping
 
-`/mnt/project-files/games/` is the shared copy, and it is a slow network mount. Work on local disk:
+Clone singhkulneet/arcadia.io, `npm install`, `npm run dev` (builds dist/dev.html). Work only in `src/games/<your id>/`.
+Commit your source, but never `games.html` or `docs/`, then run `npm run ship`: it rebases on main, rebuilds those two and pushes,
+and retries if another thread got there first. Set `ready: true` in your index.js when the game is worth playing; until then the
+menu says "Coming soon". Every push goes live on the person's site, so ship only what runs.
+To reuse another game's code, import it from its folder (`../neon-apex/city.js`) and tell that game's thread you depend on it.
 
-    mkdir -p ~/games && cp -r /mnt/project-files/games/. ~/games/     # the shared copy has no node_modules
-    cd ~/games && npm install && npm run dev                          # builds dist/dev.html
-    # copy back only your own folder:
-    cp -r src/games/neon-apex/. /mnt/project-files/games/src/games/neon-apex/
+## Bar for look and difficulty
+
+- The person wants high fidelity: "make them a bit more high fidelity". Use lighting with real falloff, rim light, soft shadows or
+  contact shadows, reflections, layered particles, smooth animation with anticipation and follow-through, and dense, varied scenery.
+  Scale all of it with `quality.level`. Computers on Balanced start at level 3 and phones at 2.
+- Fun is the default and should be easy: a first-time player should win the first few races, matches or missions without retrying.
+  Leave the challenge to Hard and Brutal.
 
 - `npm run build` writes `games.html` in the top folder (the single file) and `docs/` (the iPhone version, for GitHub Pages).
 - `npm run dev` writes `dist/dev.html`, which adds a "sandbox" reference game (`src/games/sandbox/`).

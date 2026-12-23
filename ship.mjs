@@ -1,0 +1,26 @@
+// npm run ship: puts your committed work on main together with fresh builds of games.html and docs/.
+// Several people push here, and built files can't be merged, so they are always rebuilt on top of the latest main.
+import { execFileSync } from 'node:child_process'
+const git = (...a) => execFileSync('git', a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+const fetchMain = () => git('fetch', 'origin', '+refs/heads/main:refs/remotes/origin/main')
+const BUILT = ['games.html', 'docs']
+
+git('checkout', '--', ...BUILT)
+if (git('status', '--porcelain')) { console.error('Commit your source changes first (not games.html or docs/).'); process.exit(1) }
+fetchMain()
+if (git('log', 'origin/main..HEAD', '--format=%h', '--', ...BUILT)) { console.error('An unpushed commit of yours contains games.html or docs/. Take them out of it first.'); process.exit(1) }
+
+for (let i = 0; i < 6; i++) {
+  fetchMain()
+  git('rebase', 'origin/main') // stops here if two people changed the same source
+  execFileSync('node', ['build.mjs'], { stdio: 'inherit' })
+  git('add', '-A', ...BUILT)
+  const built = git('status', '--porcelain') !== ''
+  if (built) git('commit', '-m', 'Rebuild games.html and the site' + (process.env.SHIP_TRAILER ? '\n\n' + process.env.SHIP_TRAILER : ''))
+  try { git('push', 'origin', 'HEAD:main'); console.log('On main as ' + git('rev-parse', '--short', 'HEAD')); process.exit(0) } catch (e) {
+    if (built) git('reset', '-q', '--hard', 'HEAD~1') // drops only the rebuild commit made just above
+    if (!/rejected|fetch first|non-fast-forward/.test(String(e.stderr))) throw e
+    console.log('Someone else pushed first, trying again')
+  }
+}
+console.error('Main kept moving. Run it again.'); process.exit(1)

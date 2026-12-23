@@ -12,6 +12,8 @@ export function makeQuality(tier, level) {
   return { tier, level, fps: tier === 'saver' ? 30 : 60, ...detail, dprCap }
 }
 
+const COMPUTER = matchMedia('(pointer: fine)').matches
+
 /**
  * Picks the detail level, and on "balanced" lowers it when frames run late.
  * An iPhone in Low Power Mode holds pages to 30 fps whatever we draw, so a drop
@@ -25,7 +27,7 @@ export class QualityGovernor {
 
   reset() {
     this.tier = settings.quality
-    this.level = this.tier === 'saver' ? 0 : this.tier === 'max' ? 3 : 2
+    this.level = this.tier === 'saver' ? 0 : this.tier === 'max' ? 3 : COMPUTER ? 3 : 2 // computers start at full detail and step down if they must
     this.frozen = this.tier !== 'balanced'
     this.trial = null
     this.restartWindow(90)
