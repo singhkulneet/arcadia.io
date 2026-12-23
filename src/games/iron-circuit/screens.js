@@ -1,0 +1,130 @@
+// The menus drawn over the arena: main menu, fighter select, ladder, move list and results.
+import { FIGHTERS, PALETTES, fighterById } from './fighters.js'
+import { STAGES } from './stages.js'
+
+export const LADDER = 6
+
+export const STORY = {
+  juno: { start: 'The Circuit shut off the lights on Juno’s block to power its arena. She plans to take them back, one round at a time.', end: 'The block lights up again. Juno takes the long way home just to look at it.' },
+  brann: { start: 'The harbour is closing and the dockers need money. Brann has one thing left to sell: nobody can move him.', end: 'The docks stay open another year. Brann goes back to work on Monday.' },
+  sela: { start: 'Sela’s dance school burned down. She means to rebuild it with prize money, and to find out who held the match.', end: 'The new floor is sprung maple. The first class is free.' },
+  kaia: { start: 'Kaia’s teacher left one instruction: lose to someone worth losing to. So far she can’t find anyone.', end: 'Still unbeaten, she takes a student instead. The lessons go both ways.' },
+  nyx: { start: 'Somebody in the Circuit is selling secrets, and Nyx intends to steal every one of them back.', end: 'The ledger goes to the newspapers. Nyx was never there.' },
+  rook: { start: 'The Circuit copied Rook’s piston design without asking. He has come to demonstrate the original.', end: 'They sign a fair licence. Rook frames the first payment.' },
+}
+
+/** The rivals of one arcade run, in order, ending with the fighter's own echo. */
+export function ladderFor(id, seed) {
+  let s = seed || 1
+  const rest = FIGHTERS.map(f => f.id).filter(f => f !== id)
+  for (let i = rest.length - 1; i > 0; i--) { s = (s * 16807) % 2147483647; const j = s % (i + 1); [rest[i], rest[j]] = [rest[j], rest[i]] }
+  return [...rest, id]
+}
+
+export const paletteOpen = (save, i) => i === 0 || (i === 1 && save.wins >= 3) || (i === 2 && save.wins >= 10) || (i === 3 && Object.keys(save.cleared).length > 0)
+const UNLOCK = ['', 'Win 3 fights', 'Win 10 fights', 'Finish a ladder']
+
+export function moveRows(def, hint) {
+  const P = hint('punch', 'Punch'), K = hint('kick', 'Kick'), S = hint('special', 'Special'), G = hint('grab', 'Grab'), U = hint('super', 'Super'), B = hint('block', 'Block')
+  return [
+    ['Combo', `${P}, ${P}, ${P}`], ['Strong kick', K], ['Sweep', `↓ + ${K}`], ['Launcher', `↓ + ${P}`], ['Overhead', `→ + ${K}`], ['Head kick', `← + ${K}`], ['Throw', G], ['Guard', `${B} or hold ←`], ['Dash', 'tap → → or ← ←'],
+    [def.specials.n.name, S], [def.specials.f.name, `→ + ${S}`], [def.specials.d.name, `↓ + ${S}`], [def.specials.b.name, `← + ${S}`],
+    [`${def.super.name} (full bar)`, U],
+  ]
+}
+
+export function createScreens(ui, app) {
+  let box = null
+  const clear = () => { if (box) box.remove(); box = null }
+  const node = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e }
+  const button = (label, run, { sub, cls, off, first, sound = 'click' } = {}) => {
+    const e = node('button', 'hit ' + (cls || ''), label + (sub ? `<small>${sub}</small>` : ''))
+    e.type = 'button'; e.disabled = !!off
+    if (first) e.dataset.first = '1'
+    e.onclick = () => { app.sound(sound); run() }
+    return e
+  }
+  const focus = () => { if (box && app.device() !== 'touch') { const f = box.querySelector('[data-first]') || box.querySelector('button'); if (f) f.focus({ preventScroll: true }) } }
+  const show = (items, cls) => {
+    const keep = box ? box.scrollTop : 0, same = box && box.dataset.cls === (cls || '')
+    clear()
+    box = node('div', 'ic-screen hit ' + (cls || ''))
+    box.dataset.cls = cls || ''
+    for (const it of items) if (it) box.append(typeof it === 'string' ? node('div', '', it) : it)
+    ui.append(box)
+    if (same) box.scrollTop = keep
+    focus()
+  }
+  const row = (...items) => { const r = node('div', 'ic-row'); r.append(...items.filter(Boolean)); return r }
+  const col = (...items) => { const r = node('div', 'ic-col'); r.append(...items.filter(Boolean)); return r }
+
+  return {
+    clear, focus,
+
+    title(save, { twoPlayer }) {
+      const run = save.arcade
+      show([
+        '<h1>IRON CIRCUIT</h1>',
+        `<p>${save.wins ? `${save.wins} wins, ${save.losses} losses. ` : ''}Difficulty: ${app.difficultyLabel()} (change it in the Arcadia menu).</p>`,
+        col(
+          run && button('Continue ladder', () => app.ladder(), { cls: 'go', first: true, sub: `${fighterById(run.fighter).name}, fight ${run.rung + 1} of ${LADDER}` }),
+          button('Arcade ladder', () => app.select('arcade'), { cls: run ? '' : 'go', first: !run, sub: 'Six fights to the top' }),
+          row(button('Versus', () => app.select('versus'), { sub: 'One fight against the computer' }), twoPlayer && button('Two players', () => app.select('duo'), { sub: 'Keyboard or controllers' }), button('Training', () => app.select('training'), { sub: 'Practise your combos' })),
+          row(button('How to play', () => app.help()), button('Back to Arcadia', () => app.exit(), { sound: 'back' })),
+        ),
+      ])
+    },
+
+    /** pick: { id, palette }. title says whose turn it is. */
+    select({ title, pick, save, stage, portraits, onPick, onColour, onStage, onFight, onBack, fightLabel }) {
+      const def = fighterById(pick.id)
+      const cards = node('div', 'ic-cards')
+      FIGHTERS.forEach((f, i) => {
+        const b = button(`<img alt="" src="${portraits[i]}">${f.name.split(' ')[0]}`, () => (f.id === pick.id ? onFight() : onPick(f.id)), { cls: 'ic-card' + (f.id === pick.id ? ' on' : ''), first: f.id === pick.id })
+        b.style.setProperty('--c', f.colour)
+        b.setAttribute('aria-label', f.name)
+        cards.append(b)
+      })
+      const stat = (n, v) => `<span>${n}</span><i><b style="width:${v * 20}%"></b></i>`
+      const info = node('div', '', `<h2>${def.name}</h2><p><b>${def.tag}.</b> ${def.blurb}</p><div class="ic-stats">${stat('Power', def.stats.power)}${stat('Speed', def.stats.speed)}${stat('Reach', def.stats.reach)}</div>`)
+      info.style.setProperty('--c', def.colour)
+      const colours = row(...PALETTES.map((p, i) => button(paletteOpen(save, i) ? p.name : `🔒 ${UNLOCK[i]}`, () => onColour(i), { cls: 'ic-swatch' + (pick.palette === i ? ' on' : ''), off: !paletteOpen(save, i) })))
+      const stages = onStage && row(node('span', '', 'Arena:'), ...[{ id: 'auto', name: 'Rival’s' }, ...STAGES].map(s => button(s.name, () => onStage(s.id), { cls: 'ic-swatch' + (stage === s.id ? ' on' : '') })))
+      show([`<h2>${title}</h2>`, cards, info, colours, stages, row(button(fightLabel || 'Fight', onFight, { cls: 'go', sound: 'confirm' }), button('Back', onBack, { sound: 'back' }))], 'select')
+    },
+
+    ladder({ run, rival, onFight, onQuit, onAbandon }) {
+      const last = run.rung === LADDER - 1
+      const list = ladderFor(run.fighter, run.seed).map((id, i) => `${i < run.rung ? '✔' : i === run.rung ? '▶' : '·'} ${i === LADDER - 1 ? 'Echo of yourself' : fighterById(id).name}`).join('<br>')
+      show([
+        `<h2>Fight ${run.rung + 1} of ${LADDER}</h2>`,
+        `<p>${run.rung === 0 ? STORY[run.fighter].start : last ? 'One rival left, and it wears your face.' : `Next up: ${rival.name}, ${rival.tag.toLowerCase()}.`}</p>`,
+        `<p>${list}</p>`,
+        row(button('Fight', onFight, { cls: 'go', first: true, sound: 'confirm' }), button('Main menu', onQuit, { sound: 'back' }), button('Give up this run', onAbandon, { sound: 'back' })),
+      ])
+    },
+
+    result({ title, lines, buttons, colour }) {
+      const h = node('h1', '', title)
+      if (colour) h.style.textShadow = `0 0 18px ${colour},4px 4px 0 #3a1466`
+      show([h, ...lines.map(l => `<p>${l}</p>`), row(...buttons.map((b, i) => button(b.label, b.run, { cls: i ? '' : 'go', first: !i })))])
+    },
+
+    moves(def, hint, onBack) {
+      const rows = moveRows(def, hint).map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`)
+      const half = Math.ceil(rows.length / 2)
+      show([`<h2>${def.name}: moves</h2>`, row(node('table', 'ic-table', rows.slice(0, half).join('')), node('table', 'ic-table', rows.slice(half).join(''))), '<p>→ means toward your opponent. A punch or kick that lands can be followed at once by a stronger move, then a special.</p>', row(button('Back', onBack, { cls: 'go', first: true, sound: 'back' }))], 'wide')
+    },
+
+    help(onBack, onMoves) {
+      show([
+        '<h2>How to play</h2>',
+        '<p>Empty your rival’s health bar. Win two rounds to take the match.</p>',
+        '<p><b>Easy start:</b> walk in, tap Punch three times for a combo, then Special. On Fun difficulty the Block button stops everything.</p>',
+        '<p><b>Then learn:</b> sweeps must be blocked crouching, overheads and jump attacks standing. Throws beat blocking. The bar under your health fills as you fight; when it glows, press Super.</p>',
+        '<p><b>Keyboard:</b> move WASD or arrows, J punch, K kick, L special, I or Space block, U grab, O super.<br><b>Controller:</b> X punch, A kick, Y special, RB or RT block, B grab, LB or LT super.<br><b>Two players:</b> one side uses WASD with F G H, R block, T grab, Y super. The other uses arrows with J K L, I block, O grab, U super.</p>',
+        row(button('Back', onBack, { cls: 'go', first: true, sound: 'back' }), button('Move lists', onMoves)),
+      ], 'wide')
+    },
+  }
+}
