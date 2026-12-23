@@ -144,7 +144,7 @@ async function start(id, save) {
   try {
     session = new Session(games[id], { save, input, onPause: pause, onExit: exit, onCrash: crash })
     sync.activeGame = id
-    if (await session.start()) { loading.close(); session.resume(); if (document.activeElement) document.activeElement.blur() }
+    if (await session.start()) { loading.close(); if (document.activeElement && !session.ui.contains(document.activeElement)) document.activeElement.blur(); session.resume() }
   } catch (e) { loading.close(); crash(e) }
   starting = false
 }
