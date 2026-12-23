@@ -5,7 +5,7 @@ export const CSS = `
 .ri button.go { background: linear-gradient(#ffe27a, #ffab2e); color: #3a1d00; border-color: #fff2b8; font-weight: 700; box-shadow: 0 4px 0 #a8601a; }
 .ri button[aria-pressed=true] { border-color: #ffd45a; background: rgba(96,70,160,.95); }
 .ri button:disabled { opacity: .45; cursor: default; }
-.ri-screen { position: absolute; inset: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: calc(var(--st) + 12px) calc(var(--sr) + 16px) calc(var(--sb) + 12px) calc(var(--sl) + 16px); }
+.ri-screen { position: absolute; inset: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: calc(var(--st) + 12px) calc(var(--sr) + 16px) calc(var(--sb) + 22px) calc(var(--sl) + 16px); }
 .ri-screen.title { justify-content: flex-end; align-items: flex-start; background: linear-gradient(105deg, rgba(14,10,40,.78), rgba(14,10,40,.25) 48%, transparent 66%); }
 .ri-screen.dim { background: rgba(14,10,40,.55); }
 .ri-logo { margin: 0 0 auto; font-size: clamp(34px, 9vmin, 84px); line-height: .9; font-weight: 700; font-style: italic; letter-spacing: -.01em; text-shadow: 0 3px 0 #6a3fbf, 0 7px 0 #2a1760, 0 12px 26px rgba(0,0,0,.5); transform: rotate(-3deg); }

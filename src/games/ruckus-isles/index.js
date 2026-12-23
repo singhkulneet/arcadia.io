@@ -238,7 +238,6 @@ async function create(ctx) {
 
 export default {
   id: 'ruckus-isles',
-  ready: true,
   saveVersion: 1,
   newSave,
   describe: d => `Tour ${Math.min(d.tour, TOUR.length)}/${TOUR.length}, ${d.wins} wins, ${d.kos} knockouts`,

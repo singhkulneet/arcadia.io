@@ -19,8 +19,8 @@ export default {
   kind: 'Platform brawler',
   text: 'Up to four fighters knock each other off floating islands. The harder you get hit, the further you fly.',
   category: 'fighting',
-  players: { max: 1 },
+  players: { max: 2, on: 'computer' },
   order: 30,
-  ready: false,
+  ready: true,
   art,
 }
