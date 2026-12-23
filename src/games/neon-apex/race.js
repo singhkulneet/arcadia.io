@@ -9,7 +9,7 @@ function speedPlan(track, stats, skill) {
   const n = track.count, plan = new Float32Array(n);
   for (let i = 0; i < n; i++) {
     const k = Math.abs(track.pts[i].k) + 1e-5;
-    plan[i] = Math.min(stats.speed * Math.min(1.02, 0.9 + skill * 0.1), (stats.turn * 0.82 * skill) / k);
+    plan[i] = Math.min(stats.speed * Math.min(1.02, 0.9 + skill * 0.1), (stats.turn * 0.9 * skill) / k);
   }
   for (let pass = 0; pass < 2; pass++) for (let i = n - 1; i >= 0; i--) {
     const next = plan[(i + 1) % n];
@@ -38,7 +38,20 @@ function rivalInput(car, race, dt) {
     const sideways = o.lat - car.lat;
     if (ahead > 0 && ahead < 16 && Math.abs(sideways) < 2.8 && o.speed < car.speed + 1 && !(d.block > 0.9 && o === player)) lat = o.lat + (o.lat > 0 ? -4 : 4);
   }
+  // Rivals go out of their way for pickups and pads, some more than others.
+  if (car.keen > 0.35) {
+    let want = null, near = 60;
+    const reach = f => { const d = (f.s - car.s + tr.length) % tr.length; if (d < near && Math.abs(f.lat - car.lat) < 7) { near = d; want = f.lat; } };
+    for (const f of race.features) if (f.type === 'pad' || f.kind === 'kick') reach(f);
+    if (!car.item) for (const pod of race.pods) if (pod.cool <= 0) reach(pod);
+    if (want !== null) lat = want;
+  }
   lat = clamp(lat, -tr.half + 2, tr.half - 2);
+  // Running out of road: aim back towards the middle before the wall does it for them.
+  if (Math.abs(car.lat) > tr.half - 3) lat = car.lat * 0.3;
+  // A rival that holds a long bend leaves it with a turbo, the way a drifting player does.
+  if (Math.abs(tr.pts[car.idx].k) > 0.008 && car.speed > 25) car.bendT = (car.bendT || 0) + dt;
+  else if (car.bendT) { if (car.bendT > 0.7) car.turbo = Math.max(car.turbo, d.skill > 1 ? 1.2 : 0.8); car.bendT = 0; }
   const tx = ti.x + ti.rx * lat, tz = ti.z + ti.rz * lat;
   let scale = 1;
   if (gap > 25) scale -= d.rubberAhead * clamp((gap - 25) / 120, 0, 1);
@@ -48,8 +61,10 @@ function rivalInput(car, race, dt) {
   const inp = { steer: steerTo(car, tx, tz), throttle: 1, brake: 0, drift: false, nitro: false };
   if (car.speed > target + 2) { inp.throttle = 0; inp.brake = clamp((car.speed - target) / 10, 0.2, 1); }
   else if (car.speed > target) inp.throttle = 0.3;
-  if (d.aiNitro && Math.abs(ti.k) < 0.0025 && car.nitro > (car.boosting ? 0.02 : 0.45) && (d.skill > 1 || gap < 0)) inp.nitro = true;
-  car.nitro = Math.min(1, car.nitro + dt * 0.03 * d.skill);
+  if (d.aiNitro && Math.abs(ti.k) < 0.0025 && car.nitro > (car.boosting ? 0.02 : 0.45) && (d.skill > 1 || gap < 10)) inp.nitro = true;
+  // Out of a spin and behind: a short shove so one hit does not end their race.
+  if (car.wreck > 0) car.shaken = true; else if (car.shaken) { car.shaken = false; if (gap < 0) car.turbo = Math.max(car.turbo, 1.2); }
+  car.nitro = Math.min(1, car.nitro + dt * 0.045 * d.skill);
   return inp;
 }
 
@@ -102,13 +117,13 @@ export function makeRace(event, diffId, playerStats, opts) {
     const stats = carStats(id, { engine: Math.min(3, event.level), tyres: Math.min(3, event.level), nitro: event.level });
     // Early rivals are slower than the car's full potential.
     stats.speed *= [0.95, 0.96, 0.98, 1.0][event.level] * (boss ? 1.02 : 1);
-    stats.speed *= diff.rivalPower * (diff.id === 'fun' && boss ? 0.97 : 1);
+    stats.speed *= diff.rivalPower;
     stats.accel *= diff.rivalPower;
     const g = grid(k);
     const car = makeCar(track, stats, g.s, g.lat, {
       name: boss ? crew.boss : names[k], kind: 'rival',
       paint: boss ? crew.color : PAINTS[(k + 1) % PAINTS.length], glow: crew.color,
-      laneBias: (rand() - 0.5) * 3, pace: boss ? (diff.id === 'fun' ? 0.96 : 1.02) : 0.95 + (rivalCount - k) * 0.012 + rand() * 0.02, mass: 1
+      laneBias: (rand() - 0.5) * 3, pace: boss ? (diff.id === 'fun' ? 0.975 : 1.03) : 0.975 + (rivalCount - k) * 0.012 + rand() * 0.02, mass: 1, keen: rand()
     });
     car.plan = speedPlan(track, stats, diff.skill);
     race.rivals.push(car);
@@ -135,27 +150,47 @@ export function makeRace(event, diffId, playerStats, opts) {
   }
   race.cars = [race.player, ...race.rivals, ...race.cops, ...race.traffic];
   race.features = placeFeatures(track, rng(def.seed * 131));
+  // Items belong to pack racing. Duels, drifting and police runs stay pure driving.
+  race.items = (event.type === 'circuit' || event.type === 'knockout') && event.items !== false;
+  race.pods = race.items ? placePods(track, race.features) : [];
+  race.mines = []; race.drones = []; race.pulses = [];
   return race;
 }
 
-// Jump ramps go on the straightest stretches, boost pads are sprinkled between them.
+// Three kinds of ramp on the straighter stretches, and boost pads between them.
 export function placeFeatures(track, rand) {
   const n = track.count, out = [];
   const straight = i => { let worst = 0; for (let k = -8; k <= 30; k++) worst = Math.max(worst, Math.abs(track.pts[(i + k + n) % n].k)); return worst; };
-  const taken = s => out.some(f => Math.min(Math.abs(f.s - s), track.length - Math.abs(f.s - s)) < 170);
+  const apart = (s, d) => !out.some(f => Math.min(Math.abs(f.s - s), track.length - Math.abs(f.s - s)) < d);
   const order = [];
   for (let i = 40; i < n - 40; i += 5) order.push({ i, k: straight(i) });
   order.sort((a, b) => a.k - b.k);
+  const ramps = [
+    { type: 'ramp', kind: 'big', lat: 0, w: 8, up: 1.9, len: 9 },
+    { type: 'ramp', kind: 'roll', lat: track.half * 0.5, w: 4, up: 1.5, len: 6 },
+    { type: 'ramp', kind: 'kick', lat: -track.half * 0.45, w: 6, up: 0.7, len: 4 }
+  ];
   for (const c of order) {
-    if (out.length >= 2) break;
+    if (out.length >= ramps.length) break;
     const s = track.pts[c.i].s;
-    if (!taken(s)) out.push({ type: 'ramp', s, lat: (out.length ? -1 : 1) * track.half * 0.38, w: 6.5 });
+    if (apart(s, 190)) out.push(Object.assign({ s }, ramps[out.length]));
   }
   let pads = 0;
-  for (let t = 0; t < 200 && pads < 6; t++) {
+  for (let t = 0; t < 200 && pads < 5; t++) {
     const i = 30 + Math.floor(rand() * (n - 60)), s = track.pts[i].s;
-    if (Math.abs(track.pts[i].k) > 0.008 || out.some(f => Math.abs(f.s - s) < 110)) continue;
+    if (Math.abs(track.pts[i].k) > 0.008 || !apart(s, 100)) continue;
     out.push({ type: 'pad', s, lat: (rand() - 0.5) * track.half * 1.1, w: 4 }); pads++;
+  }
+  return out;
+}
+
+// Pickup pods hang in rows of four at two points of the lap, clear of ramps.
+function placePods(track, features) {
+  const out = [];
+  for (const share of [0.3, 0.72]) {
+    let s = share * track.length;
+    for (let t = 0; t < 30 && features.some(f => Math.abs(f.s - s) < 55); t++) s += 12;
+    for (const k of [-1.5, -0.5, 0.5, 1.5]) out.push({ s, lat: k * track.half * 0.42, cool: 0 });
   }
   return out;
 }
@@ -167,9 +202,13 @@ function touchFeatures(race, car) {
   if (car.air > 0 || car.wreck > 0 || car.speed < 14) return;
   for (const f of race.features) {
     const ds = car.s - f.s;
-    if (ds < (f.type === 'pad' ? -5 : -3) || ds > (f.type === 'pad' ? 5 : 2.5) || Math.abs(car.lat - f.lat) > f.w / 2 + 0.6) continue;
-    if (f.type === 'ramp') { car.vy = 4.5 + car.speed * 0.085; if (car === race.player) race.events.push({ type: 'jump' }); }
-    else if (car.turbo < 0.5) {
+    if (ds < (f.type === 'pad' ? -5 : -2) || ds > (f.type === 'pad' ? 5 : 3) || Math.abs(car.lat - f.lat) > f.w / 2 + 0.6) continue;
+    if (f.type === 'ramp') {
+      car.vy = f.kind === 'big' ? 5.5 + car.speed * 0.11 : f.kind === 'roll' ? 6 + car.speed * 0.07 : 3 + car.speed * 0.045;
+      // A roll ramp flips the car exactly once before it lands.
+      if (f.kind === 'roll') car.rollSpin = (Math.PI * 2) / ((2 * car.vy) / 24);
+      if (car === race.player) race.events.push({ type: 'jump', kind: f.kind });
+    } else if (car.turbo < 0.5) {
       car.turbo = 0.9;
       car.nitro = Math.min(1, car.nitro + 0.1);
       if (car === race.player) race.events.push({ type: 'pad' });
@@ -177,10 +216,110 @@ function touchFeatures(race, car) {
   }
 }
 
+// What a pod gives depends on position: leaders get defence, the chasing pack gets ways forward.
+function rollItem(race, car) {
+  const field = [race.player, ...race.rivals];
+  const ahead = field.filter(c => c !== car && c.prog > car.prog).length;
+  const back = field.length > 1 ? ahead / (field.length - 1) : 0;
+  const table = back < 0.25 ? { shield: 4, mine: 4, charge: 1.5, pulse: 1 } : back < 0.65 ? { charge: 3, drone: 3, pulse: 2, mine: 1.5, shield: 1.5 } : { charge: 4.5, drone: 3, pulse: 2.5, shield: 1 };
+  let roll = race.rand() * Object.values(table).reduce((a, b) => a + b, 0);
+  for (const [id, w] of Object.entries(table)) if ((roll -= w) <= 0) return id;
+  return 'charge';
+}
+
+// An item hit: a short spin and lost speed, unless a barrier soaks it.
+function zap(race, car, from) {
+  if (car.immune > 0 || car.wreck > 0) return;
+  if (car.shield > 0) { car.shield = 0; car.immune = 1; if (car === race.player) race.events.push({ type: 'blocked' }); return; }
+  const player = car === race.player;
+  car.wreck = !player ? 0.7 : race.diff.id === 'fun' ? 0.65 : 0.95;
+  car.immune = player ? 4 : 2.5;
+  car.spin = (race.rand() < 0.5 ? -1 : 1) * 4.5;
+  car.vx *= 0.6; car.vz *= 0.6; car.drifting = false; car.driftTime = 0; car.turbo = 0;
+  if (player) race.events.push({ type: 'zapped' });
+  else if (from === race.player) { addStyle(race, 250); race.events.push({ type: 'hitrival', name: car.name }); }
+}
+
+export function useItem(race, car) {
+  const id = car.item;
+  if (!id || car.wreck > 0) return;
+  car.item = null;
+  const player = car === race.player;
+  if (id === 'charge') car.turbo = Math.max(car.turbo, 2.6);
+  else if (id === 'shield') car.shield = 9;
+  else if (id === 'mine') {
+    const x = car.x - Math.sin(car.h) * 4.5, z = car.z - Math.cos(car.h) * 4.5;
+    race.mines.push({ x, y: car.y - car.air, z, owner: car, arm: 0.5, life: 30 });
+  } else if (id === 'pulse') {
+    for (const o of race.cars) if (o !== car && Math.hypot(o.x - car.x, o.z - car.z) < 17) zap(race, o, car);
+    race.pulses.push({ car, t: 0 });
+  } else if (id === 'drone') {
+    let target = null;
+    for (const o of [race.player, ...race.rivals]) {
+      const gap = o.prog - car.prog;
+      if (o !== car && gap > 0 && gap < 260 && (!target || o.prog < target.prog)) target = o;
+    }
+    race.drones.push({ prog: car.prog + 3, lat: car.lat, owner: car, target, life: 4.5, speed: Math.max(80, car.speed + 40) });
+    if (target === race.player) race.events.push({ type: 'incoming' });
+  }
+  if (player) race.events.push({ type: 'used', item: id });
+}
+
+// Does this rival want to fire what it holds?
+function wantsItem(race, car) {
+  const p = race.player, ahead = p.prog - car.prog;
+  if (car.item === 'drone') return race.cars.some(o => o.kind !== 'traffic' && o !== car && o.prog > car.prog && o.prog - car.prog < 200);
+  if (car.item === 'pulse') return race.cars.some(o => o !== car && o.kind !== 'traffic' && Math.hypot(o.x - car.x, o.z - car.z) < 13);
+  if (car.item === 'mine') return (ahead < -4 && ahead > -45) || car.itemWait < -6;
+  return true;
+}
+
+function stepItems(race, dt, pressed) {
+  const { track, player: p } = race;
+  for (const pod of race.pods) {
+    if (pod.cool > 0) { pod.cool -= dt; continue; }
+    for (const c of [p, ...race.rivals]) {
+      let ds = c.s - pod.s;
+      if (ds > track.length / 2) ds -= track.length;
+      if (ds < -2.5 || ds > 2.5 || Math.abs(c.lat - pod.lat) > 2.2 || c.air > 2) continue;
+      pod.cool = 3;
+      if (!c.item) {
+        c.item = rollItem(race, c);
+        c.itemWait = c === p ? 0.5 : race.diff.hesitate * (0.5 + race.rand());
+        if (c === p) race.events.push({ type: 'pickup' });
+      }
+      break;
+    }
+  }
+  p.itemWait -= dt;
+  if (pressed && p.itemWait <= 0 && !p.finished) useItem(race, p);
+  for (const c of race.rivals) if (c.item && (c.itemWait -= dt) <= 0 && !c.finished && wantsItem(race, c)) useItem(race, c);
+
+  for (let i = race.mines.length - 1; i >= 0; i--) {
+    const m = race.mines[i];
+    m.arm -= dt; m.life -= dt;
+    const hit = m.arm <= 0 && race.cars.find(c => c.air < 1 && Math.hypot(c.x - m.x, c.z - m.z) < 2.3);
+    if (hit) { zap(race, hit, m.owner); race.events.push({ type: 'boom', x: m.x, y: m.y, z: m.z }); }
+    if (hit || m.life <= 0) race.mines.splice(i, 1);
+  }
+  for (let i = race.drones.length - 1; i >= 0; i--) {
+    const d = race.drones[i], t = d.target;
+    d.life -= dt; d.prog += d.speed * dt;
+    if (t) d.lat += (t.lat - d.lat) * Math.min(1, dt * 3);
+    const at = track.at(d.prog, d.lat);
+    d.x = at.x; d.y = at.y + 1.4; d.z = at.z; d.h = at.h;
+    const hit = t && d.prog >= t.prog - 1.5;
+    if (hit) { zap(race, t, d.owner); race.events.push({ type: 'boom', x: t.x, y: t.y, z: t.z }); }
+    if (hit || d.life <= 0) race.drones.splice(i, 1);
+  }
+  for (let i = race.pulses.length - 1; i >= 0; i--) if ((race.pulses[i].t += dt) > 0.45) race.pulses.splice(i, 1);
+}
+
 // Ramming something hard while boosting knocks it out of control.
 function takedown(race, victim, force) {
   const p = race.player;
   if (victim.wreck > 0 || !(p.boosting || p.turbo > 0) || force < 3.5 || p.speed < 25 || p.speed < victim.speed + 3) return false;
+  if (victim.shield > 0) { victim.shield = 0; return false; }
   victim.wreck = 1.9; victim.spin = (race.rand() < 0.5 ? -1 : 1) * 6;
   victim.vx += Math.sin(p.h) * 6; victim.vz += Math.cos(p.h) * 6; victim.vy = 4.5;
   p.nitro = Math.min(1, p.nitro + 0.3);
@@ -263,6 +402,9 @@ export function stepRace(race, input, dt) {
     const inp = rivalInput(r, race, dt);
     if (r.finished) { inp.throttle = r.speed < 28 ? 0.5 : 0; inp.brake = r.speed > 32 ? 0.4 : 0; inp.nitro = false; }
     stepCar(r, inp, track, dt, { wall: 0.3 });
+    // A rival spun to face backwards turns itself round; walls alone would leave it driving the wrong way.
+    const road = track.pts[r.idx].h, off = wrapAngle(road - r.h);
+    if (r.wreck <= 0 && Math.abs(off) > 1.6) r.h = wrapAngle(r.h + off * Math.min(1, dt * 5));
   }
   for (const c of race.cops) if (green) stepCar(c, race.over && !race.result.win ? Object.assign({}, idle, { brake: 0.6 }) : copInput(c, race, dt), track, dt, { wall: 0.2 });
   for (const t of race.traffic) {
@@ -271,6 +413,9 @@ export function stepRace(race, input, dt) {
   }
 
   if (green) for (const c of race.cars) if (c.kind !== 'traffic') touchFeatures(race, c);
+  const fire = input.item && !race.itemHeld;
+  race.itemHeld = input.item;
+  if (green && !race.over && race.items) stepItems(race, dt, fire);
   for (const h of collide(race.cars)) {
     if (h.a !== p && h.b !== p) continue;
     const other = h.a === p ? h.b : h.a;
@@ -295,7 +440,16 @@ export function stepRace(race, input, dt) {
       }
       if (c.prog >= race.laps * track.length) finishCar(race, c);
     }
-    if (p.landed) { if (p.landed > 0.35) { addStyle(race, Math.round(p.landed * 400)); p.nitro = Math.min(1, p.nitro + p.landed * 0.2); race.events.push({ type: 'land', air: p.landed }); } p.landed = 0; }
+    if (p.landed) {
+      if (p.landed > 0.3) {
+        const roll = p.rolled;
+        addStyle(race, Math.round(p.landed * 400) + (roll ? 600 : 0));
+        p.nitro = Math.min(1, p.nitro + p.landed * 0.2 + (roll ? 0.3 : 0));
+        if (roll) p.turbo = Math.max(p.turbo, 1);
+        race.events.push({ type: 'land', air: p.landed, roll });
+      }
+      p.landed = 0; p.rolled = false;
+    }
     if (p.fired) { addStyle(race, p.fired * 100); race.events.push({ type: 'turbo', tier: p.fired }); p.fired = 0; }
     // Nitro from drifting, near misses and slipstream.
     const sliding = p.drifting && Math.abs(p.slip) > 0.14 && p.speed > 14;

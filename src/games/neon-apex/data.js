@@ -22,24 +22,52 @@ export const UPGRADES = [
 ];
 export const UPGRADE_COST = [2500, 5500, 11000];
 
+// Settings give each course its own light, weather and scenery. Colours are 0xRRGGBB.
+// sun and amb are light strengths, wet is how much the road mirrors, cut is the bloom threshold.
+export const SETTINGS = {
+  rain:   { sky: [0x070a1f, 0x3a1757], fog: 0x1a1038, accent: 0x5a6cc8, sunCol: 0x596080, sunDir: [-0.4, 0.8, 0.3], amb: 0x6b6d85, road: 0x0e0f16, ground: 0x0b0c12,
+            wet: 0.6, rain: 0.7, snow: 0, day: 0, scape: 0, fogK: 1.45, cut: 0.55, bloom: 0.85 },
+  sunset: { sky: [0x35418a, 0xffa25c], fog: 0xd98a6a, accent: 0xff8a5a, sunCol: 0xffb070, sunDir: [-0.7, 0.32, 0.45], amb: 0x8a6f86, road: 0x3b3440, ground: 0xb08a64,
+            wet: 0, rain: 0, snow: 0, day: 0.75, scape: 2, fogK: 1.1, cut: 0.86, bloom: 0.55 },
+  day:    { sky: [0x2f7fd6, 0xc4e6f7], fog: 0xb6daee, accent: 0x6aa8d8, sunCol: 0xfff0d0, sunDir: [0.45, 0.75, -0.3], amb: 0x8d9bb4, road: 0x454a55, ground: 0x2d6f9c,
+            wet: 0, rain: 0, snow: 0, day: 1, scape: 0, fogK: 0.95, cut: 0.92, bloom: 0.35 },
+  desert: { sky: [0x3d8ad0, 0xf2d6ae], fog: 0xe3c29a, accent: 0xd89a60, sunCol: 0xe0c498, sunDir: [-0.5, 0.7, -0.35], amb: 0x8f7f7c, road: 0x4a403c, ground: 0xc98d55,
+            wet: 0, rain: 0, snow: 0, day: 1, scape: 3, fogK: 0.9, cut: 0.92, bloom: 0.22 },
+  snow:   { sky: [0x2b4570, 0xb9c8e0], fog: 0xaab9d2, accent: 0x8aa4d0, sunCol: 0xe8ecff, sunDir: [0.55, 0.5, 0.35], amb: 0x8791ad, road: 0x3c4350, ground: 0xd5dfee,
+            wet: 0.16, rain: 0, snow: 1, day: 1, scape: 1, fogK: 1.25, cut: 0.93, bloom: 0.4 },
+  forest: { sky: [0x3b86cf, 0xd3ecea], fog: 0xbcdcd2, accent: 0x7ab890, sunCol: 0xfff2c8, sunDir: [0.35, 0.72, 0.45], amb: 0x84968c, road: 0x3f434a, ground: 0x4c8a3c,
+            wet: 0, rain: 0, snow: 0, day: 1, scape: 2, fogK: 0.95, cut: 0.92, bloom: 0.35 }
+};
+
 // Each track: radii around a loop (metres) and matching heights. Star-shaped, so it never crosses itself.
 export const TRACKS = [
-  { id: 'dock', name: 'Dockside Loop', seed: 11, width: 11,
+  { id: 'dock', name: 'Dockside Loop', setting: 'rain', seed: 11, width: 11,
     r: [300, 300, 250, 210, 260, 320, 330, 260, 200, 230, 300, 310], h: [0, 0, 0, 2, 4, 2, 0, 0, 0, 0, 0, 0],
-    sky: [0x070a1f, 0x3a1757], fog: 0x1a1038, neon: [0x00e5ff, 0xff2a6d, 0xffd319], rain: 0.7, tall: 0.6 },
-  { id: 'mile', name: 'Neon Mile', seed: 27, width: 11,
-    r: [430, 400, 270, 180, 170, 270, 420, 440, 330, 220, 250, 340, 270, 340], h: [0, 0, 3, 6, 6, 3, 0, 0, 0, 0, 2, 2, 0, 0],
-    sky: [0x0a0620, 0x5a1650], fog: 0x23103a, neon: [0xff2a6d, 0x9b4dff, 0x00e5ff], rain: 0.4, tall: 1.0 },
-  { id: 'overpass', name: 'Overpass Run', seed: 43, width: 10,
-    r: [330, 260, 340, 270, 190, 200, 300, 380, 280, 350, 260, 190, 240, 320], h: [0, 8, 16, 18, 14, 6, 0, 0, 4, 10, 14, 10, 4, 0],
-    sky: [0x02121a, 0x0d4a57], fog: 0x08262f, neon: [0x39ff14, 0x00e5ff, 0xffffff], rain: 1.0, tall: 0.8 },
-  { id: 'glass', name: 'Glassworks', seed: 59, width: 10,
-    r: [280, 170, 300, 190, 310, 200, 290, 160, 280, 210, 320, 190], h: [0, 0, 4, 4, 0, 0, 6, 8, 6, 0, 0, 0],
-    sky: [0x140604, 0x5c2410], fog: 0x2a100c, neon: [0xff7a18, 0xffd319, 0xff2a6d], rain: 0.15, tall: 0.5 },
-  { id: 'skyline', name: 'Skyline Apex', seed: 77, width: 10.5,
-    r: [420, 450, 360, 220, 300, 420, 260, 180, 320, 440, 340, 200, 230, 380, 300, 390], h: [4, 10, 20, 26, 22, 14, 8, 2, 0, 0, 6, 12, 16, 12, 6, 4],
-    sky: [0x040316, 0x1d2a7a], fog: 0x10143a, neon: [0x00e5ff, 0x9b4dff, 0xff2a6d], rain: 0.55, tall: 1.3 }
+    neon: [0x00e5ff, 0xff2a6d, 0xffd319], tall: 0.6 },
+  { id: 'mile', name: 'Sunset Strand', setting: 'sunset', seed: 27, width: 11,
+    r: [430, 400, 270, 180, 170, 270, 420, 440, 330, 220, 250, 340, 270, 340], h: [0, 0, 3, 7, 7, 3, 0, 0, 0, 0, 3, 3, 0, 0],
+    neon: [0xfff0dd, 0xff6a4a, 0xffc04a], tall: 0.45 },
+  { id: 'overpass', name: 'Cloudline Bridge', setting: 'day', seed: 43, width: 10.5,
+    r: [330, 260, 340, 270, 190, 200, 300, 380, 280, 350, 260, 190, 240, 320], h: [3, 10, 18, 20, 16, 8, 3, 3, 6, 12, 16, 12, 6, 3],
+    neon: [0xf4f8ff, 0x1d7fd8, 0xff8a3a], tall: 0.8 },
+  { id: 'glass', name: 'Redrock Gulch', setting: 'desert', seed: 59, width: 11,
+    r: [280, 190, 300, 210, 310, 220, 290, 190, 280, 230, 320, 210], h: [0, 5, 14, 6, 0, 4, 16, 24, 12, 3, 9, 2],
+    neon: [0xfff0dd, 0xc8452a, 0xffb030], tall: 1 },
+  { id: 'skyline', name: 'Frostline Pass', setting: 'snow', seed: 77, width: 11,
+    r: [420, 450, 360, 220, 300, 420, 260, 190, 320, 440, 340, 210, 240, 380, 300, 390], h: [4, 10, 20, 28, 24, 14, 8, 2, 0, 0, 6, 14, 20, 14, 8, 4],
+    neon: [0xf4f8ff, 0xd8323c, 0x2a6ad8], tall: 1.3 },
+  { id: 'fern', name: 'Fernwood Run', setting: 'forest', seed: 91, width: 11.5,
+    r: [320, 340, 280, 240, 300, 360, 300, 230, 270, 350, 310, 260], h: [2, 5, 10, 7, 2, 0, 4, 12, 9, 3, 0, 0],
+    neon: [0xf6f4ea, 0xd8402c, 0xffc436], tall: 0.6 }
 ];
+
+export const ITEMS = {
+  charge: { name: 'OVERCHARGE', hint: 'long turbo' },
+  pulse:  { name: 'SHOCKWAVE',  hint: 'stuns cars around you' },
+  drone:  { name: 'SEEKER',     hint: 'chases the car ahead' },
+  mine:   { name: 'STATIC MINE', hint: 'drops behind you' },
+  shield: { name: 'BARRIER',    hint: 'blocks one hit' }
+};
 
 export const CREWS = [
   { id: 'tide', name: 'Tide Runners', color: 0x00e5ff, boss: 'Marisol "Riptide" Vey', car: 'mako',
@@ -53,28 +81,29 @@ export const DRIVERS = ['Pax', 'Nilo', 'Sable', 'Bram', 'Kiko', 'Orla', 'Tavi', 
 
 // type: circuit | duel | drift | pursuit | knockout. level scales rival cars.
 export const EVENTS = [
-  { id: 't1', crew: 'tide', type: 'circuit', track: 'dock', laps: 2, level: 0, cash: 2500, name: 'First Night Out' },
-  { id: 't2', crew: 'tide', type: 'drift', track: 'glass', laps: 1, level: 0, cash: 2500, target: 3500, name: 'Wet Paint' },
-  { id: 'k1', crew: 'tide', type: 'knockout', track: 'dock', laps: 99, level: 0, cash: 3500, name: 'Last One Out' },
+  { id: 't1', crew: 'tide', type: 'circuit', track: 'fern', laps: 2, level: 0, cash: 2500, name: 'Opening Run' },
+  { id: 't2', crew: 'tide', type: 'drift', track: 'glass', laps: 1, level: 0, cash: 2500, target: 9000, name: 'Wet Paint' },
+  { id: 'k1', crew: 'tide', type: 'knockout', track: 'fern', laps: 99, level: 0, cash: 3500, name: 'Last One Out' },
   { id: 't3', crew: 'tide', type: 'pursuit', track: 'mile', laps: 2, level: 0, cash: 3000, name: 'Harbor Patrol' },
   { id: 't4', crew: 'tide', type: 'duel', track: 'dock', laps: 2, level: 0, cash: 5000, name: 'Boss: Riptide' },
   { id: 's1', crew: 'saints', type: 'circuit', track: 'mile', laps: 2, level: 1, cash: 4500, name: 'The Long Mile' },
   { id: 's2', crew: 'saints', type: 'circuit', track: 'overpass', laps: 2, level: 1, cash: 5000, name: 'High Water' },
   { id: 'k2', crew: 'saints', type: 'knockout', track: 'mile', laps: 99, level: 1, cash: 6500, name: 'Thinning the Flock' },
-  { id: 's3', crew: 'saints', type: 'drift', track: 'overpass', laps: 1, level: 1, cash: 5000, target: 5000, name: 'Sermon in Smoke' },
+  { id: 's3', crew: 'saints', type: 'drift', track: 'overpass', laps: 1, level: 1, cash: 5000, target: 15000, name: 'Sermon in Smoke' },
   { id: 's4', crew: 'saints', type: 'duel', track: 'glass', laps: 3, level: 1, cash: 9000, name: 'Boss: Halo' },
   { id: 'v1', crew: 'viper', type: 'pursuit', track: 'overpass', laps: 2.5, level: 2, cash: 8000, name: 'Dragnet' },
-  { id: 'v2', crew: 'viper', type: 'circuit', track: 'glass', laps: 3, level: 2, cash: 8500, name: 'Furnace' },
+  { id: 'v2', crew: 'viper', type: 'circuit', track: 'fern', laps: 3, level: 2, cash: 8500, name: 'Furnace' },
   { id: 'k3', crew: 'viper', type: 'knockout', track: 'skyline', laps: 99, level: 2, cash: 12000, name: 'Cold Blood' },
   { id: 'v3', crew: 'viper', type: 'circuit', track: 'skyline', laps: 2, level: 2, cash: 10000, name: 'Above the Clouds' },
   { id: 'v4', crew: 'viper', type: 'duel', track: 'skyline', laps: 3, level: 3, cash: 25000, name: 'Boss: Fang' }
 ];
 
+// items: how often rivals turn a pickup on you (seconds of hesitation).
 export const DIFFICULTY = {
-  fun:    { id: 'fun',    name: 'Fun',    skill: 0.835, rubberAhead: 0.21, rubberBehind: 0.065, assist: 1.0, wall: 0.12, cash: 1.0, nitroRegen: 0.055, aiNitro: false, block: 0, cops: 2, copSpeed: 0.92, ram: 0.028,
-              rivalPower: 0.965, targetScale: 0.7, knockout: 24 },
-  hard:   { id: 'hard',   name: 'Hard',   skill: 0.99, rubberAhead: 0.05, rubberBehind: 0.10, assist: 0.35, wall: 0.55, cash: 1.5, nitroRegen: 0.015, aiNitro: true, block: 0.5, cops: 3, copSpeed: 1.04, ram: 0.09, rivalPower: 1.012, targetScale: 1, knockout: 21 },
-  brutal: { id: 'brutal', name: 'Brutal', skill: 1.08, rubberAhead: 0.0,  rubberBehind: 0.14, assist: 0.0, wall: 1.0, cash: 2.2, nitroRegen: 0.0, aiNitro: true, block: 1.0, cops: 4, copSpeed: 1.10, ram: 0.15, rivalPower: 1.015, targetScale: 1, knockout: 19 }
+  fun:    { id: 'fun',    name: 'Fun',    skill: 0.97, rubberAhead: 0.10, rubberBehind: 0.2, assist: 0.7, wall: 0.15, cash: 1.0, nitroRegen: 0.04, aiNitro: true, block: 0, cops: 2, copSpeed: 0.95, ram: 0.035,
+              rivalPower: 1.015, targetScale: 0.8, knockout: 23, hesitate: 3.5 },
+  hard:   { id: 'hard',   name: 'Hard',   skill: 1.03, rubberAhead: 0.035, rubberBehind: 0.22, assist: 0.3, wall: 0.55, cash: 1.5, nitroRegen: 0.015, aiNitro: true, block: 0.5, cops: 3, copSpeed: 1.05, ram: 0.09, rivalPower: 1.022, targetScale: 1, knockout: 21, hesitate: 1.8 },
+  brutal: { id: 'brutal', name: 'Brutal', skill: 1.12, rubberAhead: 0.0,  rubberBehind: 0.21, assist: 0.0, wall: 1.0, cash: 2.2, nitroRegen: 0.0, aiNitro: true, block: 1.0, cops: 4, copSpeed: 1.10, ram: 0.15, rivalPower: 1.06, targetScale: 1, knockout: 19, hesitate: 0.7 }
 };
 
 // Effective stats for a car with upgrade levels 0..3.
