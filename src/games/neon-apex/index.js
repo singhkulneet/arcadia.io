@@ -10,7 +10,7 @@ import { createView, themeOf } from './render.js';
 import { buildPod, buildMine, buildDrone } from './props.js';
 import { createSound, SONGS } from './sound.js';
 import { createHud } from './hud.js';
-import { createScreens, newSave, ownedStats, paintOf, glowOf, settle } from './screens.js';
+import { createScreens, newSave, ownedStats, paintOf, glowOf, settle, cleanSave } from './screens.js';
 import { CSS } from './style.js';
 
 const controls = {
@@ -42,6 +42,7 @@ const controls = {
 };
 
 function create(ctx) {
+  const saved = () => cleanSave(ctx.save.data);
   const view = createView(ctx.canvas);
   view.setQuality(ctx.quality);
   const sound = createSound(ctx.audio);
@@ -100,8 +101,8 @@ function create(ctx) {
 
   function preview(id) {
     if (!world) loadWorld(buildTrack(TRACKS[0]));
-    const stats = carStats(id, ctx.save.data.up[id]);
-    showroom = makeCar(world.track, stats, 14, 0, { paintRgb: paintOf(ctx.save.data, id), glowRgb: glowOf(ctx.save.data, id) });
+    const stats = carStats(id, saved().up[id]);
+    showroom = makeCar(world.track, stats, 14, 0, { paintRgb: paintOf(saved(), id), glowRgb: glowOf(saved(), id) });
     showroom.mesh = carMesh(CARS.find(c => c.id === id).body);
   }
 
@@ -113,7 +114,7 @@ function create(ctx) {
   function start(ev) {
     event = ev;
     screens.clear();
-    const save = ctx.save.data;
+    const save = saved();
     race = makeRace(ev, ctx.difficulty.id, ownedStats(save), { paint: paintOf(save, save.car), glow: glowOf(save, save.car), seed: Math.floor(Math.random() * 1e6) });
     loadWorld(race.track, race.features);
     skids.length = 0;
@@ -135,7 +136,7 @@ function create(ctx) {
   }
 
   const screens = createScreens({
-    ui: root, save: () => ctx.save.data, commit: () => ctx.save.commit(), start, exit: () => ctx.exit(),
+    ui: root, save: () => saved(), commit: () => ctx.save.commit(), start, exit: () => ctx.exit(),
     preview, click: n => ctx.audio.play(n), difficulty: ctx.difficulty
   });
   // Leaving the results or a menu for another screen always returns to the menu state.
@@ -265,13 +266,13 @@ function create(ctx) {
     hud.update(race, dt, ctx.input.device === 'touch' ? '' : ctx.input.hint('item'));
     // Pay out and save the moment the race is decided, so closing the app during the finish loses nothing.
     if (race.over && race.pay === undefined) {
-      race.pay = settle(ctx.save.data, event, race.result, ctx.difficulty);
+      race.pay = settle(saved(), event, race.result, ctx.difficulty);
       ctx.save.commit();
     }
     if (race.over && race.endIn <= 0) {
       const done = event, result = race.result, pay = race.pay;
       toMenu();
-      preview(ctx.save.data.car);
+      preview(saved().car);
       screens.results(done, result, pay, () => start(done));
     }
   }
@@ -395,7 +396,7 @@ export default {
   id: 'neon-apex',
   saveVersion: 1,
   newSave,
-  describe(d) { const n = Object.keys(d.done || {}).length; return `${n}/${EVENTS.length} events, $${(d.cash || 0).toLocaleString('en')}`; },
+  describe(d) { const n = Object.keys(d.done || {}).length; return `${n}/${EVENTS.length} events, $${(Number(d.cash) || 0).toLocaleString('en')}`; },
   controls,
   async create(ctx) { return create(ctx); }
 };

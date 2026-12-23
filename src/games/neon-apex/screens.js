@@ -10,6 +10,23 @@ const css = n => '#' + n.toString(16).padStart(6, '0');
 export function newSave() {
   return { cash: 0, car: 'kestrel', owned: { kestrel: true }, up: {}, paint: {}, glow: {}, done: {}, best: {} };
 }
+// A save can arrive from an imported file or another device, and parts of it are shown in menu HTML.
+// Keep only known ids and numbers in range, so nothing in a save can ever be read as markup.
+export function cleanSave(save) {
+  const num = (v, lo, hi, or) => typeof v === 'number' && v >= lo && v <= hi ? v : or;
+  const pick = (from, keys, f) => Object.fromEntries(keys.map(k => [k, f(from && Object.hasOwn(from, k) ? from[k] : undefined)]).filter(([, v]) => v !== undefined));
+  const cars = CARS.map(c => c.id);
+  save.cash = Math.floor(num(save.cash, 0, 1e12, 0));
+  save.owned = { ...pick(save.owned, cars, v => v === true || undefined), kestrel: true };
+  if (!cars.includes(save.car) || !save.owned[save.car]) save.car = 'kestrel';
+  save.up = pick(save.up, cars, u => u ? pick(u, UPGRADES.map(x => x.id), v => Number.isInteger(v) ? num(v, 0, 3) : undefined) : undefined);
+  const index = list => v => Number.isInteger(v) ? num(v, 0, list.length - 1) : undefined;
+  save.paint = pick(save.paint, cars, index(PAINTS));
+  save.glow = pick(save.glow, cars, index(GLOWS));
+  save.done = pick(save.done, EVENTS.map(e => e.id), v => Number.isInteger(v) ? num(v, 1, 3) : undefined);
+  save.best = pick(save.best, TRACKS.map(t => t.id), v => num(v, 0, 1e6));
+  return save;
+}
 export const ownedStats = save => carStats(save.car, save.up[save.car]);
 export const paintOf = (save, id) => hex(PAINTS[save.paint[id] ?? Math.max(0, CARS.findIndex(c => c.id === id))]);
 export const glowOf = (save, id) => hex(GLOWS[save.glow[id] ?? 0]);
