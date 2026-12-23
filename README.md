@@ -5,7 +5,8 @@ Iron Circuit, Ruckus Isles, Skytether and Saltwater City are coming soon.
 
 ## Play
 
-- **Mac, Windows, Linux:** download [`docs/games.html`](docs/games.html) and double-click it. It opens in Chrome or Chromium and never needs the internet.
+- **Windows, Mac, Linux:** clone or download this repo and double-click **`games.html`** in the top folder. That's all:
+  nothing to install or build, and no internet needed. Use Chrome or Chromium. If another browser opens, right-click the file and choose Open with.
 - **iPhone (iOS 16.4 or later):** while online, open the site in Chrome, tap Share, then Add to Home Screen. Open the new icon once
   and tap the plane sign: when it says "Ready for airplane mode", you can go offline.
 
@@ -15,7 +16,7 @@ under Settings, or export a save as a file.
 ## Build
 
     npm install
-    npm run build    # dist/games.html and docs/ (the site GitHub Pages serves)
+    npm run build    # games.html and docs/ (the site GitHub Pages serves)
     npm test         # needs Chromium: npx playwright install chromium
 
 [INTERFACES.md](INTERFACES.md) describes how a game plugs into the menu.

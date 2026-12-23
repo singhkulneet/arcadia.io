@@ -1,4 +1,4 @@
-// Builds dist/games.html (one file, opens from disk) and docs/ (the same page plus what an iPhone needs to keep it offline).
+// Builds games.html (one file, opens from disk) and docs/ (the same page plus what an iPhone needs to keep it offline).
 import { build } from 'esbuild'
 import { mkdir, readFile, writeFile, readdir, copyFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
@@ -37,5 +37,5 @@ for (const f of files) {
 }
 const sw = (await readFile('static/sw.js', 'utf8')).replace('%VERSION%', hash.digest('hex').slice(0, 12)).replace('%FILES%', JSON.stringify(['./', ...files.filter(f => f !== 'sw.js').map(f => './' + f)]))
 await writeFile(`${site}/sw.js`, sw)
-if (!dev) { await writeFile('docs/.nojekyll', ''); await copyFile('dist/games.html', 'docs/games.html') }
+if (!dev) { await writeFile('docs/.nojekyll', ''); await copyFile('dist/games.html', 'games.html') }
 console.log(`${dev ? 'dist/dev.html' : 'dist/games.html'}  ${(single.length / 1024).toFixed(0)} KB`)

@@ -1,0 +1,3 @@
+# Built pages: keep the bytes identical on Windows.
+games.html -text
+docs/** -text

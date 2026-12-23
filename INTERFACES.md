@@ -13,7 +13,7 @@ If a game needs a change here, message the "Build game menu and offline saves" t
     # copy back only your own folder:
     cp -r src/games/neon-apex/. /mnt/project-files/games/src/games/neon-apex/
 
-- `npm run build` writes `dist/games.html` (the single file) and `docs/` (the iPhone version, for GitHub Pages).
+- `npm run build` writes `games.html` in the top folder (the single file) and `docs/` (the iPhone version, for GitHub Pages).
 - `npm run dev` writes `dist/dev.html`, which adds a "sandbox" reference game (`src/games/sandbox/`).
 - `dist/dev.html#play=neon-apex` skips the menu and starts a game. Add `&difficulty=brutal` or `&quality=saver`.
   In dev builds `window.__shell` exposes the running session: `__shell.session.instance`, `.step(n)` to
