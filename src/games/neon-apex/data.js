@@ -51,26 +51,30 @@ export const CREWS = [
 ];
 export const DRIVERS = ['Pax', 'Nilo', 'Sable', 'Bram', 'Kiko', 'Orla', 'Tavi', 'Wren', 'Dex', 'Yara'];
 
-// type: circuit | duel | drift | pursuit. level scales rival cars.
+// type: circuit | duel | drift | pursuit | knockout. level scales rival cars.
 export const EVENTS = [
   { id: 't1', crew: 'tide', type: 'circuit', track: 'dock', laps: 2, level: 0, cash: 2500, name: 'First Night Out' },
   { id: 't2', crew: 'tide', type: 'drift', track: 'glass', laps: 1, level: 0, cash: 2500, target: 3500, name: 'Wet Paint' },
+  { id: 'k1', crew: 'tide', type: 'knockout', track: 'dock', laps: 99, level: 0, cash: 3500, name: 'Last One Out' },
   { id: 't3', crew: 'tide', type: 'pursuit', track: 'mile', laps: 2, level: 0, cash: 3000, name: 'Harbor Patrol' },
   { id: 't4', crew: 'tide', type: 'duel', track: 'dock', laps: 2, level: 0, cash: 5000, name: 'Boss: Riptide' },
   { id: 's1', crew: 'saints', type: 'circuit', track: 'mile', laps: 2, level: 1, cash: 4500, name: 'The Long Mile' },
   { id: 's2', crew: 'saints', type: 'circuit', track: 'overpass', laps: 2, level: 1, cash: 5000, name: 'High Water' },
+  { id: 'k2', crew: 'saints', type: 'knockout', track: 'mile', laps: 99, level: 1, cash: 6500, name: 'Thinning the Flock' },
   { id: 's3', crew: 'saints', type: 'drift', track: 'overpass', laps: 1, level: 1, cash: 5000, target: 5000, name: 'Sermon in Smoke' },
   { id: 's4', crew: 'saints', type: 'duel', track: 'glass', laps: 3, level: 1, cash: 9000, name: 'Boss: Halo' },
   { id: 'v1', crew: 'viper', type: 'pursuit', track: 'overpass', laps: 2.5, level: 2, cash: 8000, name: 'Dragnet' },
   { id: 'v2', crew: 'viper', type: 'circuit', track: 'glass', laps: 3, level: 2, cash: 8500, name: 'Furnace' },
+  { id: 'k3', crew: 'viper', type: 'knockout', track: 'skyline', laps: 99, level: 2, cash: 12000, name: 'Cold Blood' },
   { id: 'v3', crew: 'viper', type: 'circuit', track: 'skyline', laps: 2, level: 2, cash: 10000, name: 'Above the Clouds' },
   { id: 'v4', crew: 'viper', type: 'duel', track: 'skyline', laps: 3, level: 3, cash: 25000, name: 'Boss: Fang' }
 ];
 
 export const DIFFICULTY = {
-  fun:    { id: 'fun',    name: 'Fun',    skill: 0.86, rubberAhead: 0.16, rubberBehind: 0.10, assist: 1.0, wall: 0.25, cash: 1.0, nitroRegen: 0.035, aiNitro: false, block: 0, cops: 2, copSpeed: 0.96, ram: 0.045 },
-  hard:   { id: 'hard',   name: 'Hard',   skill: 0.99, rubberAhead: 0.05, rubberBehind: 0.10, assist: 0.35, wall: 0.55, cash: 1.5, nitroRegen: 0.015, aiNitro: true, block: 0.5, cops: 3, copSpeed: 1.04, ram: 0.09 },
-  brutal: { id: 'brutal', name: 'Brutal', skill: 1.08, rubberAhead: 0.0,  rubberBehind: 0.14, assist: 0.0, wall: 1.0, cash: 2.2, nitroRegen: 0.0, aiNitro: true, block: 1.0, cops: 4, copSpeed: 1.10, ram: 0.15 }
+  fun:    { id: 'fun',    name: 'Fun',    skill: 0.835, rubberAhead: 0.21, rubberBehind: 0.065, assist: 1.0, wall: 0.12, cash: 1.0, nitroRegen: 0.055, aiNitro: false, block: 0, cops: 2, copSpeed: 0.92, ram: 0.028,
+              rivalPower: 0.965, targetScale: 0.7, knockout: 24 },
+  hard:   { id: 'hard',   name: 'Hard',   skill: 0.99, rubberAhead: 0.05, rubberBehind: 0.10, assist: 0.35, wall: 0.55, cash: 1.5, nitroRegen: 0.015, aiNitro: true, block: 0.5, cops: 3, copSpeed: 1.04, ram: 0.09, rivalPower: 1.012, targetScale: 1, knockout: 21 },
+  brutal: { id: 'brutal', name: 'Brutal', skill: 1.08, rubberAhead: 0.0,  rubberBehind: 0.14, assist: 0.0, wall: 1.0, cash: 2.2, nitroRegen: 0.0, aiNitro: true, block: 1.0, cops: 4, copSpeed: 1.10, ram: 0.15, rivalPower: 1.015, targetScale: 1, knockout: 19 }
 };
 
 // Effective stats for a car with upgrade levels 0..3.

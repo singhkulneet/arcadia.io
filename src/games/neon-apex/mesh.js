@@ -1,6 +1,6 @@
 // Vertex builder. Layout (floats): position 3, normal 3, colour 3, material, mirror height, u, v.
 export const STRIDE = 13;
-export const MAT = { LIT: 0, WINDOWS: 1, GLOW: 2, ROAD: 3, PAINT: 4, GLASS: 5, GROUND: 6, TAIL: 7 };
+export const MAT = { LIT: 0, WINDOWS: 1, GLOW: 2, ROAD: 3, PAINT: 4, GLASS: 5, GROUND: 6, TAIL: 7, SCREEN: 8 };
 
 export class Mesh {
   constructor() { this.d = []; this.base = 0; }

@@ -43,14 +43,14 @@ export function createHud(root) {
       text('time', fmtTime(Math.max(0, race.time)));
       text('best', race.bestLap < Infinity ? 'Best ' + fmtTime(race.bestLap) : '');
       const laps = Math.ceil(race.laps);
-      text('lap', race.type === 'pursuit' ? `Escape ${Math.max(0, Math.ceil((race.laps * race.track.length - p.prog) / 100) / 10).toFixed(1)} km` : `Lap ${Math.min(laps, Math.max(1, Math.floor(p.prog / race.track.length) + 1))}/${laps}`);
-      if (race.type === 'drift') text('pos', `${race.drift.score.toLocaleString('en')} / ${race.event.target.toLocaleString('en')}`);
+      text('lap', race.type === 'knockout' ? `Last place out in ${Math.max(0, Math.ceil(race.knockIn))}s` : race.type === 'pursuit' ? `Escape ${Math.max(0, Math.ceil((race.laps * race.track.length - p.prog) / 100) / 10).toFixed(1)} km` : `Lap ${Math.min(laps, Math.max(1, Math.floor(p.prog / race.track.length) + 1))}/${laps}`);
+      if (race.type === 'drift') text('pos', `${race.drift.score.toLocaleString('en')} / ${race.target.toLocaleString('en')}`);
       else if (race.type === 'pursuit') text('pos', 'PURSUIT');
       else text('pos', `${position(race)} / ${race.rivals.length + 1}`);
       const integ = race.type === 'pursuit';
       if (last.integOn !== integ) { last.integOn = integ; n.integWrap.style.display = integ ? '' : 'none'; }
       if (integ) width('integ', race.integrity);
-      text('drift', race.drift.chain > 40 ? `DRIFT ${Math.round(race.drift.chain)} × ${race.drift.mult.toFixed(1)}` : '');
+      text('drift', race.drift.chain > 40 ? `DRIFT ${Math.round(race.drift.chain)} × ${race.drift.mult.toFixed(1)}${p.turboTier ? (p.turboTier > 1 ? '  ▲▲ TURBO' : '  ▲ TURBO') : ''}` : '');
       if (path && tick++ % 4 === 0) {
         map.clearRect(0, 0, 200, 150);
         map.lineWidth = 5; map.strokeStyle = 'rgba(160,200,255,.55)'; map.stroke(path);

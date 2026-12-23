@@ -1,11 +1,11 @@
 // Neon Apex: the game module the arcade shell loads.
-import { clamp, lerp, damp, wrapAngle, hex } from './core.js';
+import { clamp, lerp, damp, wrapAngle, hex, rng, M4 } from './core.js';
 import { TRACKS, EVENTS, CARS, carStats } from './data.js';
 import { buildTrack } from './track.js';
 import { makeCar } from './drive.js';
-import { makeRace, stepRace, resetPlayer } from './race.js';
+import { makeRace, stepRace, resetPlayer, placeFeatures } from './race.js';
 import { buildCity } from './city.js';
-import { buildCar } from './cars.js';
+import { buildCar, buildWheel, wheelSpots } from './cars.js';
 import { createView, themeOf } from './render.js';
 import { createSound, SONGS } from './sound.js';
 import { createHud } from './hud.js';
@@ -53,21 +53,35 @@ function create(ctx) {
   let world = null;            // city meshes for the current track
   let race = null, event = null, state = 'menu';
   let time = 0, flash = 0, shake = 0, camMode = 0, menuFrame = 0, sirenNear = 0, wrongT = 0;
-  const carMeshes = new Map(), particles = [];
+  const carMeshes = new Map(), particles = [], skids = [];
+  let skidAt = 0;
   let prev = new Map();
   const cam = { eye: [0, 3, -8], look: [0, 1, 0], fov: 1.1, roll: 0, yaw: 0 };
   let showroom = null;
 
+  // Each body has a near version (wheels drawn separately so they spin and steer) and a whole one.
   function carMesh(body, police) {
     const key = JSON.stringify(body) + (police ? 'p' : '');
-    if (!carMeshes.has(key)) carMeshes.set(key, view.upload(buildCar(body, police ? { police: true } : {})));
+    if (!carMeshes.has(key)) {
+      carMeshes.set(key, { near: view.upload(buildCar(body, { police })), full: view.upload(buildCar(body, { police, wheels: true })) });
+    }
     return carMeshes.get(key);
   }
+  const wheels = [view.upload(buildWheel(0.4, 0.32, -1)), view.upload(buildWheel(0.4, 0.32, 1))];
 
-  function loadWorld(track) {
+  // World matrix for one wheel: car transform, then offset, steer and spin.
+  function wheelMatrix(car, spot, spin, steer) {
+    const [lx, ly, lz, front] = spot;
+    M4.model(carM, car.x, car.y, car.z, car.h, car.pitch, car.roll);
+    M4.model(partM, lx, ly, lz, front ? -steer * 0.42 : 0, spin, 0);
+    return M4.mul(new Float32Array(16), carM, partM);
+  }
+  const carM = new Float32Array(16), partM = new Float32Array(16);
+
+  function loadWorld(track, features = placeFeatures(track, rng(track.def.seed * 131))) {
     if (world && world.id === track.def.id) return;
     if (world) [world.solidH, world.roadH, world.groundH].forEach(view.free);
-    const city = buildCity(track);
+    const city = buildCity(track, { features });
     city.solidH = view.upload(city.solid); city.roadH = view.upload(city.road); city.groundH = view.upload(city.ground);
     city.solid = city.road = city.ground = null;
     city.id = track.def.id; city.theme = themeOf(track.def); city.track = track;
@@ -91,7 +105,8 @@ function create(ctx) {
     screens.clear();
     const save = ctx.save.data;
     race = makeRace(ev, ctx.difficulty.id, ownedStats(save), { paint: paintOf(save, save.car), glow: glowOf(save, save.car), seed: Math.floor(Math.random() * 1e6) });
-    loadWorld(race.track);
+    loadWorld(race.track, race.features);
+    skids.length = 0;
     for (const c of race.cars) {
       c.mesh = carMesh(c.stats.body, c.kind === 'cop');
       c.paintRgb = c === race.player ? c.paint : hex(c.paint);
@@ -124,6 +139,13 @@ function create(ctx) {
       else if (e.type === 'chainlost') { hud.message('CHAIN LOST', 0.9); ctx.audio.play('error'); }
       else if (e.type === 'near') { hud.message('NEAR MISS', 0.6); ctx.audio.play('whoosh'); }
       else if (e.type === 'ram') { flash = 1; ctx.audio.play('bighit'); }
+      else if (e.type === 'launch') { hud.message('PERFECT START', 1); ctx.audio.play('power'); }
+      else if (e.type === 'jump') ctx.audio.play('jump');
+      else if (e.type === 'land') { hud.message(`AIR ${e.air.toFixed(1)}s`, 0.9); ctx.audio.play('land'); shake = 0.5; spark(p, 10); }
+      else if (e.type === 'pad') ctx.audio.play('power', { volume: 0.6 });
+      else if (e.type === 'turbo') { hud.message(e.tier > 1 ? 'SUPER TURBO' : 'TURBO', 0.7); ctx.audio.play('whoosh'); }
+      else if (e.type === 'takedown') { hud.message(e.cop ? 'COP DOWN' : 'TAKEDOWN', 1.1); ctx.audio.play('explode', { volume: 0.7 }); ctx.input.rumble(0.8, 200); shake = 0.8; }
+      else if (e.type === 'out') { hud.message(`${e.name.toUpperCase()} IS OUT · ${e.left} LEFT`, 1.4); ctx.audio.play('error'); }
       else if (e.type === 'roadblock') hud.message('POLICE AHEAD', 1.2);
       else if (e.type === 'win' || e.type === 'lose') { hud.message(e.type === 'win' ? 'FINISH!' : String(e.reason).toUpperCase(), 2.2); ctx.audio.play(e.type); sound.quiet(); }
     }
@@ -152,6 +174,7 @@ function create(ctx) {
       if (!near) continue;
       for (const s of [-0.8, 0.8]) {
         const x = c.x - fx * 1.5 - fz * s, z = c.z - fz * 1.5 + fx * s;
+        if (c.drifting && Math.abs(c.slip) > 0.14 && !c.air) skids[skidAt++ % 360] = [x, c.y + 0.02, z];
         if (c.drifting && Math.abs(c.slip) > 0.14 && Math.random() < 0.5 * ctx.quality.particles) emit(x, c.y + 0.25, z, c.vx * 0.15, 0.7, c.vz * 0.15, 0.7, 0.5, 2.6, [0.55, 0.57, 0.68], 0.3, true);
         if (c.boosting) emit(c.x - fx * 2.3 - fz * s * 0.5, c.y + 0.45, c.z - fz * 2.3 + fx * s * 0.5, c.vx - fx * 9, 0, c.vz - fz * 9, 0.09, 0.34, -2, [0.3, 0.7, 1], 1, false);
       }
@@ -231,7 +254,14 @@ function create(ctx) {
   }
 
   function carScene(list, c, x, y, z, h, brake) {
-    list.push({ handle: c.mesh, x, y, z, h, pitch: c.pitch, roll: c.roll, paint: c.paintRgb, brake });
+    const car = { handle: c.mesh.full, x, y, z, h, pitch: c.pitch, roll: c.roll, paint: c.paintRgb, brake, ground: y - (c.air || 0) };
+    list.push(car);
+    if (Math.abs(x - cam.eye[0]) + Math.abs(z - cam.eye[2]) < 45) {
+      car.near = c.mesh.near;
+      for (const spot of wheelSpots(c.stats.body)) {
+        list.push({ handle: wheels[spot[0] > 0 ? 1 : 0], model: wheelMatrix(car, spot, c.wheel || 0, c.steer || 0), x, y, z, paint: c.paintRgb, brake: 0, part: true });
+      }
+    }
   }
 
   function render(alpha, frameDt) {
@@ -246,12 +276,13 @@ function create(ctx) {
         if (b && Math.abs(b[0] - c.x) < 8 && Math.abs(b[2] - c.z) < 8) {
           x = lerp(b[0], c.x, alpha); y = lerp(b[1], c.y, alpha); z = lerp(b[2], c.z, alpha); h = b[3] + wrapAngle(c.h - b[3]) * alpha;
         }
-        const braking = c === race.player ? ctx.input.value('brake') : 0;
-        if (c !== race.player || camMode !== 1) carScene(cars, c, x, y, z, h, braking);
         shown.push({ c, x, y, z, h });
         if (c === race.player) target = shown[shown.length - 1];
       }
       chase(target.x, target.y, target.z, race.player, Math.min(0.05, frameDt));
+      for (const s of shown) {
+        if (s.c !== race.player || camMode !== 1) carScene(cars, s.c, s.x, s.y, s.z, s.h, s.c === race.player ? ctx.input.value('brake') : 0);
+      }
     } else if (showroom) {
       const s = showroom, a = time * 0.22 + 2.4;
       const wide = ctx.view.w > ctx.view.h;
@@ -266,10 +297,12 @@ function create(ctx) {
 
     view.draw({
       city: world, theme: world.theme, cars, cam, time,
+      dry: !!(race && world.tunnel && race.player.s > world.tunnel.s0 - 8 && race.player.s < world.tunnel.s1 + 8),
       rush: race && race.player.boosting && !ctx.settings.reducedMotion ? 1 : 0,
       flash: ctx.settings.reducedMotion ? 0 : flash,
       softSprites(push) {
-        for (const s of shown) push(s.x, s.y + 0.04, s.z, 0, 0, 0, 0.75, 2.7, true);
+        for (const s of skids) if (Math.abs(s[0] - cam.eye[0]) + Math.abs(s[2] - cam.eye[2]) < 110) push(s[0], s[1], s[2], 0, 0, 0, 0.7, 0.5, true);
+        for (const s of shown) push(s.x, s.y - (s.c.air || 0) + 0.04, s.z, 0, 0, 0, 0.75, 2.7, true);
         for (const q of particles) if (q.soft) push(q.x, q.y, q.z, q.color[0], q.color[1], q.color[2], q.alpha * (q.life / q.max), q.size, false);
       },
       lightSprites(push) {
@@ -281,6 +314,11 @@ function create(ctx) {
           for (const side of [-0.55, 0.55]) {
             push(s.x - fx * half - fz * side, s.y + 0.65, s.z - fz * half + fx * side, 1, 0.08, 0.12, 0.7, 0.55, false);
             push(s.x + fx * half - fz * side, s.y + 0.55, s.z + fz * half + fx * side, 1, 0.95, 0.8, 0.3, 0.55, false);
+          }
+          const t = s.c.turbo > 0 && !s.c.boosting, sparks = s.c.drifting && s.c.turboTier;
+          if (t || sparks) for (const side of [-0.8, 0.8]) {
+            const big = sparks ? s.c.turboTier : 1.5;
+            push(s.x - fx * (half - 0.4) - fz * side, s.y + 0.3, s.z - fz * (half - 0.4) + fx * side, big > 1 ? 1 : 0.3, big > 1 ? 0.55 : 0.75, big > 1 ? 0.1 : 1, 0.9, 0.5 + big * 0.2 + Math.random() * 0.25, false);
           }
           if (s.c.kind === 'cop') push(s.x, s.y + 1.6, s.z, blink ? 1 : 0.1, 0.15, blink ? 0.15 : 1, 0.9, 3.2, false);
         }
@@ -310,7 +348,7 @@ function create(ctx) {
       world = null; race = null; carMeshes.clear();
     },
     // Used by tests.
-    debug: { start: id => start(EVENTS.find(e => e.id === id)), get race() { return race; }, get state() { return state; } }
+    debug: { start: id => start(EVENTS.find(e => e.id === id)), get race() { return race; }, get state() { return state; }, get tunnel() { return world && world.tunnel; } }
   };
 }
 

@@ -8,7 +8,8 @@ export function makeCar(track, stats, s, lat, opts) {
     stats, x: p.x, y: p.y, z: p.z, h: p.h, vx: 0, vz: 0, speed: 0, idx: p.i,
     lat, s: ((s % track.length) + track.length) % track.length, prog: s > track.length / 2 ? s - track.length : s,
     steer: 0, drifting: false, slip: 0, nitro: 0.5, boosting: false, pitch: 0, roll: 0,
-    lap: 0, finished: false, time: Infinity, stuck: 0, scrape: 0, hit: 0, lapStart: 0
+    lap: 0, finished: false, time: Infinity, stuck: 0, scrape: 0, hit: 0, lapStart: 0,
+    air: 0, vy: 0, airTime: 0, landed: 0, turbo: 0, driftTime: 0, turboTier: 0, wreck: 0, spin: 0, wheel: 0
   }, opts);
 }
 
@@ -18,9 +19,20 @@ export function stepCar(car, inp, track, dt, env) {
   let fx = Math.sin(car.h), fz = Math.cos(car.h), rx = -fz, rz = fx;
   let vf = car.vx * fx + car.vz * fz, vl = car.vx * rx + car.vz * rz;
 
+  // A wrecked car spins with no control; an airborne one keeps its line.
+  const flying = car.air > 0 || car.vy > 0;
+  if (car.wreck > 0) {
+    car.wreck = Math.max(0, car.wreck - dt);
+    car.h = wrapAngle(car.h + car.spin * car.wreck * dt);
+    inp = { steer: 0, throttle: 0, brake: 0.25, drift: false, nitro: false };
+    fx = Math.sin(car.h); fz = Math.cos(car.h); rx = -fz; rz = fx;
+    vf = car.vx * fx + car.vz * fz; vl = car.vx * rx + car.vz * rz;
+  }
   car.boosting = !!inp.nitro && car.nitro > 0.01 && vf > 5;
   if (car.boosting) car.nitro = Math.max(0, car.nitro - dt * 0.28 / st.nitro);
-  const vmax = st.speed * (car.boosting ? 1.24 : 1) * (car.speedScale || 1);
+  car.turbo = Math.max(0, car.turbo - dt);
+  const vmax = st.speed * (car.boosting ? 1.24 : car.turbo > 0 ? 1.16 : 1) * (car.speedScale || 1);
+  if (car.turbo > 0 && vf > 3 && vf < vmax) vf += st.accel * 1.1 * dt;
 
   const thr = inp.throttle;
   if (thr > 0 && vf < vmax) vf += thr * st.accel * Math.max(0.12, 1 - Math.pow(Math.max(0, vf) / vmax, 2)) * dt;
@@ -34,19 +46,26 @@ export function stepCar(car, inp, track, dt, env) {
   vf -= car.pitch ? Math.sin(-car.pitch) * -6 * dt : 0;
 
   car.steer = damp(car.steer, clamp(inp.steer, -1, 1), 11, dt);
+  // Holding a drift charges a turbo that fires when the car straightens out.
+  if (car.drifting && Math.abs(car.slip) > 0.14) car.driftTime += dt;
+  car.turboTier = car.driftTime > 2.1 ? 2 : car.driftTime > 0.9 ? 1 : 0;
+  if (!car.drifting && car.driftTime > 0) {
+    if (car.turboTier) { car.turbo = Math.max(car.turbo, car.turboTier * 0.7); car.fired = car.turboTier; }
+    car.driftTime = 0; car.turboTier = 0;
+  }
   if (!car.drifting && inp.drift && Math.abs(inp.steer) > 0.2 && vf > 16) car.drifting = true;
   if (car.drifting && (vf < 10 || (!inp.drift && Math.abs(Math.atan2(vl, Math.abs(vf))) < 0.12))) car.drifting = false;
 
   const spd = Math.abs(vf);
   let yaw = st.turn * clamp(spd / 13, 0, 1) * (1 - 0.3 * clamp(spd / st.speed, 0, 1));
   if (car.drifting) yaw *= inp.drift ? 1.32 : 1.0;
-  car.h = wrapAngle(car.h - car.steer * yaw * dt * (vf < -0.5 ? -1 : 1));
+  car.h = wrapAngle(car.h - car.steer * yaw * dt * (vf < -0.5 ? -1 : 1) * (flying ? 0.25 : 1));
 
   // Re-express velocity in the new heading so that slip appears, then let the tyres kill it.
   const wx = fx * vf + rx * vl, wz = fz * vf + rz * vl;
   fx = Math.sin(car.h); fz = Math.cos(car.h); rx = -fz; rz = fx;
   vf = wx * fx + wz * fz; vl = wx * rx + wz * rz;
-  const grip = car.drifting ? (inp.drift ? 2.3 : 4.5) : st.grip;
+  const grip = car.wreck > 0 ? 1.2 : flying ? 0.4 : car.drifting ? (inp.drift ? 2.3 : 4.5) : st.grip;
   const nl = vl * Math.exp(-grip * dt);
   if (vf > 0 && vf < vmax) vf += (Math.abs(vl) - Math.abs(nl)) * (car.drifting ? 0.55 : 0.3);
   vl = nl;
@@ -83,11 +102,17 @@ export function stepCar(car, inp, track, dt, env) {
       const along = Math.abs(align) < Math.PI / 2 ? align : wrapAngle(align - Math.PI);
       car.h = wrapAngle(car.h + along * clamp(0.25 + out * 0.03, 0, 0.7));
       car.drifting = false;
+      if (out > 5) { car.driftTime = 0; car.turbo = 0; }
     }
   }
-  car.y = loc.y;
+  if (car.air > 0 || car.vy > 0) {
+    car.vy -= 24 * dt; car.air += car.vy * dt; car.airTime += dt;
+    if (car.air <= 0) { car.landed = car.airTime; car.air = 0; car.vy = 0; car.airTime = 0; }
+  }
+  car.wheel = (car.wheel + (vf * dt) / 0.4) % (Math.PI * 2);
+  car.y = loc.y + car.air;
   const dirDot = Math.sin(car.h) * loc.p.tx + Math.cos(car.h) * loc.p.tz;
-  car.pitch = -Math.atan(loc.p.slope * dirDot);
+  car.pitch = -Math.atan(loc.p.slope * dirDot) - clamp(car.vy * 0.018, -0.16, 0.16);
   car.roll = damp(car.roll, car.steer * clamp(car.speed / 60, 0, 1) * 0.05 + car.slip * 0.06, 8, dt);
   car.wrongWay = dirDot < -0.3 && vf > 5;
 }
@@ -97,7 +122,7 @@ export function collide(cars) {
   const hits = [];
   for (let i = 0; i < cars.length; i++) for (let j = i + 1; j < cars.length; j++) {
     const a = cars[i], b = cars[j];
-    if (Math.abs(a.x - b.x) > 8 || Math.abs(a.z - b.z) > 8) continue;
+    if (Math.abs(a.x - b.x) > 8 || Math.abs(a.z - b.z) > 8 || Math.abs(a.air - b.air) > 1.2) continue;
     let worst = 0, nx = 0, nz = 0;
     for (let u = -1; u <= 1; u += 2) for (let v = -1; v <= 1; v += 2) {
       const dx = (b.x + Math.sin(b.h) * HALF_LEN * v) - (a.x + Math.sin(a.h) * HALF_LEN * u);

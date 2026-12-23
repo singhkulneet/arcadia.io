@@ -88,11 +88,12 @@ export function makeRace(event, diffId, playerStats, opts) {
   const race = {
     event, track, diff, type: event.type, laps: event.laps, time: -3.2, over: false, result: null,
     cars: [], rivals: [], cops: [], traffic: [], events: [],
-    drift: { score: 0, chain: 0, mult: 1, hold: 0 }, integrity: 1, bestLap: Infinity, endIn: 0, rand
+    drift: { score: 0, chain: 0, mult: 1, hold: 0 }, integrity: 1, bestLap: Infinity, endIn: 0, rand,
+    style: 0, takedowns: 0, launch: false, features: [], knockIn: diff.knockout + 6, target: Math.round((event.target || 0) * diff.targetScale / 100) * 100
   };
   const crew = CREWS.find(c => c.id === event.crew) || CREWS[0];
   const grid = k => ({ s: -6 - Math.floor(k / 2) * 9, lat: k % 2 ? 3.6 : -3.6 });
-  const rivalCount = event.type === 'circuit' ? 5 : event.type === 'duel' ? 1 : 0;
+  const rivalCount = event.type === 'circuit' || event.type === 'knockout' ? 5 : event.type === 'duel' ? 1 : 0;
   const names = DRIVERS.slice().sort(() => rand() - 0.5);
   const tiers = [['kestrel', 'kestrel', 'mako'], ['mako', 'lumen', 'kestrel'], ['lumen', 'vanta', 'mako'], ['vanta', 'vanta', 'lumen']][event.level];
   for (let k = 0; k < rivalCount; k++) {
@@ -101,7 +102,8 @@ export function makeRace(event, diffId, playerStats, opts) {
     const stats = carStats(id, { engine: Math.min(3, event.level), tyres: Math.min(3, event.level), nitro: event.level });
     // Early rivals are slower than the car's full potential.
     stats.speed *= [0.95, 0.96, 0.98, 1.0][event.level] * (boss ? 1.02 : 1);
-    if (diff.id === 'fun' && boss) { stats.speed *= 0.93; stats.accel *= 0.9; }
+    stats.speed *= diff.rivalPower * (diff.id === 'fun' && boss ? 0.97 : 1);
+    stats.accel *= diff.rivalPower;
     const g = grid(k);
     const car = makeCar(track, stats, g.s, g.lat, {
       name: boss ? crew.boss : names[k], kind: 'rival',
@@ -111,7 +113,7 @@ export function makeRace(event, diffId, playerStats, opts) {
     car.plan = speedPlan(track, stats, diff.skill);
     race.rivals.push(car);
   }
-  const g = grid(event.type === 'circuit' ? rivalCount : 1);
+  const g = grid(rivalCount > 1 ? rivalCount : 1);
   race.player = makeCar(track, playerStats, g.s, g.lat, { name: 'You', kind: 'player', paint: opts.paint, glow: opts.glow, mass: 1.1 });
 
   if (event.type === 'pursuit') {
@@ -124,7 +126,7 @@ export function makeRace(event, diffId, playerStats, opts) {
     }
   }
   // Civilian traffic keeps to its lane; skimming past it refills nitro.
-  const trafficCount = event.type === 'pursuit' ? 14 : event.type === 'drift' ? 0 : event.type === 'duel' ? 8 : 0;
+  const trafficCount = { pursuit: 14, duel: 9, circuit: diff.id === 'fun' ? 5 : 8 }[event.type] || 0;
   const civ = { speed: 30, accel: 8, turn: 1.6, grip: 9, nitro: 1, body: { len: 4.3, wid: 1.9, roof: 1.55, nose: 0.85, tail: 1.05, spoiler: 0, cab: -0.2 } };
   for (let k = 0; k < trafficCount; k++) {
     const s = 160 + (k / trafficCount) * (track.length - 220) + rand() * 30;
@@ -132,7 +134,75 @@ export function makeRace(event, diffId, playerStats, opts) {
     race.traffic.push(makeCar(track, civ, s, lane, { kind: 'traffic', lane, cruise: 17 + rand() * 9, paint: [0x8a93a6, 0x5a6275, 0xb9a58a, 0x3f5f7a][k % 4], glow: 0, mass: 1.2 }));
   }
   race.cars = [race.player, ...race.rivals, ...race.cops, ...race.traffic];
+  race.features = placeFeatures(track, rng(def.seed * 131));
   return race;
+}
+
+// Jump ramps go on the straightest stretches, boost pads are sprinkled between them.
+export function placeFeatures(track, rand) {
+  const n = track.count, out = [];
+  const straight = i => { let worst = 0; for (let k = -8; k <= 30; k++) worst = Math.max(worst, Math.abs(track.pts[(i + k + n) % n].k)); return worst; };
+  const taken = s => out.some(f => Math.min(Math.abs(f.s - s), track.length - Math.abs(f.s - s)) < 170);
+  const order = [];
+  for (let i = 40; i < n - 40; i += 5) order.push({ i, k: straight(i) });
+  order.sort((a, b) => a.k - b.k);
+  for (const c of order) {
+    if (out.length >= 2) break;
+    const s = track.pts[c.i].s;
+    if (!taken(s)) out.push({ type: 'ramp', s, lat: (out.length ? -1 : 1) * track.half * 0.38, w: 6.5 });
+  }
+  let pads = 0;
+  for (let t = 0; t < 200 && pads < 6; t++) {
+    const i = 30 + Math.floor(rand() * (n - 60)), s = track.pts[i].s;
+    if (Math.abs(track.pts[i].k) > 0.008 || out.some(f => Math.abs(f.s - s) < 110)) continue;
+    out.push({ type: 'pad', s, lat: (rand() - 0.5) * track.half * 1.1, w: 4 }); pads++;
+  }
+  return out;
+}
+
+function addStyle(race, points) { race.style += points; }
+
+// Ramps and pads under a car.
+function touchFeatures(race, car) {
+  if (car.air > 0 || car.wreck > 0 || car.speed < 14) return;
+  for (const f of race.features) {
+    const ds = car.s - f.s;
+    if (ds < (f.type === 'pad' ? -5 : -3) || ds > (f.type === 'pad' ? 5 : 2.5) || Math.abs(car.lat - f.lat) > f.w / 2 + 0.6) continue;
+    if (f.type === 'ramp') { car.vy = 4.5 + car.speed * 0.085; if (car === race.player) race.events.push({ type: 'jump' }); }
+    else if (car.turbo < 0.5) {
+      car.turbo = 0.9;
+      car.nitro = Math.min(1, car.nitro + 0.1);
+      if (car === race.player) race.events.push({ type: 'pad' });
+    }
+  }
+}
+
+// Ramming something hard while boosting knocks it out of control.
+function takedown(race, victim, force) {
+  const p = race.player;
+  if (victim.wreck > 0 || !(p.boosting || p.turbo > 0) || force < 3.5 || p.speed < 25 || p.speed < victim.speed + 3) return false;
+  victim.wreck = 1.9; victim.spin = (race.rand() < 0.5 ? -1 : 1) * 6;
+  victim.vx += Math.sin(p.h) * 6; victim.vz += Math.cos(p.h) * 6; victim.vy = 4.5;
+  p.nitro = Math.min(1, p.nitro + 0.3);
+  race.takedowns++; addStyle(race, 500);
+  if (race.type === 'pursuit' && victim.kind === 'cop') race.integrity = Math.min(1, race.integrity + 0.12);
+  race.events.push({ type: 'takedown', cop: victim.kind === 'cop' });
+  return true;
+}
+
+// Knockout: every few seconds whoever is running last is out.
+function knockout(race, dt) {
+  const p = race.player;
+  race.knockIn -= dt;
+  if (race.knockIn > 0) return;
+  race.knockIn = race.diff.knockout;
+  const field = [p, ...race.rivals].sort((a, b) => a.prog - b.prog);
+  const out = field[0];
+  if (out === p) { endRace(race, false, 'Knocked out'); return; }
+  race.rivals.splice(race.rivals.indexOf(out), 1);
+  race.cars.splice(race.cars.indexOf(out), 1);
+  race.events.push({ type: 'out', name: out.name, left: race.rivals.length + 1 });
+  if (!race.rivals.length) endRace(race, true, 'Last one standing');
 }
 
 function finishCar(race, car) {
@@ -153,7 +223,7 @@ function endRace(race, win, reason) {
   if (race.over) return;
   race.over = true;
   race.endIn = 2.2;
-  race.result = { win, reason, place: position(race), time: race.time, score: Math.round(race.drift.score + race.drift.chain * race.drift.mult), bestLap: race.bestLap };
+  race.result = { win, reason, place: position(race), time: race.time, score: Math.round(race.drift.score + race.drift.chain * race.drift.mult), bestLap: race.bestLap, style: race.style, takedowns: race.takedowns };
   race.events.push({ type: win ? 'win' : 'lose', reason });
 }
 
@@ -165,6 +235,14 @@ export function stepRace(race, input, dt) {
   const green = race.time >= 0;
   const env = { wall: diff.wall };
   const idle = { steer: 0, throttle: 0, brake: 0, drift: false, nitro: false };
+
+  // Tapping nitro as the lights turn green gives a flying start.
+  const tapped = input.nitro && !race.nitroHeld;
+  race.nitroHeld = input.nitro;
+  if (tapped && !race.launch && race.time > -0.35 && race.time < 0.45) {
+    race.launch = true; p.turbo = 1.5; p.vx = Math.sin(p.h) * 14; p.vz = Math.cos(p.h) * 14; addStyle(race, 300);
+    race.events.push({ type: 'launch' });
+  }
 
   let pin = input;
   if (p.finished || race.over) {
@@ -192,11 +270,13 @@ export function stepRace(race, input, dt) {
     stepCar(t, { steer: steerTo(t, ti.x + ti.rx * t.lane, ti.z + ti.rz * t.lane), throttle: t.speed < t.cruise ? 0.7 : 0, brake: 0, drift: false, nitro: false }, track, dt, { wall: 0.2 });
   }
 
+  if (green) for (const c of race.cars) if (c.kind !== 'traffic') touchFeatures(race, c);
   for (const h of collide(race.cars)) {
     if (h.a !== p && h.b !== p) continue;
     const other = h.a === p ? h.b : h.a;
-    p.hit = Math.max(p.hit, h.force);
-    if (other.kind === 'cop' && !race.over && h.force > 2 && !(other.ramCool > 0)) {
+    if (!race.over && takedown(race, other, h.force)) continue;
+    p.hit = Math.max(p.hit, h.force * (diff.id === 'fun' ? 0.7 : 1));
+    if (other.kind === 'cop' && !race.over && other.wreck <= 0 && h.force > 2 && !(other.ramCool > 0)) {
       other.ramCool = 1.2;
       race.integrity -= diff.ram * clamp(h.force / 8, 0.5, 1.6);
       race.events.push({ type: 'ram' });
@@ -215,6 +295,8 @@ export function stepRace(race, input, dt) {
       }
       if (c.prog >= race.laps * track.length) finishCar(race, c);
     }
+    if (p.landed) { if (p.landed > 0.35) { addStyle(race, Math.round(p.landed * 400)); p.nitro = Math.min(1, p.nitro + p.landed * 0.2); race.events.push({ type: 'land', air: p.landed }); } p.landed = 0; }
+    if (p.fired) { addStyle(race, p.fired * 100); race.events.push({ type: 'turbo', tier: p.fired }); p.fired = 0; }
     // Nitro from drifting, near misses and slipstream.
     const sliding = p.drifting && Math.abs(p.slip) > 0.14 && p.speed > 14;
     if (sliding) p.nitro = Math.min(1, p.nitro + dt * 0.16);
@@ -223,7 +305,7 @@ export function stepRace(race, input, dt) {
       if (o === p) continue;
       const dx = o.x - p.x, dz = o.z - p.z, d = Math.hypot(dx, dz);
       if (o.kind === 'traffic') {
-        if (d < 4.6 && !o.nearDone && p.speed - o.speed > 15 && p.hit < 1) { o.nearDone = true; p.nitro = Math.min(1, p.nitro + 0.14); race.events.push({ type: 'near' }); }
+        if (d < 4.6 && !o.nearDone && p.speed - o.speed > 15 && p.hit < 1) { o.nearDone = true; p.nitro = Math.min(1, p.nitro + 0.14); addStyle(race, 150); race.events.push({ type: 'near' }); }
         if (d > 30) o.nearDone = false;
       } else if (d < 18 && d > 4 && p.speed > 30) {
         const ahead = (dx * Math.sin(p.h) + dz * Math.cos(p.h)) / d;
@@ -241,15 +323,16 @@ export function stepRace(race, input, dt) {
       if (dr.hold <= 0 && dr.chain > 0) { const pts = Math.round(dr.chain * dr.mult); dr.score += pts; dr.chain = 0; dr.mult = 1; race.events.push({ type: 'bank', pts }); }
     }
 
-    if (race.type === 'pursuit') {
-      const pinned = p.speed < 7 && race.time > 4 && race.cops.some(c => Math.hypot(c.x - p.x, c.z - p.z) < 9);
+    if (race.type === 'knockout') knockout(race, dt);
+    else if (race.type === 'pursuit') {
+      const pinned = p.speed < 7 && race.time > 4 && race.cops.some(c => c.wreck <= 0 && Math.hypot(c.x - p.x, c.z - p.z) < 9);
       if (pinned) race.integrity -= dt * diff.ram * 2.6;
       if (race.integrity <= 0) { race.integrity = 0; endRace(race, false, 'Busted'); }
       else if (p.finished) endRace(race, true, 'Escaped');
     } else if (p.finished) {
       if (race.type === 'drift') {
         race.drift.score += Math.round(race.drift.chain * race.drift.mult); race.drift.chain = 0; race.drift.mult = 1;
-        endRace(race, race.drift.score >= race.event.target, 'Run complete');
+        endRace(race, race.drift.score >= race.target, 'Run complete');
       } else {
         const place = position(race);
         endRace(race, race.type === 'duel' ? place === 1 : place <= (race.event.quick || diff.id === 'fun' ? 3 : 1), 'Finished');
