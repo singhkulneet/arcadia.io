@@ -80,6 +80,23 @@ test('Refresh loads a newly published version, and says so when there is none', 
   assert.deepEqual(errors, []); await ctx.close()
 })
 
+test('every finished game starts, runs, and gives its canvas back', async () => {
+  const { ctx, page, errors, outside } = await open(FILE, { viewport: { width: 480, height: 270 }, offline: true })
+  for (let i = 0; i < 5; i++) {
+    const tile = page.locator('.window').nth(i)
+    if (await tile.evaluate(e => e.classList.contains('soon'))) continue
+    const name = await tile.getAttribute('aria-label')
+    if (await tile.getAttribute('aria-pressed') === 'false') await tile.click()
+    await page.click('.big')
+    await page.waitForFunction(() => window.__shell.session && window.__shell.session.running, null, { timeout: 60000 })
+    await page.evaluate(() => __shell.step(30))
+    await page.keyboard.press('Escape'); await page.click('text=Back to menu')
+    assert.equal(await page.evaluate(() => document.querySelectorAll('#stage canvas').length), 0, name)
+    assert.deepEqual(errors, [], name)
+  }
+  assert.deepEqual(outside, []); await ctx.close()
+})
+
 test('touch buttons and stick drive the game', async () => {
   const { ctx, page } = await open(FILE, { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true })
   await page.tap('.window:last-child'); await page.tap('.big'); await page.waitForFunction(() => window.__shell.session && window.__shell.session.running)
