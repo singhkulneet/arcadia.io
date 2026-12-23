@@ -1,1 +1,247 @@
-export default { id: 'ruckus-isles', ready: false }
+// Ruckus Isles: the game module the arcade shell loads.
+import { FIGHTERS, STAGES, TOUR, stageById, unlocked } from './data.js'
+import { makeMatch, step, noInput } from './sim.js'
+import { makeBrain } from './ai.js'
+import { createView } from './view.js'
+import { createSound, SONGS } from './sound.js'
+import { createHud, el } from './hud.js'
+import { createScreens } from './screens.js'
+import { CSS } from './style.js'
+
+const BUTTONS = ['attack', 'special', 'jump', 'shield']
+const act = (keys, pad, label, pad2) => ({ keys, pad, label, ...(pad2 ? { pad2 } : {}) })
+const axis = (neg, pos, pad, pad2) => ({ neg, pos, pad, ...(pad2 ? { pad2 } : {}) })
+const touch = {
+  left: { type: 'stick', x: 'x', y: 'y' },
+  right: [{ action: 'attack', label: 'Attack', size: 'l' }, { action: 'jump', label: 'Jump' }, { action: 'special', label: 'Special' }, { action: 'shield', label: 'Shield', size: 's' }],
+}
+const controls = {
+  sets: {
+    fight: {
+      actions: {
+        attack: act(['KeyJ', 'KeyZ'], ['A'], 'Attack'), special: act(['KeyK', 'KeyX'], ['B'], 'Special'),
+        jump: act(['Space'], ['X', 'Y'], 'Jump'), shield: act(['KeyL', 'ShiftLeft', 'KeyC'], ['RT', 'LT', 'RB'], 'Shield'),
+      },
+      axes: { x: axis(['ArrowLeft', 'KeyA'], ['ArrowRight', 'KeyD'], 'LX'), y: axis(['ArrowUp', 'KeyW'], ['ArrowDown', 'KeyS'], 'LY') },
+      touch,
+    },
+    duel: {
+      actions: {
+        attack: act(['KeyF'], ['A'], 'P1 attack'), special: act(['KeyG'], ['B'], 'P1 special'),
+        jump: act(['Space'], ['X', 'Y'], 'P1 jump'), shield: act(['KeyH'], ['RT', 'LT', 'RB'], 'P1 shield'),
+        p2attack: act(['Comma', 'Numpad1'], [], 'P2 attack', ['A']), p2special: act(['Period', 'Numpad2'], [], 'P2 special', ['B']),
+        p2jump: act(['ShiftRight', 'Numpad0'], [], 'P2 jump', ['X', 'Y']), p2shield: act(['Slash', 'Numpad3'], [], 'P2 shield', ['RT', 'LT', 'RB']),
+      },
+      axes: {
+        x: axis(['KeyA'], ['KeyD'], 'LX'), y: axis(['KeyW'], ['KeyS'], 'LY'),
+        p2x: axis(['ArrowLeft'], ['ArrowRight'], null, 'LX'), p2y: axis(['ArrowUp'], ['ArrowDown'], null, 'LY'),
+      },
+      touch,
+    },
+    menu: { ui: true },
+  },
+  start: 'menu',
+}
+
+const newSave = () => ({ tour: 0, best: [], wins: 0, fights: 0, kos: 0, fighter: 'tamsin', fighter2: 'gruff', stage: 'meadow', foes: 1, extra: 0, stocks: 3, items: true })
+
+async function create(ctx) {
+  const save = ctx.save.data
+  for (const [k, v] of Object.entries(newSave())) if (save[k] === undefined) save[k] = v
+  const view = createView(ctx)
+  const portraits = view.portraits()
+  const style = document.createElement('style'); style.textContent = CSS
+  const root = el('div', 'ri')
+  ctx.ui.append(style, root)
+  const hud = createHud(root, portraits)
+  const sound = createSound(ctx.audio)
+
+  let match = null, brains = [], mode = 'demo', config = null, phase = 'menu', clock = 0, slow = 0, skipped = false, held = 0
+
+  const level = () => ctx.difficulty.level
+
+  /** The fight that plays behind the menus. */
+  function demo() {
+    const pool = [...FIGHTERS].sort(() => Math.random() - 0.5)
+    mode = 'demo'; phase = 'menu'; config = null
+    match = makeMatch({ stage: STAGES[Math.random() * STAGES.length | 0].id, players: [{ id: pool[0].id }, { id: pool[1].id }], stocks: 99, items: true })
+    brains = [makeBrain(1.6), makeBrain(1.6)]
+    for (let i = 0; i < 90; i++) step(match, match.fighters.map((f, n) => brains[n](match, f)))
+    view.load(match)
+    hud.hide()
+    ctx.audio.intensity(0.55)
+    ctx.audio.song(SONGS.menu)
+  }
+
+  function start(cfg) {
+    config = cfg; mode = cfg.mode; phase = 'count'; clock = 0; slow = 0
+    screens.clear()
+    view.setShowcase(null)
+    // Doubles of a fighter get the second colours.
+    const seen = {}
+    for (const p of cfg.players) { p.palette = seen[p.id] || 0; seen[p.id] = 1 }
+    match = makeMatch({ stage: cfg.stage, players: cfg.players, stocks: cfg.stocks, items: cfg.items, assist: ctx.difficulty.assist, endless: mode === 'training' })
+    brains = match.fighters.map(f => f.human ? null : mode === 'training' ? null : makeBrain(f.cpu))
+    view.load(match)
+    const names = match.fighters.map((f, i) => mode === 'versus' && f.human ? `P${i + 1} ${f.def.name}` : (f.giant ? 'Giant ' : '') + f.def.name)
+    ctx.setControls(mode === 'versus' ? 'duel' : 'fight')
+    hud.show(match, names, ctx.input.device === 'touch')
+    ctx.audio.intensity(1)
+    ctx.audio.song(SONGS[cfg.stage])
+    hud.announce(cfg.title || stageById(cfg.stage).name, 'Ready', 1.2)
+    if (mode !== 'versus' && (save.fights < 3 || mode === 'training')) {
+      const d = ctx.input.device
+      hud.help(d === 'touch' ? 'Tap Attack for combos. Flick the stick while tapping for other moves. Up + Special saves you.' : d === 'pad' ? 'A attack, B special, X jump, triggers shield. Up + B gets you back.' : 'J attack, K special, Space jump, L shield. Up + K gets you back.')
+    }
+  }
+
+  /** Stronger foes on higher difficulties, on top of each match's own level. */
+  const cpuSkill = base => Math.min(3, base * (level() ? 0.6 : 0.5) + [0, 1.5, 2.6][level()])
+
+  function startTour(i) {
+    const t = TOUR[i]
+    start({
+      mode: 'tour', round: i, title: t.name, stage: t.stage, stocks: t.stocks, items: i > 0,
+      players: [{ id: save.fighter, human: true, team: 0 }, ...t.foes.map(f => ({ id: f.id, cpu: cpuSkill(f.cpu), team: 1, giant: f.giant }))],
+    })
+  }
+
+  function startFree(kind) {
+    const pool = FIGHTERS.filter(f => unlocked(f, save) && f.id !== save.fighter).sort(() => Math.random() - 0.5)
+    const players = [{ id: save.fighter, human: true }]
+    if (kind === 'versus') players.push({ id: save.fighter2, human: true })
+    const cpus = kind === 'versus' ? save.extra : kind === 'training' ? 1 : save.foes
+    for (let i = 0; i < cpus; i++) players.push({ id: pool[i % pool.length].id, cpu: cpuSkill(0.5) })
+    players.forEach((p, i) => { p.team = i })
+    start({ mode: kind, stage: save.stage, stocks: kind === 'training' ? 1 : save.stocks, items: kind !== 'training' && save.items, players })
+  }
+
+  function finish() {
+    const winner = match.winner != null ? match.fighters[match.winner] : null
+    const me = match.fighters[0]
+    const won = !!winner && winner.team === me.team
+    let title = won ? 'You win!' : 'Knocked out', note = '', next = null
+    if (mode === 'versus') title = winner ? `${winner.human ? 'Player ' + (winner.i + 1) : 'The computer'} wins` : 'Draw'
+    save.fights++; save.kos += me.kos
+    if (won && mode !== 'versus') save.wins++
+    if (mode === 'tour') {
+      const i = config.round, t = TOUR[i]
+      if (won) {
+        const grade = ['Fun', 'Hard', 'Brutal'][level()]
+        if (['Fun', 'Hard', 'Brutal'].indexOf(save.best[i] || '') < level()) save.best[i] = grade
+        if (i >= save.tour) { save.tour = i + 1; if (t.reward) note = t.reward + '!' }
+        if (i + 1 < TOUR.length) next = i + 1
+        else { title = 'Champion!'; note = 'You have won the Isle Tour.' }
+      } else note = level() ? 'Try again, or pick Fun from the Arcadia menu.' : 'Tip: shield, then answer. Up + Special brings you back.'
+    }
+    // Saved before any celebration: people close the app the moment they see they won.
+    ctx.save.commit()
+    phase = 'results'
+    ctx.setControls('menu')
+    const rows = match.fighters.map(f => ({ name: (mode === 'versus' && f.human ? `P${f.i + 1} ` : f.human ? 'You, ' : '') + f.def.name, kos: f.kos, falls: f.falls, dealt: f.dealt }))
+    const cfg = config
+    ctx.audio.intensity(0.7)
+    screens.results({ title, note, next, won, rows, again: () => start(cfg) })
+  }
+
+  function read(prefix) {
+    const i = noInput(), inp = ctx.input
+    i.x = inp.axis(prefix + 'x'); i.y = inp.axis(prefix + 'y')
+    for (const b of BUTTONS) { i[b] = inp.down(prefix + b); i[b + 'P'] = inp.pressed(prefix + b) }
+    return i
+  }
+
+  /** A press made while someone is frozen mid-hit would vanish, so hold on to it. */
+  const queued = []
+  function inputs() {
+    return match.fighters.map((f, i) => {
+      let inp
+      if (f.human) {
+        inp = read(mode === 'versus' && i === 1 ? 'p2' : '')
+        const q = queued[i] || (queued[i] = {})
+        for (const b of BUTTONS) {
+          const k = b + 'P'
+          if (inp[k]) q[k] = 9
+          else if (q[k] > 0) { q[k]--; if (!f.hitlag && (f.state === 'idle' || f.state === 'run' || f.state === 'air')) inp[k] = true }
+          if (inp[k] && !f.hitlag && (f.state === 'idle' || f.state === 'run' || f.state === 'air')) q[k] = 0
+        }
+      } else inp = brains[i] ? brains[i](match, f) : noInput()
+      return inp
+    })
+  }
+
+  const screens = createScreens(root, {
+    ctx, portraits,
+    showcase: (def, palette) => view.setShowcase(def, palette),
+    startTour, startFree,
+    toTitle() { demo(); screens.title() },
+  })
+
+  demo()
+  screens.title()
+
+  return {
+    update(dt) {
+      if (phase === 'count') {
+        clock += dt
+        if (clock > 1.3) { phase = 'fight'; hud.announce('Brawl!', '', 0.7); ctx.audio.play('go') }
+        return
+      }
+      view.mark()
+      if (phase === 'end') {
+        // A slow-motion look at the final blow.
+        clock += dt; slow++
+        if (slow % (clock < 1 ? 4 : 1) === 0) { step(match, match.fighters.map(noInput)); view.events(); sound.events(match) }
+        if (clock > 1.1 && match.winner != null) { const w = match.fighters[match.winner]; if (w.grounded && w.state !== 'cheer') { w.state = 'cheer'; w.t = 0 } }
+        if (clock > 3) finish()
+        return
+      }
+      step(match, phase === 'fight' ? inputs() : match.fighters.map((f, i) => brains[i] ? brains[i](match, f) : noInput()))
+      view.events()
+      if (phase !== 'menu' && phase !== 'results') sound.events(match)
+      for (const e of match.events) {
+        if (e.type === 'ko' && phase === 'fight') {
+          ctx.input.rumble(match.fighters[e.f].human ? 1 : 0.5, 220)
+          if (!match.over) hud.announce('K.O.', '', 0.8)
+        }
+        if (e.type === 'hit' && phase === 'fight' && match.fighters[e.f].human) ctx.input.rumble(Math.min(1, e.speed / 25), 40 + e.speed * 3)
+        if (e.type === 'over' && phase === 'fight') {
+          phase = 'end'; clock = 0; slow = 0
+          const w = match.fighters[match.winner]
+          hud.announce('Game!', '', 1.8)
+          ctx.audio.song(null)
+          ctx.audio.play(w && w.human ? 'win' : 'lose')
+        }
+      }
+      if (phase === 'fight' && mode === 'training') for (const f of match.fighters) if (!f.human && f.state === 'idle' && f.t > 240) f.damage = 0
+      if (phase === 'menu' && match.fighters.some(f => f.out)) demo()
+    },
+    render(alpha, frameDt) {
+      // Behind the menus, half the frames are plenty.
+      if ((phase === 'menu' || phase === 'results') && ctx.quality.level < 3 && (skipped = !skipped)) { held = frameDt; return }
+      const dt = frameDt + held; held = 0
+      view.render(alpha, dt, phase === 'end' && match.winner != null && clock > 1.1 ? [match.winner] : null)
+      if (phase !== 'menu') hud.update(match, view, ctx, frameDt)
+    },
+    resize() { view.resize() },
+    setQuality(q) { view.setQuality(q) },
+    pauseItems() {
+      if (phase !== 'fight' && phase !== 'count') return []
+      const cfg = config
+      return [{ label: 'Restart match', run: () => start(cfg) }, { label: 'Quit match', run: () => { ctx.setControls('menu'); demo(); screens.title() } }]
+    },
+    destroy() { view.destroy(); root.remove(); style.remove() },
+    /** For the tests. */
+    debug: { get match() { return match }, get phase() { return phase }, start, startTour, screens },
+  }
+}
+
+export default {
+  id: 'ruckus-isles',
+  ready: true,
+  saveVersion: 1,
+  newSave,
+  describe: d => `Tour ${Math.min(d.tour, TOUR.length)}/${TOUR.length}, ${d.wins} wins, ${d.kos} knockouts`,
+  controls,
+  create,
+}

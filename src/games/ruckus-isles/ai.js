@@ -1,0 +1,111 @@
+// CPU fighters. They press the same buttons a person does; skill changes how fast and how well they choose.
+import { noInput, actionable } from './sim.js'
+
+// reaction: frames between decisions. aggro: how often it goes in. guard: chance to shield or dodge a swing.
+const SKILL = [
+  { reaction: 30, aggro: 0.34, guard: 0.02, recover: 0.6, smash: 0.1, special: 0.1, edge: 0 },
+  { reaction: 17, aggro: 0.66, guard: 0.1, recover: 0.85, smash: 0.3, special: 0.2, edge: 0.2 },
+  { reaction: 9, aggro: 0.9, guard: 0.22, recover: 1, smash: 0.55, special: 0.28, edge: 0.6 },
+  { reaction: 4, aggro: 1, guard: 0.45, recover: 1, smash: 0.75, special: 0.3, edge: 1 },
+]
+const lerp = (a, b, t) => a + (b - a) * t
+export function skillOf(level) {
+  const l = Math.max(0, Math.min(3, level)), i = Math.min(2, l | 0), t = l - i, out = {}
+  for (const k in SKILL[0]) out[k] = lerp(SKILL[i][k], SKILL[i + 1][k], t)
+  return out
+}
+
+export function makeBrain(level, rand = Math.random) {
+  const s = skillOf(level)
+  let wait = 20 + rand() * 20, plan = { x: 0, y: 0 }, tap = {}, hold = { attack: 0, shield: 0, jump: 0 }, prevY = 0
+  return function think(m, f) {
+    const inp = noInput()
+    if (f.out || f.state === 'dead') return inp
+    const foes = m.fighters.filter(o => o.team !== f.team && !o.out && o.state !== 'dead')
+    let target = null, best = 1e9
+    for (const o of foes) { const d = Math.hypot(o.x - f.x, o.y - f.y) - (o.human ? 2 * s.aggro : 0); if (d < best) { best = d; target = o } }
+
+    const solids = m.platforms.filter(p => p.solid)
+    const under = solids.find(p => Math.abs(f.x - p.x) < p.w / 2 - 0.1 && f.y >= p.y - 0.1)
+    const offstage = !f.grounded && !under && !m.platforms.some(p => Math.abs(f.x - p.x) < p.w / 2 && f.y >= p.y)
+
+    if (f.state === 'ledge') { if (f.t > 12 + s.reaction) { if (rand() < 0.5) inp.jumpP = inp.jump = true; else inp.x = f.facing } return inp }
+
+    if (offstage) {
+      // Get home: drift back, use the second jump, then the up special.
+      const home = solids.reduce((a, b) => Math.abs(b.x - f.x) < Math.abs(a.x - f.x) ? b : a)
+      const edge = home.x + Math.sign(f.x - home.x) * (home.w / 2)
+      inp.x = Math.sign(edge - f.x) || Math.sign(home.x - f.x)
+      if (actionable(f) && f.vy < 0) {
+        if (f.jumps > 0 && (f.y < home.y + 0.5 || rand() < 0.05)) inp.jumpP = inp.jump = true
+        else if (!f.usedUp && f.y < home.y - 0.5 && rand() < s.recover * 0.4) { inp.y = -1; inp.specialP = inp.special = true }
+      }
+      if (f.state === 'attack' && f.move.kind === 'teleport') inp.y = -1
+      if (f.y < home.y - 1) inp.jump = true
+      return inp
+    }
+
+    if (--wait <= 0) {
+      wait = s.reaction * (0.6 + rand() * 0.8)
+      plan = { x: 0, y: 0 }; tap = {}
+      let goal = target
+      const item = m.items.find(i => Math.abs(i.x - f.x) < 7 && i.y - f.y < 4 && i.y - f.y > -4)
+      if (item && !f.carry && !f.buff && rand() < 0.3 + s.aggro * 0.5) goal = item
+      if (!goal) return inp
+      const dx = goal.x - f.x, dy = goal.y - f.y, ax = Math.abs(dx)
+      const dir = Math.sign(dx) || 1
+      const reach = 1.7 * f.size * (f.def.reach || 1)
+
+      // Don't walk off into the gap or the edge.
+      const ahead = f.x + dir * 1.6
+      const safe = !f.grounded || m.platforms.some(p => Math.abs(ahead - p.x) < p.w / 2 && p.y <= f.y + 0.2)
+
+      const swinging = target && target.state === 'attack' && Math.abs(target.x - f.x) < 3 && Math.abs(target.y - f.y) < 2
+      if (swinging && rand() < s.guard) { if (f.grounded) hold.shield = 12 + rand() * 14; else tap.shield = true } else if (goal !== target) {
+        plan.x = dir; if (dy > 1.2) tap.jump = true
+      } else if (ax < reach && Math.abs(dy) < 1.6 && rand() < s.aggro) {
+        const r = rand()
+        if (r < s.special) {
+          tap.special = true
+          const pick = rand()
+          plan.x = pick < 0.45 ? dir : 0; plan.y = pick > 0.75 ? 1 : 0
+        } else {
+          tap.attack = true
+          const strong = rand() < s.smash
+          plan.x = strong || !f.grounded ? dir : rand() < 0.4 ? dir : 0
+          if (!f.grounded && dy < -0.8) { plan.x = 0; plan.y = 1 } else if (dy > 0.9) { plan.x = 0; plan.y = -1 } else if (f.grounded && strong && rand() < 0.3) { plan.y = 1; plan.x = 0 }
+          if (strong && f.grounded && target.state !== 'idle') hold.attack = rand() * 25
+          if (f.grounded && plan.x !== dir) f.facing = dir
+        }
+      } else if (ax < reach * 1.2 && dy > 1.6 && dy < 5) {
+        tap.jump = true; hold.jump = 14
+      } else if (ax > 5 && Math.abs(dy) < 1.5 && rand() < s.special * 0.8) {
+        tap.special = true; f.facing = dir
+      } else if (f.carry === 'bomb' && ax < 10 && rand() < s.aggro) {
+        tap.attack = true; plan.x = dir
+      } else if (rand() < s.aggro) {
+        if (safe) plan.x = dir
+        else { plan.x = dir; if (ax > 2.5) { tap.jump = true; hold.jump = 18 } else plan.x = 0 }
+        if (dy > 2 && rand() < 0.7) { tap.jump = true; hold.jump = 16 }
+        if (dy < -2 && f.ground && !f.ground.solid) plan.y = 1
+      } else if (rand() < 0.3) plan.x = safe ? (rand() < 0.5 ? -dir : 0) : 0
+      if (!f.grounded && f.vy < 0 && f.jumps > 0 && dy > 2 && rand() < s.recover * 0.5) tap.jump = true
+      // Step out from a warning vent.
+      for (const v of m.vents) if (v.t > 430 && v.t < 540 && Math.abs(f.x - v.x) < 1.6 && rand() < s.recover) { plan.x = v.x > 0 ? -1 : 1; tap = {} }
+    }
+
+    inp.x = plan.x; inp.y = plan.y
+    if (tap.attack) { inp.attackP = inp.attack = true }
+    if (tap.special) { inp.specialP = inp.special = true }
+    if (tap.jump) { inp.jumpP = inp.jump = true }
+    if (tap.shield) inp.shieldP = inp.shield = true
+    if (tap.attack || tap.special || tap.jump || tap.shield) { tap = {}; plan.y = 0 }
+    if (hold.attack > 0) { hold.attack--; inp.attack = true }
+    if (hold.shield > 0) { hold.shield--; inp.shield = true }
+    if (hold.jump > 0) { hold.jump--; inp.jump = true }
+    // Never run off the stage on foot.
+    if (f.grounded && inp.x && !m.platforms.some(p => Math.abs(f.x + inp.x * 0.9 - p.x) < p.w / 2 && p.y <= f.y + 0.2)) inp.x = 0
+    prevY = inp.y
+    return inp
+  }
+}

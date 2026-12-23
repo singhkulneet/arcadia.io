@@ -1,0 +1,54 @@
+export const CSS = `
+.ri { position: absolute; inset: 0; font-variant-numeric: tabular-nums; color: #fff; user-select: none; -webkit-user-select: none; }
+.ri button { font: inherit; color: inherit; cursor: pointer; border: 2px solid rgba(255,255,255,.28); background: rgba(22,18,52,.82); border-radius: 14px; padding: 9px 16px; min-height: 44px; }
+.ri button:hover, .ri button:focus-visible { border-color: #ffd45a; outline: none; background: rgba(48,38,100,.94); }
+.ri button.go { background: linear-gradient(#ffe27a, #ffab2e); color: #3a1d00; border-color: #fff2b8; font-weight: 700; box-shadow: 0 4px 0 #a8601a; }
+.ri button[aria-pressed=true] { border-color: #ffd45a; background: rgba(96,70,160,.95); }
+.ri button:disabled { opacity: .45; cursor: default; }
+.ri-screen { position: absolute; inset: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: calc(var(--st) + 12px) calc(var(--sr) + 16px) calc(var(--sb) + 12px) calc(var(--sl) + 16px); }
+.ri-screen.title { justify-content: flex-end; align-items: flex-start; background: linear-gradient(105deg, rgba(14,10,40,.78), rgba(14,10,40,.25) 48%, transparent 66%); }
+.ri-screen.dim { background: rgba(14,10,40,.55); }
+.ri-logo { margin: 0 0 auto; font-size: clamp(34px, 9vmin, 84px); line-height: .9; font-weight: 700; font-style: italic; letter-spacing: -.01em; text-shadow: 0 3px 0 #6a3fbf, 0 7px 0 #2a1760, 0 12px 26px rgba(0,0,0,.5); transform: rotate(-3deg); }
+.ri-logo span { display: block; color: #ffd45a; font-size: 1.28em; }
+.ri-menu { display: grid; gap: 8px; width: min(340px, 100%); }
+.ri-menu button { text-align: left; display: grid; }
+.ri-menu button small, .ri-card small { font-size: 12px; opacity: .78; font-weight: 400; }
+.ri h2 { margin: 0; font-size: clamp(20px, 4.4vmin, 32px); font-style: italic; text-shadow: 0 3px 0 #2a1760; }
+.ri-bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding-right: 56px; }
+.ri-bar .grow { flex: 1; }
+.ri-roster { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; width: min(52%, 430px); }
+.ri-roster button { padding: 4px; display: grid; justify-items: center; font-size: 13px; }
+.ri-roster img { width: min(100%, 13vh, 92px); aspect-ratio: 1; }
+.ri-info { width: min(52%, 430px); font-size: 13px; line-height: 1.35; background: rgba(22,18,52,.78); border-radius: 12px; padding: 7px 11px; }
+.ri-info b { font-size: 17px; }
+.ri-moves { opacity: .85; margin-top: 3px; }
+.ri-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
+.ri-cards button { text-align: left; display: grid; gap: 2px; align-content: start; }
+.ri-opts { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.ri-how { background: rgba(22,18,52,.92); border-radius: 16px; padding: 10px 16px; font-size: 14px; line-height: 1.5; max-width: 720px; }
+.ri-how dt { font-weight: 700; color: #ffd45a; float: left; min-width: 92px; } .ri-how dd { margin: 0 0 2px 100px; }
+.ri-hud { position: absolute; left: 0; right: 0; bottom: calc(var(--sb) + 10px); display: flex; justify-content: center; gap: clamp(8px, 3vw, 34px); pointer-events: none; }
+.ri-hud.top { bottom: auto; top: calc(var(--st) + 6px); gap: 8px; }
+.ri-card { display: flex; align-items: center; gap: 6px; padding: 4px 14px 4px 4px; border-radius: 16px; background: linear-gradient(rgba(22,18,52,.82), rgba(22,18,52,.62)); border-bottom: 4px solid var(--c); }
+.ri-card img { width: 56px; height: 56px; }
+.ri-card .pct { font-size: 34px; font-weight: 700; font-style: italic; line-height: 1; text-shadow: 0 2px 0 rgba(0,0,0,.55); color: var(--h); }
+.ri-card .pct i { font-size: .55em; font-style: italic; }
+.ri-card .pips { display: flex; gap: 4px; margin-top: 4px; } .ri-card .pips u { width: 9px; height: 9px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 1.5px #fff; }
+.ri-card.out { opacity: .4; }
+.ri-card.bump .pct { animation: ri-bump .22s; }
+.top .ri-card img { width: 36px; height: 36px; } .top .ri-card .pct { font-size: 23px; } .top .ri-card small { display: none; }
+@keyframes ri-bump { 40% { transform: scale(1.35) rotate(-6deg); } }
+.ri-tag { position: absolute; left: 0; top: 0; translate: -50% -100%; font-size: 12px; font-weight: 700; padding: 0 7px; border-radius: 8px; background: var(--c); color: #16122f; white-space: nowrap; }
+.ri-off { position: absolute; left: 0; top: 0; width: 46px; height: 46px; margin: -23px; border-radius: 50%; border: 3px solid var(--c); background: rgba(22,18,52,.85) center / 92% no-repeat; }
+.ri-say { position: absolute; left: 0; right: 0; top: 34%; text-align: center; font-size: clamp(38px, 13vmin, 120px); font-weight: 700; font-style: italic; color: #ffd45a; text-shadow: 0 4px 0 #b8481c, 0 9px 0 #3a1760, 0 14px 30px rgba(0,0,0,.45); animation: ri-say .42s cubic-bezier(.2,1.7,.4,1) both; pointer-events: none; }
+.ri-say small { display: block; font-size: .3em; color: #fff; text-shadow: 0 3px 0 #3a1760; }
+@keyframes ri-say { from { transform: scale(2.2); opacity: 0; } }
+.ri-result { margin: auto; display: grid; justify-items: center; gap: 10px; text-align: center; background: rgba(22,18,52,.9); border-radius: 22px; padding: 16px 26px; max-width: 560px; }
+.ri-result table { border-collapse: collapse; font-size: 14px; } .ri-result td, .ri-result th { padding: 2px 10px; }
+.ri-help { position: absolute; left: 50%; translate: -50% 0; top: calc(var(--st) + 64px); font-size: 13px; background: rgba(22,18,52,.8); padding: 6px 14px; border-radius: 12px; white-space: nowrap; max-width: 94%; overflow: hidden; }
+@media (max-height: 460px) {
+  .ri-screen { gap: 6px; } .ri button { min-height: 38px; padding: 6px 12px; } .ri-menu { grid-template-columns: 1fr 1fr; width: min(460px, 100%); }
+  .ri-roster img { width: min(100%, 14vh); } .ri-info { font-size: 12px; } .ri-logo { font-size: 38px; }
+}
+@media (prefers-reduced-motion: reduce) { .ri-say, .ri-card.bump .pct { animation: none; } }
+`
