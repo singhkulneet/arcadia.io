@@ -1,0 +1,199 @@
+import { h, openLayer, ask, toast, ago, played } from './dom.js'
+import * as S from '../core/saves.js'
+import { settings, setSetting, device, renameDevice, reducedMotion, DIFFICULTIES } from '../core/settings.js'
+import { storageWorks, uid } from '../core/store.js'
+import { audio } from '../core/audio.js'
+import { titleOf } from './catalog.js'
+import { offline, offlineText, onOffline } from './offline.js'
+
+export const saveLine = s => [s.summary, `${s.device.id === device.id ? 'this device' : s.device.name}, ${ago(s.savedAt)}`].filter(Boolean).join(' · ')
+const panel = (title, close, ...body) => h('div.sheet', { role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
+  h('header', h('h2', title), h('button.quiet', { onclick: () => { audio.play('back'); close() } }, 'Close')), h('div.body', body))
+
+// ---- export and import
+function fileName(rec) { return `arcadia-${rec.game}-${rec.slot === 'auto' ? 'autosave' : 'slot' + rec.slot}.json` }
+
+async function exportSave(rec) {
+  const file = new File([JSON.stringify(rec)], fileName(rec), { type: 'application/json' })
+  // On a phone the share sheet offers AirDrop and Files. A home screen app can't download files.
+  if (matchMedia('(pointer: coarse)').matches && navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file] }) } catch (e) { if (e.name !== 'AbortError') toast('Sharing did not work on this device.') }
+    return
+  }
+  const url = URL.createObjectURL(file)
+  h('a', { href: url, download: file.name }).click()
+  setTimeout(() => URL.revokeObjectURL(url), 10000)
+  toast(`Saved ${file.name} to your downloads`)
+}
+
+function pickFile() {
+  return new Promise(done => {
+    const input = h('input', { type: 'file', accept: '.json,application/json' })
+    input.onchange = () => done(input.files[0] || null)
+    input.oncancel = () => done(null)
+    input.click()
+  })
+}
+
+/** Import never replaces a save without asking which slot to use. Returns the game id, or null. */
+export async function importSave(gameIds) {
+  const file = await pickFile()
+  if (!file) return null
+  let rec
+  try {
+    if (file.size > 2e6) throw new Error("That file isn't an Arcadia save.")
+    let json
+    try { json = JSON.parse(await file.text()) } catch (e) { throw new Error("That file isn't an Arcadia save.") }
+    rec = S.validate(json, gameIds)
+    if (rec.deleted) throw new Error("That file isn't an Arcadia save.")
+  } catch (e) { await ask("Can't import that file", e.message, [{ label: 'OK', primary: true }]); return null }
+  const slot = await ask(`Import to ${titleOf(rec.game)}`, [saveLine(rec), 'Which slot should it go in?'],
+    [{ label: 'Cancel', value: null }, ...['1', '2', '3'].map(s => ({ label: S.getSave(rec.game, s) ? `Replace slot ${s}` : `Slot ${s}`, value: s, primary: s === S.emptySlot(rec.game) }))])
+  if (!slot) return null
+  S.copySave(rec, slot)
+  toast(`Imported to ${titleOf(rec.game)}, slot ${slot}`)
+  return rec.game
+}
+
+// ---- save slots
+/** onLoad(record) starts the game from a save. saveHere(slot) is set while a game is running. */
+export function openSaves(game, { onLoad, saveHere, gameIds }) {
+  openLayer(close => {
+    const list = h('div.slots')
+    const draw = () => {
+      const focused = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.k : null
+      list.replaceChildren(...S.listSaves(game).map(({ slot, save }) => row(slot, save)))
+      const again = focused && list.querySelector(`[data-k="${focused}"]`)
+      if (again) again.focus()
+    }
+    const row = (slot, save) => {
+      const auto = slot === 'auto'
+      const name = auto ? 'Autosave' : save && save.name ? save.name : `Slot ${slot}`
+      return h('div.slot' + (save ? '' : '.empty'),
+        h('div.what', h('b', name), save && !auto && save.name ? h('span.tag', `Slot ${slot}`) : null, save ? h('span.tag', DIFFICULTIES[save.difficulty].label) : null,
+          h('p', save ? saveLine(save) : 'Empty'), save ? h('p.dimtext', played(save.playSeconds)) : null),
+        h('div.row',
+          saveHere && !auto ? h('button.primary', { 'data-k': 's' + slot, async onclick() {
+            if (save && !await ask(`Replace ${name}?`, saveLine(save), [{ label: 'Cancel' }, { label: 'Replace', value: true, danger: true }])) return
+            try { saveHere(slot); audio.play('confirm'); toast(`Saved to slot ${slot}`) } catch (e) { toast(e.message) }
+            draw()
+          } }, 'Save here') : null,
+          save && onLoad ? h('button' + (saveHere ? '' : '.primary'), { 'data-k': 'l' + slot, onclick() { onLoad(save, close) } }, 'Load') : null,
+          save && !auto ? h('button.quiet', { 'data-k': 'n' + slot, onclick: () => rename(slot, save) }, 'Rename') : null,
+          save ? h('button.quiet', { 'data-k': 'e' + slot, onclick: () => exportSave(S.getSave(game, slot)) }, 'Export') : null,
+          save && !(saveHere && auto) ? h('button.quiet', { 'data-k': 'd' + slot, async onclick() {
+            if (!await ask(`Delete ${name}?`, [saveLine(save), 'This also deletes it on your other devices the next time they sync.'], [{ label: 'Cancel' }, { label: 'Delete', value: true, danger: true }])) return
+            S.deleteSave(game, slot); draw()
+          } }, 'Delete') : null))
+    }
+    const rename = async (slot, save) => {
+      const input = h('input', { type: 'text', maxLength: 30, value: save.name, 'aria-label': 'Name' })
+      if (await ask('Name this save', input, [{ label: 'Cancel' }, { label: 'Save name', value: true, primary: true }])) { S.renameSave(game, slot, input.value); draw() }
+    }
+    draw()
+    return panel(`${titleOf(game)} saves`, close, list,
+      h('div.row', h('button', { async onclick() { if (await importSave(gameIds) === game) draw() } }, 'Import a save file')))
+  }, { className: 'dim' })
+}
+
+// ---- both devices played
+export async function resolveConflicts(gameIds) {
+  for (const [k, c] of Object.entries(S.conflicts())) {
+    const [game, slot] = k.split('/')
+    const mine = gameIds.includes(game) && S.getSave(game, slot)
+    if (!mine) { S.setConflict(game, slot, null); continue }
+    const free = S.emptySlot(game)
+    const card = (title, s, choice, pick) => h('button.choice', { onclick: () => pick(choice) }, h('b', title), h('span', s.summary || 'No details'), h('span.dimtext', `${ago(s.savedAt)}, ${played(s.playSeconds)}`), h('em', 'Keep this one'))
+    const choice = await new Promise(done => {
+      const l = openLayer(close => {
+        const pick = v => { close(); done(v) }
+        return h('div.sheet.small', { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Two versions of this save' },
+          h('h2', 'Which save do you want to keep?'),
+          h('p', `You played ${titleOf(game)} on two devices before they could sync, so ${slot === 'auto' ? 'the autosave' : 'slot ' + slot} has two versions.`),
+          h('div.choices', card('This device', mine, 'mine', pick), card(c.theirs.device.name, c.theirs, 'theirs', pick)),
+          h('div.row.end', h('button.quiet', { onclick: () => pick(null) }, 'Decide later'),
+            h('button', { disabled: !free, onclick: () => pick('both') }, free ? `Keep both, put ${c.theirs.device.name}’s in slot ${free}` : 'Keep both (needs an empty slot)')))
+      }, { className: 'dim', onBack: null })
+      l.onBack = () => { l.close(); done(null) }
+    })
+    if (!choice) return false
+    try { S.resolveConflict(game, slot, choice, free) } catch (e) { toast(e.message); return false }
+  }
+  return true
+}
+
+// ---- settings
+const segmented = (label, value, options, onpick) => {
+  const box = h('div.seg', { role: 'group', 'aria-label': label })
+  const draw = v => box.replaceChildren(...options.map(([id, text]) => h('button', { 'aria-pressed': String(id === v), onclick() { audio.play('click'); onpick(id); draw(id); box.querySelector('[aria-pressed=true]').focus() } }, text)))
+  draw(value); return box
+}
+const field = (label, control, note) => h('div.field', h('label', h('span', label), control), note || null)
+const slider = (key, min, max, step, after) => h('input', { type: 'range', min, max, step, value: settings[key], oninput() { setSetting(key, +this.value) }, onchange: after || null })
+const check = (key, on) => h('input', { type: 'checkbox', checked: on ?? settings[key], onchange() { setSetting(key, this.checked) } })
+const QUALITY_NOTE = {
+  saver: '30 frames a second, simpler lighting. Longest battery life.',
+  balanced: 'Up to 60 frames a second. Lowers detail by itself if this device struggles.',
+  max: 'Full detail and resolution. Uses the most battery.',
+}
+export const NEW_REPO = 'https://github.com/new?name=arcadia-saves&visibility=private'
+export const NEW_KEY = 'https://github.com/settings/personal-access-tokens/new?name=Arcadia%20saves&contents=write'
+const link = (href, text) => h('a', { href, target: '_blank', rel: 'noopener noreferrer' }, text)
+
+function syncSection(sync, onSynced) {
+  const box = h('section')
+  const draw = () => {
+    if (!box.isConnected && box.dataset.on) { off(); return }
+    const cfg = sync.config
+    const status = { busy: 'Syncing…', offline: 'You’re offline. Saves stay on this device and sync later.', error: sync.error }[sync.state] || (sync.lastOk ? `Last synced ${ago(sync.lastOk)}.` : 'Not synced yet.')
+    if (cfg) {
+      box.replaceChildren(h('h3', 'Sync between devices'),
+        h('p', `Saves sync to ${cfg.repo}. `, status),
+        h('div.row', h('button', { disabled: sync.state === 'busy', async onclick() { await sync.run(); onSynced() } }, 'Sync now'),
+          h('button.quiet', { async onclick() {
+            if (await ask('Stop syncing on this device?', 'Your saves stay here and on GitHub. The access key is removed from this device.', [{ label: 'Cancel' }, { label: 'Stop syncing', value: true, danger: true }])) { sync.disconnect(); draw() }
+          } }, 'Stop syncing')))
+      return
+    }
+    if (box.querySelector('form')) return // keep what's being typed
+    const repo = h('input', { type: 'text', placeholder: 'yourname/arcadia-saves', autocomplete: 'off', autocapitalize: 'off', spellcheck: false })
+    const key = h('input', { type: 'password', autocomplete: 'off', placeholder: 'github_pat_…' })
+    const error = h('p.error', { role: 'alert' }), go = h('button.primary', { type: 'submit' }, 'Connect')
+    box.replaceChildren(h('h3', 'Sync between devices'),
+      h('p', 'Connect a private GitHub repo to pick up on one device where you left off on another. Do this once on each device.'),
+      h('ol', h('li', link(NEW_REPO, 'Create a private repo'), ', once for all devices.'),
+        h('li', link(NEW_KEY, 'Create an access key'), '. Under Repository access choose “Only select repositories” and pick that repo. Under Permissions give Contents “Read and write”.'),
+        h('li', 'Paste both here.')),
+      h('form', { onsubmit(e) {
+        e.preventDefault(); error.textContent = ''; go.disabled = true; go.textContent = 'Connecting…'
+        sync.connect(repo.value, key.value).then(ok => {
+          if (!ok) throw new Error(sync.error || 'Connected, but the first sync did not finish. It will try again.')
+          key.value = ''; toast('Connected. Your saves are syncing.'); onSynced()
+        }).catch(x => { error.textContent = x.message }).finally(() => { go.disabled = false; go.textContent = 'Connect'; if (sync.config) { box.replaceChildren(); draw() } })
+      } }, field('Saves repo', repo), field('Access key', key), error, h('div.row', go)),
+      h('p.dimtext', 'The key is stored only on this device. Anyone who can unlock this device could use it, so limit it to the saves repo.'))
+  }
+  const off = sync.onChange(() => draw())
+  draw(); setTimeout(() => { box.dataset.on = 1 })
+  return box
+}
+
+export function openSettings({ sync, onSynced, inGame }) {
+  openLayer(close => {
+    const qnote = h('p.dimtext', QUALITY_NOTE[settings.quality])
+    const offlineBox = h('p')
+    const showOffline = () => { const [a, b] = offlineText(); offlineBox.replaceChildren(h('b', a + '. '), b) }
+    showOffline(); onOffline(showOffline)
+    const name = h('input', { type: 'text', maxLength: 24, value: device.name, onchange() { renameDevice(this.value); this.value = device.name } })
+    return panel('Settings', close,
+      h('section', h('h3', 'Picture'),
+        segmented('Picture quality', settings.quality, [['saver', 'Battery saver'], ['balanced', 'Balanced'], ['max', 'Max']], id => { setSetting('quality', id); qnote.textContent = QUALITY_NOTE[id] }), qnote,
+        field('Reduce flashes and shaking', check('reducedMotion', reducedMotion())), field('Show frame rate', check('showFps'))),
+      h('section', h('h3', 'Sound'), field('Music', slider('music', 0, 1, 0.05)), field('Effects', slider('sfx', 0, 1, 0.05, () => audio.play('coin'))), field('Mute everything', check('muted'))),
+      h('section', h('h3', 'Touch controls'), field('Button size', slider('touchScale', 0.75, 1.4, 0.05)), field('Button visibility', slider('touchOpacity', 0.15, 1, 0.05)), field('Swap left and right', check('touchSwap')), field('Vibration', check('haptics'), h('p.dimtext', 'iPhone browsers don’t allow vibration from a page.'))),
+      inGame ? null : syncSection(sync, onSynced),
+      h('section', h('h3', 'This device'), field('Name shown on saves', name), h('p', offlineBox),
+        storageWorks() ? null : h('p.error', 'This browser window can’t keep saves. Leave private browsing, or export your save before you close it.')),
+      h('section', h('h3', 'About'), h('p.dimtext', 'Every game, character, city and sound here is original. Set in the B612 typeface (SIL Open Font License). 3D by three.js (MIT License).')))
+  }, { className: 'dim' })
+}

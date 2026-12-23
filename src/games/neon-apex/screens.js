@@ -1,0 +1,162 @@
+// In-game menus: hub, career, quick race, garage, event briefing and results.
+import { CITY, CARS, PAINTS, GLOWS, UPGRADES, UPGRADE_COST, TRACKS, CREWS, EVENTS, carStats } from './data.js';
+import { fmtTime, hex } from './core.js';
+
+const TYPE = { circuit: 'Circuit race', duel: 'Boss duel', drift: 'Drift challenge', pursuit: 'Police escape' };
+const trackName = id => TRACKS.find(t => t.id === id).name;
+const css = n => '#' + n.toString(16).padStart(6, '0');
+
+export function newSave() {
+  return { cash: 0, car: 'kestrel', owned: { kestrel: true }, up: {}, paint: {}, glow: {}, done: {}, best: {} };
+}
+export const ownedStats = save => carStats(save.car, save.up[save.car]);
+export const paintOf = (save, id) => hex(PAINTS[save.paint[id] ?? Math.max(0, CARS.findIndex(c => c.id === id))]);
+export const glowOf = (save, id) => hex(GLOWS[save.glow[id] ?? 0]);
+export const isOpen = (save, i) => i === 0 || !!save.done[EVENTS[i - 1].id];
+
+// Pays out a finished race and records progress. Returns the money earned.
+export function settle(save, event, result, difficulty) {
+  let pay = 0;
+  if (result.win) {
+    pay = event.cash * (save.done[event.id] ? 0.4 : 1);
+    if (!event.quick) save.done[event.id] = Math.max(save.done[event.id] || 0, difficulty.level + 1);
+  } else pay = event.cash * (result.reason === 'Finished' ? 0.2 : 0.1);
+  pay += Math.min(3000, result.score * 0.12);
+  pay = Math.round((pay * difficulty.reward) / 50) * 50;
+  save.cash += pay;
+  if (isFinite(result.bestLap) && !(save.best[event.track] <= result.bestLap)) save.best[event.track] = +result.bestLap.toFixed(3);
+  return pay;
+}
+
+// app: { ui, save(), commit(), start(event), exit(), preview(carId), click(name), difficulty }
+export function createScreens(app) {
+  let box = null;
+
+  function clear() { if (box) box.remove(); box = null; }
+
+  // items are strings (HTML), or {h} headings, or {row:[buttons]}, buttons: {label, sub, run, cls, off, color}
+  function show(items, back) {
+    const keep = box ? box.scrollTop : 0, focusKey = box && box.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+    clear();
+    box = document.createElement('div');
+    box.className = 'na-screen hit';
+    const button = b => {
+      const e = document.createElement('button');
+      e.type = 'button'; e.className = 'hit ' + (b.cls || '');
+      e.dataset.key = b.key || b.label;
+      e.innerHTML = b.label + (b.sub ? `<small>${b.sub}</small>` : '');
+      if (b.color != null) { e.className += ' swatch'; e.style.background = css(b.color); e.setAttribute('aria-label', 'Colour'); }
+      e.disabled = !!b.off;
+      e.onclick = () => { app.click(back === b.run ? 'back' : 'click'); b.run(); };
+      return e;
+    };
+    for (const it of items) {
+      if (!it) continue;
+      let e;
+      if (typeof it === 'string') { e = document.createElement('div'); e.innerHTML = it; }
+      else if (it.row) { e = document.createElement('div'); e.className = 'na-row'; it.row.filter(Boolean).forEach(b => e.appendChild(button(b))); }
+      else e = button(it);
+      box.appendChild(e);
+    }
+    if (back) box.appendChild(button({ label: 'Back', run: back }));
+    app.ui.appendChild(box);
+    const target = (focusKey && box.querySelector(`[data-key="${CSS.escape(focusKey)}"]:not(:disabled)`)) || box.querySelector('button.go:not(:disabled)') || box.querySelector('button:not(:disabled)');
+    target?.focus({ preventScroll: true });
+    box.scrollTop = focusKey ? keep : 0;
+  }
+
+  const money = () => `<span class="na-cash">$${app.save().cash.toLocaleString('en')}</span>`;
+
+  function hub() {
+    app.preview(app.save().car);
+    const s = app.save(), next = EVENTS.findIndex(e => !s.done[e.id]);
+    show([
+      `<h1>NEON APEX</h1><p>${CITY} after dark · ${app.difficulty.id.toUpperCase()} · ${money()}</p>`,
+      next >= 0 && { label: 'Race next: ' + EVENTS[next].name, sub: `${TYPE[EVENTS[next].type]} · ${trackName(EVENTS[next].track)}`, cls: 'go', run: () => brief(EVENTS[next], hub) },
+      { label: 'Career', sub: `${Object.keys(s.done).length} of ${EVENTS.length} events won`, run: career },
+      { label: 'Quick race', sub: 'Any track, five rivals', run: quick },
+      { label: 'Garage', sub: ownedStats(s).name, run: () => garage(s.car) },
+      { label: 'Leave to arcade menu', run: () => app.exit() }
+    ]);
+  }
+
+  function career() {
+    const s = app.save(), items = ['<h1>CAREER</h1>'];
+    for (const crew of CREWS) {
+      items.push(`<h2 style="--c:${css(crew.color)}">${crew.name} · ${crew.boss}</h2>`);
+      EVENTS.forEach((e, i) => {
+        if (e.crew !== crew.id) return;
+        const done = s.done[e.id];
+        items.push({ label: (done ? '★ '.repeat(done) : '') + e.name, key: e.id, off: !isOpen(s, i),
+          sub: isOpen(s, i) ? `${TYPE[e.type]} · ${trackName(e.track)} · $${e.cash.toLocaleString('en')}` : 'Win the event above to unlock', run: () => brief(e, career) });
+      });
+    }
+    show(items, hub);
+  }
+
+  function brief(e, back) {
+    const crew = CREWS.find(c => c.id === e.crew);
+    const goal = e.type === 'drift' ? `Bank ${e.target.toLocaleString('en')} drift points in ${e.laps} lap. Hold Drift while turning. Hitting a wall loses the current chain.`
+      : e.type === 'pursuit' ? 'Get clear of the police. Keep moving and do not let them ram you to a stop.'
+      : e.type === 'duel' ? `One on one, ${e.laps} laps. Win it.`
+      : `${e.laps} laps. ${app.difficulty.id === 'fun' ? 'Finish in the top three.' : 'Only first place counts.'}`;
+    show([
+      `<h1>${e.name}</h1><p>${TYPE[e.type]} · ${trackName(e.track)}</p>`,
+      crew && !e.quick && `<h2 style="--c:${css(crew.color)}">${e.type === 'duel' ? crew.boss : crew.name}</h2><p>“${crew.intro}”</p>`,
+      `<p>${goal}</p>`,
+      { label: 'Start', cls: 'go', run: () => app.start(e) }
+    ], back);
+  }
+
+  function quick() {
+    const s = app.save();
+    show(['<h1>QUICK RACE</h1>', ...TRACKS.map(t => {
+      const done = Object.keys(s.done).length, level = done >= 8 ? 2 : done >= 4 ? 1 : 0;
+      return { label: t.name, sub: s.best[t.id] ? 'Best lap ' + fmtTime(s.best[t.id]) : 'No lap time yet',
+        run: () => app.start({ id: 'q-' + t.id, quick: true, type: 'circuit', track: t.id, laps: 2, level, cash: 1500 + level * 1000, name: t.name }) };
+    })], hub);
+  }
+
+  function garage(id) {
+    const s = app.save(), car = CARS.find(c => c.id === id), owned = !!s.owned[id];
+    app.preview(id);
+    const st = carStats(id, s.up[id]);
+    const bar = (label, v) => `<span>${label}</span><div class="na-bar"><i style="transform:scaleX(${Math.min(1, v).toFixed(2)})"></i></div>`;
+    const up = s.up[id] || {};
+    const again = () => { app.commit(); garage(id); };
+    show([
+      `<h1>GARAGE</h1><p>${money()}</p>`,
+      { row: CARS.map(c => ({ label: c.name.split(' ')[1], key: 'car-' + c.id, cls: c.id === id ? 'on' : '', run: () => garage(c.id) })) },
+      `<h2>${car.name}</h2><p>${car.blurb}</p>`,
+      `<div class="na-stat">${bar('Speed', st.speed / 98)}${bar('Accel', st.accel / 34)}${bar('Handling', (st.turn * st.grip) / 26)}${bar('Nitro', st.nitro / 1.8)}</div>`,
+      !owned && { label: `Buy for $${car.price.toLocaleString('en')}`, key: 'buy', cls: 'go', off: s.cash < car.price, run: () => { s.cash -= car.price; s.owned[id] = true; s.car = id; app.click('coin'); again(); } },
+      owned && s.car !== id && { label: 'Drive this car', key: 'buy', cls: 'go', run: () => { s.car = id; again(); } },
+      owned && { row: UPGRADES.map(u => {
+        const lv = up[u.id] || 0, cost = UPGRADE_COST[lv];
+        return { label: `${u.name} ${lv}/3`, key: u.id, sub: lv >= 3 ? 'Maxed' : '$' + cost.toLocaleString('en'), off: lv >= 3 || s.cash < cost,
+          run: () => { s.cash -= cost; s.up[id] = { ...up, [u.id]: lv + 1 }; app.click('coin'); again(); } };
+      }) },
+      owned && '<p>Paint</p>',
+      owned && { row: PAINTS.map((c, i) => ({ label: '', key: 'p' + i, color: c, cls: PAINTS[s.paint[id]] === c ? 'on' : '', run: () => { s.paint[id] = i; again(); } })) },
+      owned && '<p>Underglow</p>',
+      owned && { row: GLOWS.map((c, i) => ({ label: '', key: 'g' + i, color: c, cls: (s.glow[id] ?? 0) === i ? 'on' : '', run: () => { s.glow[id] = i; again(); } })) }
+    ], hub);
+  }
+
+  function results(event, result, pay, retry) {
+    const next = EVENTS[EVENTS.findIndex(e => e.id === event.id) + 1];
+    const title = result.win ? (result.reason === 'Escaped' ? 'ESCAPED' : 'YOU WIN') : result.reason === 'Busted' ? 'BUSTED' : 'NOT THIS TIME';
+    show([
+      `<h1>${title}</h1><p>${event.name}</p>`,
+      `<p>${event.type === 'drift' ? `Drift score ${result.score.toLocaleString('en')} of ${event.target.toLocaleString('en')}` : event.type === 'pursuit' ? `Time ${fmtTime(result.time)}` : `Place ${result.place} · Time ${fmtTime(result.time)}`}</p>`,
+      `<p class="na-cash">+$${pay.toLocaleString('en')}</p>`,
+      result.win && !event.quick && next && { label: 'Next: ' + next.name, cls: 'go', run: () => brief(next, hub) },
+      result.win && !event.quick && !next && `<h2>The Apex is yours. ${CITY} knows your name.</h2>`,
+      { label: result.win ? 'Race again' : 'Retry', cls: result.win ? '' : 'go', run: retry },
+      { label: 'Garage', run: () => garage(app.save().car) },
+      { label: 'Home', run: hub }
+    ]);
+  }
+
+  return { hub, results, clear };
+}

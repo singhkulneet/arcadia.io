@@ -1,0 +1,150 @@
+# Shared interfaces (v1)
+
+This is the contract between the shell (menu, saves, sync, controls, sound, quality)
+and a game. A game owns `src/games/<id>/` and nothing else. The shell owns the rest.
+If a game needs a change here, message the "Build game menu and offline saves" thread.
+
+## Working copy
+
+`/mnt/project-files/games/` is the shared copy, and it is a slow network mount. Work on local disk:
+
+    mkdir -p ~/games && cp -r /mnt/project-files/games/. ~/games/     # the shared copy has no node_modules
+    cd ~/games && npm install && npm run dev                          # builds dist/dev.html
+    # copy back only your own folder:
+    cp -r src/games/neon-apex/. /mnt/project-files/games/src/games/neon-apex/
+
+- `npm run build` writes `dist/games.html` (the single file) and `docs/` (the iPhone version, for GitHub Pages).
+- `npm run dev` writes `dist/dev.html`, which adds a "sandbox" reference game (`src/games/sandbox/`).
+- `dist/dev.html#play=neon-apex` skips the menu and starts a game. Add `&difficulty=brutal` or `&quality=saver`.
+  In dev builds `window.__shell` exposes the running session: `__shell.session.instance`, `.step(n)` to
+  advance n fixed steps with the loop stopped, `.press(action, on)`.
+
+## Rules
+
+- Plain ES modules, bundled by esbuild into ONE classic script. `three` 0.188.0 is available: `import * as THREE from 'three'`.
+- No network, no fetch, no external files, no `eval`, no workers from URLs. Make art and sound in code.
+  Small binaries may be imported (`import url from './x.webp'` gives a data: URL). Aim for under 1.5 MB per game.
+- No work at import time beyond declaring constants. All five games are in the bundle and only one may cost anything.
+- Everything original: names, characters, cars, places, music.
+- Do not add your own `requestAnimationFrame` loop, key/touch/gamepad listeners, `AudioContext`, or `localStorage` use.
+
+## A game module: `src/games/<id>/index.js`
+
+```js
+export default {
+  id: 'neon-apex',               // folder name, save key. Never change it.
+  ready: true,                   // false = shown in the menu as "Coming soon"
+  saveVersion: 1,
+  newSave() { return { cash: 0 } },          // plain JSON data
+  migrate(data, fromVersion) { return data },// optional, called when an older save loads
+  describe(data) { return 'Chapter 1, $0' }, // one short line for save slots, max 60 characters
+  controls: { ... },                         // see Controls
+  async create(ctx) { return instance },     // build the world; a loading screen shows meanwhile
+}
+```
+
+Title, tagline and menu art live in `src/shell/catalog.js` (shell-owned).
+
+### instance
+
+```js
+{
+  update(dt)            // REQUIRED. Fixed step, dt is always 1/60. Game logic and input edges go here.
+  render(alpha, frameDt)// REQUIRED. Once per drawn frame. alpha 0..1 interpolates between the last two updates.
+  resize(view)          // REQUIRED. Also called once right after create.
+  setQuality(q)         // REQUIRED. Quality changed live. Must be cheap and must not pop visibly if possible.
+  pause() / resume()    // optional. The shell already stops the loop and suspends sound.
+  beforeSave()          // optional. Copy live state into ctx.save.data. Called before every autosave.
+  pauseItems()          // optional. [{ label: 'Restart race', run() {} }] added to the pause screen.
+  destroy()             // REQUIRED. Dispose GPU resources, drop references. The shell frees the canvas and stops audio.
+}
+```
+
+## ctx
+
+| Member | What it is |
+|---|---|
+| `ctx.canvas` | A fresh, full-screen `<canvas>`. Create your WebGL or 2D context on it. |
+| `ctx.ui` | A `<div>` over the canvas for HUD and in-game menus. `pointer-events: none`; elements with class `hit` (and buttons) take taps. Respect `var(--sl) --sr --st --sb` (safe-area insets). |
+| `ctx.view` | `{ w, h, dpr, portrait }` in CSS pixels. `dpr` is already limited by quality. |
+| `ctx.quality` | Current quality object, below. |
+| `ctx.difficulty` | `{ id: 'fun'\|'hard'\|'brutal', level: 0\|1\|2, assist: 1\|0.4\|0, reward: 1\|1.5\|2.25 }`, fixed for the session. Change how opponents behave, not only their stats. |
+| `ctx.input` | Controls, below. |
+| `ctx.audio` | Sound, below. |
+| `ctx.save` | `{ data, commit() }`. |
+| `ctx.settings` | Read-only: `reducedMotion`, `haptics`. Respect reducedMotion (no shake, no flashes). |
+| `ctx.setControls(name)` | Switch control set, for example from `'menu'` to `'drive'`. |
+| `ctx.toast(text)` | Short message at the top. |
+| `ctx.requestPause()` | Open the pause screen. |
+| `ctx.exit()` | Autosave and return to the menu. |
+
+Helper for 3D: `import { createRenderer } from '../../core/gfx.js'` gives a configured
+`THREE.WebGLRenderer`. Call `applyView(renderer, camera, ctx.view)` in `resize` and `setQuality`.
+
+## Quality
+
+```js
+{ tier: 'saver'|'balanced'|'max', fps: 30|60, level: 0|1|2|3, shadows: bool, reflections: bool, bloom: bool, particles: 0.3..1, drawDistance: 0.5..1 }
+```
+
+`level` is the detail to draw: 0 battery saver, 1 low, 2 normal, 3 full. On `balanced` the shell moves
+`level` and `view.dpr` down when frames run late, and calls `setQuality` then `resize`. Do not measure frame rate yourself.
+Budget at level 2 on an iPhone 12: under 150 draw calls, 200k triangles, no more than two full-screen passes.
+
+## Controls
+
+```js
+controls: {
+  sets: {
+    drive: {
+      actions: {                       // keys are KeyboardEvent.code, pad is a name from the list below
+        gas:    { keys: ['ArrowUp', 'KeyW'],    pad: ['RT'] },
+        brake:  { keys: ['ArrowDown', 'KeyS'],  pad: ['LT'] },
+        nitro:  { keys: ['ShiftLeft', 'KeyN'],  pad: ['A'] },
+      },
+      axes: {
+        steer: { neg: ['ArrowLeft', 'KeyA'], pos: ['ArrowRight', 'KeyD'], pad: 'LX' },
+      },
+      touch: {
+        left:  { type: 'slider', x: 'steer' },            // or { type: 'stick', x: 'moveX', y: 'moveY' } or null
+        right: [                                           // thumb arc, first is the largest and nearest
+          { action: 'gas', label: 'Gas', size: 'l' },
+          { action: 'brake', label: 'Brake' },
+          { action: 'nitro', label: 'Nitro' },
+        ],
+      },
+    },
+    menu: { ui: true },                // DOM buttons in ctx.ui; arrows, d-pad and Enter move the focus
+  },
+  start: 'menu',
+}
+```
+
+Pad names: `A B X Y LB RB LT RT BACK L3 R3 UP DOWN LEFT RIGHT`, axes `LX LY RX RY`. `Escape`, `KeyP` and pad START are the shell's pause.
+
+- `input.down('gas')` true while held. `input.value('gas')` 0..1, analog triggers.
+- `input.pressed('nitro')` / `input.released('nitro')` true for exactly one `update`.
+- `input.axis('steer')` -1..1, dead zone applied. Y axes: up is -1.
+- `input.device` is `'touch' | 'keys' | 'pad'`, the last one used. `input.hint('nitro')` gives a label such as `Shift`.
+- `input.rumble(strength, ms)`, does nothing where not supported.
+- Actions and axes may have a `label`, shown in the controls list on the pause screen.
+- Two players on one computer: prefix names in the same set (`p1Punch`, `p2Punch`) and use `pad2: ['A']`, `pad2` on axes, for the second controller.
+
+## Sound
+
+- `audio.play(name, { volume, rate, pan })` for shared sounds: `click back confirm error coin whoosh hit bighit explode jump land power countdown go win lose`.
+- `audio.synth({ type, from, to, time, volume, attack, noise, filter, pan, rate })` for a one-off synthesized sound.
+- `audio.ctx`, `audio.sfx`, `audio.music` are the AudioContext and two GainNodes for anything custom, such as an engine
+  loop. Connect to a bus, never to `destination`. Stop your nodes in `destroy`.
+- `audio.song({ bpm, bars, tracks: [{ wave, volume, filter, decay, notes: '16 steps per bar, space separated, - is rest' }], drums: { kick: 'x...x...', snare, hat } })`
+  loops a song, crossfading from the previous one; `audio.song(null)` stops. `audio.intensity(0..1)` opens the music filter.
+
+`audio.ctx` is null until the first tap or key press, so guard for it. In a session started from the menu it always exists.
+
+## Saves
+
+`ctx.save.data` is your live save object: change it in place and call `ctx.save.commit()` at checkpoints
+(race finished, item bought). It writes the autosave to the device at once and syncs later; unchanged data is skipped.
+The shell also calls `beforeSave()` and commits on pause, exit and when the app goes to the background.
+Keep it plain JSON under 100 KB. Store progress, not a mid-race state: races and fights resume from the menu before the match.
+Slots, names, sync, conflicts, export and import are all handled by the shell.

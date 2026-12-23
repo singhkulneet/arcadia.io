@@ -1,0 +1,258 @@
+import { h, openLayer, topLayer, ask, toast, moveFocus } from './shell/dom.js'
+import { catalog, titleOf } from './shell/catalog.js'
+import { games } from './games/index.js'
+import { Session } from './shell/session.js'
+import { openSaves, openSettings, resolveConflicts, saveLine } from './shell/panels.js'
+import { offline, initOffline, onOffline, offlineText } from './shell/offline.js'
+import * as S from './core/saves.js'
+import { Sync } from './core/sync.js'
+import { Input } from './core/input.js'
+import { audio } from './core/audio.js'
+import { askForProtectedStorage } from './core/store.js'
+import { settings, setSetting, setDifficulty, difficultyFor, DIFFICULTIES } from './core/settings.js'
+
+const gameIds = catalog.map(g => g.id)
+const sync = new Sync(gameIds)
+const input = new Input()
+document.documentElement.dataset.input = input.device
+let session = null, menu = null
+let selected = Math.max(0, gameIds.indexOf(settings.lastGame))
+
+// ---- menu
+const ICONS = {
+  plane: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15.5v-1.8l-7.4-4.6V4.3a1.6 1.6 0 0 0-3.2 0v4.8L3 13.7v1.8l7.4-2.2v4.6l-2 1.5V21l3.6-1 3.6 1v-1.600l-2-1.500v-4.600z"/></svg>',
+  sync: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5V2L7.5 6 12 10V7a5 5 0 0 1 4.6 7l1.5 1.500A7 7 0 0 0 12 5zM12 17a5 5 0 0 1-4.6-7L5.9 8.500A7 7 0 0 0 12 19v3l4.5-4L12 14z"/></svg>',
+}
+
+function view(art) {
+  const el = h('span.view', { html: art })
+  el.append(h('span.shade'))
+  return el
+}
+
+function buildMenu() {
+  const windows = h('div.windows', { role: 'group', 'aria-label': 'Games' })
+  const info = h('div.info')
+  const signs = h('div.signs')
+
+  const drawWindows = () => windows.replaceChildren(...catalog.map((g, i) => h('button.window' + (games[g.id] ? '' : '.soon'), {
+    'aria-pressed': String(i === selected), 'aria-label': g.title + (games[g.id] ? '' : ', coming soon'),
+    'data-first': i === selected,
+    onclick() { audio.play('click'); if (i === selected && games[g.id]) return play(); select(i) },
+    onfocus() { if (input.device !== 'touch' && this.matches(':focus-visible')) select(i) },
+  }, h('span.frame', view(g.art)), h('span.name', g.title))))
+
+  const select = i => {
+    if (selected === i) return
+    selected = i
+    setSetting('lastGame', catalog[i].id)
+    windows.childNodes.forEach((w, j) => w.setAttribute('aria-pressed', String(j === i)))
+    drawInfo()
+  }
+
+  const drawInfo = () => {
+    const g = catalog[selected], ready = !!games[g.id]
+    const save = S.getSave(g.id, 'auto') || S.latestSave(g.id)
+    const diff = difficultyFor(g.id)
+    const note = h('p.dimtext', diff.note)
+    const seg = h('div.seg', { role: 'group', 'aria-label': 'Difficulty' })
+    const drawSeg = () => seg.replaceChildren(...Object.values(DIFFICULTIES).map(d => h('button', { 'aria-pressed': String(d.id === difficultyFor(g.id).id), onclick() { audio.play('click'); setDifficulty(g.id, d.id); note.textContent = d.note; drawSeg(); seg.querySelector('[aria-pressed=true]').focus() } }, d.label)))
+    drawSeg()
+    info.replaceChildren(...[
+      h('div.about', h('p.kind', g.kind), h('h2', g.title), h('p', g.text)),
+      ready ? h('div.actions',
+        save ? h('button.primary.big', { onclick: play }, h('b', 'Continue'), h('span', saveLine(save))) : h('button.primary.big', { onclick: () => start(g.id, null) }, h('b', 'Play')),
+        h('div.row', save ? h('button', { onclick: () => newGame(g.id) }, 'New game') : null, h('button', { onclick: () => openSaves(g.id, { gameIds, onLoad: (rec, close) => load(rec, close) }) }, 'Saves')),
+      ) : h('div.actions', h('p.soonnote', 'Coming soon')),
+      ready ? h('div.difficulty', seg, note) : null,
+    ].filter(Boolean))
+  }
+
+  const drawSigns = () => {
+    const [text] = offlineText()
+    const on = offline.state === 'ready'
+    const syncText = !sync.config ? 'Sync is off' : { busy: 'Syncing', ok: 'Saves synced', offline: 'Offline, will sync later', error: 'Sync needs attention' }[sync.state] || 'Sync is on'
+    signs.replaceChildren(
+      h('button.sign' + (on ? '.lit' : offline.state === 'failed' || offline.state === 'needs-icon' ? '.warn' : ''), { onclick: () => ask(offlineText()[0], offlineText()[1], [{ label: 'OK', primary: true }]) }, h('i', { html: ICONS.plane }), h('span', text)),
+      h('button.sign' + (sync.state === 'ok' ? '.lit' : sync.state === 'error' ? '.warn' : ''), { onclick: settingsPanel }, h('i', { html: ICONS.sync }), h('span', syncText)))
+  }
+
+  menu = { drawInfo, drawSigns }
+  drawWindows(); drawInfo(); drawSigns()
+  return h('main.menu',
+    h('header.top', h('h1', 'Arcadia'), signs, h('button', { onclick: settingsPanel }, 'Settings'),
+      document.fullscreenEnabled && !offline.installed ? h('button.wide', { onclick: toggleFullscreen }, 'Full screen') : null),
+    windows, info)
+}
+
+const refresh = () => { if (menu) { menu.drawInfo(); menu.drawSigns() } }
+const settingsPanel = () => openSettings({ sync, inGame: !!session, onSynced: afterSync })
+function toggleFullscreen() { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}) }
+
+async function afterSync() {
+  if (session) return
+  await askConflicts()
+  refresh()
+}
+let asking = false
+async function askConflicts() {
+  if (asking || !Object.keys(S.conflicts()).length) return
+  asking = true
+  try { await resolveConflicts(gameIds) } finally { asking = false }
+  if (sync.config) sync.run().then(refresh)
+}
+
+// ---- starting a game
+async function play() {
+  const id = catalog[selected].id
+  // A sync may be bringing a newer save from the other device: give it a moment.
+  if (sync.running) {
+    toast('Checking for a newer save')
+    await Promise.race([sync.running, new Promise(r => setTimeout(r, 5000))])
+    if (session) return
+  }
+  if (S.conflicts()[`${id}/auto`]) { await askConflicts(); if (S.conflicts()[`${id}/auto`]) return }
+  start(id, S.getSave(id, 'auto') || S.latestSave(id))
+}
+
+/** The autosave is about to be replaced. If it's the only copy of some progress, offer to keep it. */
+async function protectAutosave(id) {
+  if (!S.autosaveIsOnlyCopy(id)) return true
+  const auto = S.getSave(id, 'auto'), free = S.emptySlot(id)
+  const pick = await ask('Keep your current progress?', [saveLine(auto), free ? 'It’s only in the autosave, which the next game replaces.' : 'It’s only in the autosave, which the next game replaces. All three slots are full, so free one first if you want to keep it.'],
+    [{ label: 'Cancel' }, { label: 'Replace it', value: 'drop', danger: true }, ...(free ? [{ label: `Save it to slot ${free}`, value: 'keep', primary: true }] : [])])
+  if (!pick) return false
+  if (pick === 'keep') S.copySave(auto, free)
+  return true
+}
+async function newGame(id) { if (await protectAutosave(id)) start(id, null) }
+async function load(rec, close) {
+  if (rec.slot !== 'auto' && !S.sameData(rec, S.getSave(rec.game, 'auto')) && !await protectAutosave(rec.game)) return
+  close(); start(rec.game, rec)
+}
+
+let starting = false
+async function start(id, save) {
+  if (starting || session) return
+  starting = true
+  askForProtectedStorage()
+  audio.unlock(); audio.resume(); audio.play('confirm')
+  if (save) setDifficulty(id, save.difficulty)
+  const loading = openLayer(() => h('div.loading', h('h2', titleOf(id)), h('p', 'Loading…')), { onBack: null, className: 'solid' })
+  document.documentElement.dataset.playing = id
+  await new Promise(r => setTimeout(r, 60)) // let the loading screen draw before heavy work
+  try {
+    session = new Session(games[id], { save, input, onPause: pause, onExit: exit, onCrash: crash })
+    sync.activeGame = id
+    if (await session.start()) { loading.close(); session.resume(); if (document.activeElement) document.activeElement.blur() }
+  } catch (e) { loading.close(); crash(e) }
+  starting = false
+}
+
+function controlsHelp() {
+  const set = Object.values(session.game.controls.sets).find(s => !s.ui)
+  if (!set || input.device === 'touch') return null
+  const words = s => s.replace(/([A-Z0-9])/g, ' $1').replace(/^./, c => c.toUpperCase())
+  const key = k => ({ ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', ShiftLeft: 'Shift', ShiftRight: 'Right Shift', ControlLeft: 'Ctrl' })[k] || k.replace(/^(Key|Digit)/, '')
+  const rows = [
+    ...Object.entries(set.axes || {}).map(([n, a]) => [a.label || words(n), [...(a.neg || []).slice(0, 1), ...(a.pos || []).slice(0, 1)].map(key).join(' '), a.pad || '']),
+    ...Object.entries(set.actions || {}).map(([n, a]) => [a.label || words(n), (a.keys || []).map(key).join(' or '), (a.pad || []).join(' or ')]),
+  ]
+  return h('details', h('summary', 'Controls'), h('table', h('tr', h('th', ''), h('th', 'Keyboard'), h('th', 'Controller')), rows.map(r => h('tr', r.map(c => h('td', c))))))
+}
+
+let pauseLayer = null
+function pause() {
+  // Escape also lands here when a dialog is open, or in the menu.
+  const top = topLayer()
+  if (!session || starting || !session.running) { if (top && top.onBack) { audio.play('back'); top.onBack() } return }
+  if (pauseLayer) return
+  session.pause()
+  const extra = session.instance.pauseItems ? session.instance.pauseItems() : []
+  pauseLayer = openLayer(close => {
+    const resume = () => { close(); pauseLayer = null; session.resume() }
+    pause.resume = resume
+    return h('div.sheet.pause', { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Paused' },
+      h('h2', 'Paused'), h('p.dimtext', `${titleOf(session.game.id)}, ${session.difficulty.label}`),
+      h('button.primary', { 'data-first': true, onclick: resume }, 'Resume'),
+      extra.map(x => h('button', { onclick() { resume(); try { x.run() } catch (e) { crash(e) } } }, x.label)),
+      h('button', { onclick: () => openSaves(session.game.id, { gameIds, saveHere: slot => session.saveToSlot(slot) }) }, 'Save to a slot'),
+      h('button', { onclick: settingsPanel }, 'Settings'),
+      h('button', { onclick: exit }, 'Back to menu'),
+      controlsHelp())
+  }, { className: 'dim', onBack: () => pause.resume() })
+  if (sync.config) sync.schedule()
+}
+
+function leave() {
+  if (pauseLayer) { pauseLayer.close(); pauseLayer = null }
+  if (session) { session.destroy(); session = null }
+  sync.activeGame = null
+  delete document.documentElement.dataset.playing
+}
+
+function exit() {
+  if (!session) return
+  session.pause()
+  leave()
+  refresh()
+  if (sync.config) sync.run().then(afterSync)
+}
+
+function crash(e) {
+  const id = session ? session.game.id : catalog[selected].id
+  leave(); refresh()
+  ask(`${titleOf(id)} stopped`, [e.message, 'Your progress is safe up to the last checkpoint.'], [{ label: 'Back to menu' }, { label: 'Open it again', value: true, primary: true }])
+    .then(again => { if (again) play() })
+}
+
+// ---- wiring
+input.onPause = pause
+input.onNav = dir => {
+  if (session && session.running) {
+    if (dir === 'ok') { if (document.activeElement && session.ui.contains(document.activeElement)) document.activeElement.click(); else moveFocus('down', session.ui) } else if (dir !== 'back') moveFocus(dir, session.ui)
+    return
+  }
+  const top = topLayer()
+  if (!top) return
+  if (dir === 'back') { if (top.onBack) top.onBack() } else if (dir === 'ok') { audio.unlock(); if (document.activeElement) document.activeElement.click() } else moveFocus(dir, top.el)
+}
+// Controllers have no events, so the menu looks a few times a second, and only while one is connected.
+setInterval(() => { if (!document.hidden && !(session && session.running) && input.pads().length) input.pollPads() }, 60)
+
+for (const type of ['pointerup', 'keydown']) window.addEventListener(type, () => { if (!session || session.running) { audio.unlock(); quietSoon() } }, true)
+let quiet = 0
+function quietSoon() { // an open audio device costs battery even when silent
+  clearTimeout(quiet)
+  quiet = setTimeout(() => { if (!session && !starting) { audio.suspend(); audio.suspended = false } }, 2500)
+}
+
+function goingAway() { if (session && session.running) pause(); else if (session) session.save(); if (sync.config && sync.timer) sync.run() }
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) goingAway()
+  else if (!session && sync.config) sync.run().then(afterSync)
+})
+window.addEventListener('pagehide', goingAway)
+window.addEventListener('online', () => { if (sync.config) sync.run().then(afterSync) })
+window.addEventListener('contextmenu', e => { if (session) e.preventDefault() })
+document.addEventListener('gesturestart', e => e.preventDefault())
+document.addEventListener('dblclick', e => e.preventDefault())
+S.onSaved(() => sync.schedule())
+sync.onChange(() => { if (menu) menu.drawSigns() })
+onOffline(refresh)
+
+openLayer(buildMenu, { onBack: null, className: 'base', focus: false })
+initOffline()
+if (sync.config) sync.run().then(afterSync)
+else askConflicts()
+
+if (__DEV__) {
+  window.__shell = {
+    get session() { return session }, sync, S, input, audio, start,
+    step(n = 1) { session.stopLoop(); for (let i = 0; i < n; i++) session.step(); session.instance.render(0, n / 60) },
+    press(action, on) { input.touchPress(action, on) },
+  }
+  const p = new URLSearchParams(location.hash.slice(1))
+  if (p.get('quality')) settings.quality = p.get('quality')
+  if (p.get('play') && games[p.get('play')]) { if (p.get('difficulty')) setDifficulty(p.get('play'), p.get('difficulty')); start(p.get('play'), null) }
+}

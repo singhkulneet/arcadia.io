@@ -1,0 +1,269 @@
+// Rival and police AI and race rules. No DOM, no drawing.
+import { clamp, wrapAngle, rng } from './core.js';
+import { TRACKS, CREWS, DRIVERS, PAINTS, DIFFICULTY, carStats } from './data.js';
+import { buildTrack } from './track.js';
+import { CAR_R, makeCar, stepCar, collide } from './drive.js';
+
+// Highest speed an AI with this car can carry at every sample, including braking distance.
+function speedPlan(track, stats, skill) {
+  const n = track.count, plan = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const k = Math.abs(track.pts[i].k) + 1e-5;
+    plan[i] = Math.min(stats.speed * Math.min(1.02, 0.9 + skill * 0.1), (stats.turn * 0.82 * skill) / k);
+  }
+  for (let pass = 0; pass < 2; pass++) for (let i = n - 1; i >= 0; i--) {
+    const next = plan[(i + 1) % n];
+    plan[i] = Math.min(plan[i], Math.sqrt(next * next + 2 * 22 * skill * track.ds));
+  }
+  return plan;
+}
+
+function steerTo(car, tx, tz) {
+  const want = Math.atan2(tx - car.x, tz - car.z);
+  return clamp(-wrapAngle(want - car.h) * 2.8, -1, 1);
+}
+
+function rivalInput(car, race, dt) {
+  const tr = race.track, d = race.diff, player = race.player;
+  const look = 10 + Math.abs(car.speed) * 0.32;
+  const ti = tr.pts[(car.idx + Math.round(look / tr.ds)) % tr.count];
+  let lat = ti.line * (0.55 + 0.45 * Math.min(1, d.skill)) + car.laneBias;
+  const gap = car.prog - player.prog;     // positive when this rival is ahead
+  // Harder rivals move across to block the player right behind them.
+  if (d.block && gap > 3 && gap < 22 && !player.finished) lat += (player.lat - lat) * 0.75 * d.block;
+  // Go around slower cars directly ahead.
+  for (const o of race.cars) {
+    if (o === car) continue;
+    const ahead = o.prog - car.prog;
+    const sideways = o.lat - car.lat;
+    if (ahead > 0 && ahead < 16 && Math.abs(sideways) < 2.8 && o.speed < car.speed + 1 && !(d.block > 0.9 && o === player)) lat = o.lat + (o.lat > 0 ? -4 : 4);
+  }
+  lat = clamp(lat, -tr.half + 2, tr.half - 2);
+  const tx = ti.x + ti.rx * lat, tz = ti.z + ti.rz * lat;
+  let scale = 1;
+  if (gap > 25) scale -= d.rubberAhead * clamp((gap - 25) / 120, 0, 1);
+  if (gap < -20) scale += d.rubberBehind * clamp((-gap - 20) / 140, 0, 1);
+  car.speedScale = scale * car.pace;
+  const target = car.plan[(car.idx + 2) % tr.count] * scale * car.pace;
+  const inp = { steer: steerTo(car, tx, tz), throttle: 1, brake: 0, drift: false, nitro: false };
+  if (car.speed > target + 2) { inp.throttle = 0; inp.brake = clamp((car.speed - target) / 10, 0.2, 1); }
+  else if (car.speed > target) inp.throttle = 0.3;
+  if (d.aiNitro && Math.abs(ti.k) < 0.0025 && car.nitro > (car.boosting ? 0.02 : 0.45) && (d.skill > 1 || gap < 0)) inp.nitro = true;
+  car.nitro = Math.min(1, car.nitro + dt * 0.03 * d.skill);
+  return inp;
+}
+
+function copInput(cop, race, dt) {
+  const tr = race.track, p = race.player;
+  const gap = p.prog - cop.prog;
+  const near = Math.abs(gap) < 30;
+  let tx, tz;
+  if (near && gap > -6) { tx = p.x + p.vx * 0.25; tz = p.z + p.vz * 0.25; }
+  else {
+    const ti = tr.pts[(cop.idx + 7) % tr.count];
+    tx = ti.x + ti.rx * ti.line; tz = ti.z + ti.rz * ti.line;
+  }
+  const target = gap < -12 ? Math.max(12, p.speed - 14) : Math.min(cop.plan[(cop.idx + 2) % tr.count] + (near ? 12 : 0), cop.stats.speed * 1.3);
+  cop.speedScale = race.diff.copSpeed * (gap > 60 ? 1.22 : 1);
+  cop.ramCool = Math.max(0, (cop.ramCool || 0) - dt);
+  const inp = { steer: steerTo(cop, tx, tz), throttle: 1, brake: 0, drift: false, nitro: false };
+  if (cop.speed > target + 2) { inp.throttle = 0; inp.brake = 0.7; }
+  // A cop that falls far behind rejoins from a side street.
+  if (gap > 120 || gap < -90) {
+    const ahead = race.rand() < 0.45;
+    const off = ahead ? 150 : -55, v = ahead ? Math.max(12, p.speed * 0.45) : p.speed * 1.05;
+    const at = tr.at(p.s + off, ahead ? (race.rand() - 0.5) * 12 : cop.laneBias || 0);
+    Object.assign(cop, { x: at.x, z: at.z, y: at.y, h: at.h, idx: at.i, s: ((p.s + off) % tr.length + tr.length) % tr.length, prog: p.prog + off,
+      vx: Math.sin(at.h) * v, vz: Math.cos(at.h) * v });
+    if (ahead) race.events.push({ type: 'roadblock' });
+  }
+  return inp;
+}
+
+export function makeRace(event, diffId, playerStats, opts) {
+  const def = TRACKS.find(t => t.id === event.track);
+  const track = buildTrack(def);
+  const diff = DIFFICULTY[diffId] || DIFFICULTY.fun;
+  const rand = rng((def.seed * 997 + event.id.length * 31 + (opts.seed || 0)) >>> 0);
+  const race = {
+    event, track, diff, type: event.type, laps: event.laps, time: -3.2, over: false, result: null,
+    cars: [], rivals: [], cops: [], traffic: [], events: [],
+    drift: { score: 0, chain: 0, mult: 1, hold: 0 }, integrity: 1, bestLap: Infinity, endIn: 0, rand
+  };
+  const crew = CREWS.find(c => c.id === event.crew) || CREWS[0];
+  const grid = k => ({ s: -6 - Math.floor(k / 2) * 9, lat: k % 2 ? 3.6 : -3.6 });
+  const rivalCount = event.type === 'circuit' ? 5 : event.type === 'duel' ? 1 : 0;
+  const names = DRIVERS.slice().sort(() => rand() - 0.5);
+  const tiers = [['kestrel', 'kestrel', 'mako'], ['mako', 'lumen', 'kestrel'], ['lumen', 'vanta', 'mako'], ['vanta', 'vanta', 'lumen']][event.level];
+  for (let k = 0; k < rivalCount; k++) {
+    const boss = event.type === 'duel';
+    const id = boss ? crew.car : tiers[k % tiers.length];
+    const stats = carStats(id, { engine: Math.min(3, event.level), tyres: Math.min(3, event.level), nitro: event.level });
+    // Early rivals are slower than the car's full potential.
+    stats.speed *= [0.95, 0.96, 0.98, 1.0][event.level] * (boss ? 1.02 : 1);
+    if (diff.id === 'fun' && boss) { stats.speed *= 0.93; stats.accel *= 0.9; }
+    const g = grid(k);
+    const car = makeCar(track, stats, g.s, g.lat, {
+      name: boss ? crew.boss : names[k], kind: 'rival',
+      paint: boss ? crew.color : PAINTS[(k + 1) % PAINTS.length], glow: crew.color,
+      laneBias: (rand() - 0.5) * 3, pace: boss ? (diff.id === 'fun' ? 0.96 : 1.02) : 0.95 + (rivalCount - k) * 0.012 + rand() * 0.02, mass: 1
+    });
+    car.plan = speedPlan(track, stats, diff.skill);
+    race.rivals.push(car);
+  }
+  const g = grid(event.type === 'circuit' ? rivalCount : 1);
+  race.player = makeCar(track, playerStats, g.s, g.lat, { name: 'You', kind: 'player', paint: opts.paint, glow: opts.glow, mass: 1.1 });
+
+  if (event.type === 'pursuit') {
+    const stats = carStats('lumen', { engine: event.level });
+    stats.speed = playerStats.speed * 0.97; stats.accel = playerStats.accel * 1.05;
+    for (let k = 0; k < diff.cops; k++) {
+      const cop = makeCar(track, stats, -34 - k * 22, k % 2 ? 4 : -4, { name: 'Harbor Police', kind: 'cop', paint: 0xf4f6ff, glow: 0x2244ff, mass: 1.3, laneBias: k % 2 ? 4 : -4 });
+      cop.plan = speedPlan(track, stats, 1.0);
+      race.cops.push(cop);
+    }
+  }
+  // Civilian traffic keeps to its lane; skimming past it refills nitro.
+  const trafficCount = event.type === 'pursuit' ? 14 : event.type === 'drift' ? 0 : event.type === 'duel' ? 8 : 0;
+  const civ = { speed: 30, accel: 8, turn: 1.6, grip: 9, nitro: 1, body: { len: 4.3, wid: 1.9, roof: 1.55, nose: 0.85, tail: 1.05, spoiler: 0, cab: -0.2 } };
+  for (let k = 0; k < trafficCount; k++) {
+    const s = 160 + (k / trafficCount) * (track.length - 220) + rand() * 30;
+    const lane = [-6, -2, 2, 6][Math.floor(rand() * 4)];
+    race.traffic.push(makeCar(track, civ, s, lane, { kind: 'traffic', lane, cruise: 17 + rand() * 9, paint: [0x8a93a6, 0x5a6275, 0xb9a58a, 0x3f5f7a][k % 4], glow: 0, mass: 1.2 }));
+  }
+  race.cars = [race.player, ...race.rivals, ...race.cops, ...race.traffic];
+  return race;
+}
+
+function finishCar(race, car) {
+  car.finished = true;
+  car.time = race.time;
+}
+
+export function position(race) {
+  const p = race.player;
+  let pos = 1;
+  for (const r of race.rivals) {
+    if (r.finished ? !p.finished || r.time < p.time : !p.finished && r.prog > p.prog) pos++;
+  }
+  return pos;
+}
+
+function endRace(race, win, reason) {
+  if (race.over) return;
+  race.over = true;
+  race.endIn = 2.2;
+  race.result = { win, reason, place: position(race), time: race.time, score: Math.round(race.drift.score + race.drift.chain * race.drift.mult), bestLap: race.bestLap };
+  race.events.push({ type: win ? 'win' : 'lose', reason });
+}
+
+export function stepRace(race, input, dt) {
+  const { track, player: p, diff } = race;
+  const before = race.time;
+  race.time += dt;
+  for (let t = -3; t <= 0; t++) if (before < t && race.time >= t) race.events.push({ type: 'count', n: -t });
+  const green = race.time >= 0;
+  const env = { wall: diff.wall };
+  const idle = { steer: 0, throttle: 0, brake: 0, drift: false, nitro: false };
+
+  let pin = input;
+  if (p.finished || race.over) {
+    const ti = track.pts[(p.idx + 8) % track.count];
+    pin = { steer: steerTo(p, ti.x, ti.z), throttle: p.speed < 30 ? 0.6 : 0, brake: p.speed > 34 ? 0.3 : 0, drift: false, nitro: false };
+  } else if (diff.assist > 0) {
+    // Gentle help away from walls in forgiving modes.
+    const edge = Math.abs(p.lat) / (track.half - CAR_R);
+    const ti = track.pts[(p.idx + 7) % track.count];
+    const want = steerTo(p, ti.x + ti.rx * p.lat * 0.5, ti.z + ti.rz * p.lat * 0.5);
+    const w = diff.assist * (Math.abs(input.steer) < 0.1 ? 0.75 : clamp((edge - 0.55) * 1.6, 0, 0.6)) * (p.drifting ? 0.35 : 1);
+    pin = Object.assign({}, input, { steer: input.steer + (want - input.steer) * w });
+  }
+  if (green) stepCar(p, pin, track, dt, env);
+
+  for (const r of race.rivals) {
+    if (!green) continue;
+    const inp = rivalInput(r, race, dt);
+    if (r.finished) { inp.throttle = r.speed < 28 ? 0.5 : 0; inp.brake = r.speed > 32 ? 0.4 : 0; inp.nitro = false; }
+    stepCar(r, inp, track, dt, { wall: 0.3 });
+  }
+  for (const c of race.cops) if (green) stepCar(c, race.over && !race.result.win ? Object.assign({}, idle, { brake: 0.6 }) : copInput(c, race, dt), track, dt, { wall: 0.2 });
+  for (const t of race.traffic) {
+    const ti = track.pts[(t.idx + 4) % track.count];
+    stepCar(t, { steer: steerTo(t, ti.x + ti.rx * t.lane, ti.z + ti.rz * t.lane), throttle: t.speed < t.cruise ? 0.7 : 0, brake: 0, drift: false, nitro: false }, track, dt, { wall: 0.2 });
+  }
+
+  for (const h of collide(race.cars)) {
+    if (h.a !== p && h.b !== p) continue;
+    const other = h.a === p ? h.b : h.a;
+    p.hit = Math.max(p.hit, h.force);
+    if (other.kind === 'cop' && !race.over && h.force > 2 && !(other.ramCool > 0)) {
+      other.ramCool = 1.2;
+      race.integrity -= diff.ram * clamp(h.force / 8, 0.5, 1.6);
+      race.events.push({ type: 'ram' });
+    }
+  }
+
+  if (green && !race.over) {
+    // Laps
+    for (const c of [p, ...race.rivals]) {
+      if (c.finished) continue;
+      const lap = Math.floor(c.prog / track.length);
+      if (lap > c.lap) {
+        const lapTime = race.time - c.lapStart;
+        c.lap = lap; c.lapStart = race.time;
+        if (c === p && Number.isInteger(lap)) { race.bestLap = Math.min(race.bestLap, lapTime); race.events.push({ type: 'lap', lap, time: lapTime }); }
+      }
+      if (c.prog >= race.laps * track.length) finishCar(race, c);
+    }
+    // Nitro from drifting, near misses and slipstream.
+    const sliding = p.drifting && Math.abs(p.slip) > 0.14 && p.speed > 14;
+    if (sliding) p.nitro = Math.min(1, p.nitro + dt * 0.16);
+    if (!p.boosting) p.nitro = Math.min(1, p.nitro + dt * diff.nitroRegen);
+    for (const o of race.cars) {
+      if (o === p) continue;
+      const dx = o.x - p.x, dz = o.z - p.z, d = Math.hypot(dx, dz);
+      if (o.kind === 'traffic') {
+        if (d < 4.6 && !o.nearDone && p.speed - o.speed > 15 && p.hit < 1) { o.nearDone = true; p.nitro = Math.min(1, p.nitro + 0.14); race.events.push({ type: 'near' }); }
+        if (d > 30) o.nearDone = false;
+      } else if (d < 18 && d > 4 && p.speed > 30) {
+        const ahead = (dx * Math.sin(p.h) + dz * Math.cos(p.h)) / d;
+        if (ahead > 0.965) p.nitro = Math.min(1, p.nitro + dt * 0.08);
+      }
+    }
+    // Drift scoring: points build in a chain that a wall hit throws away.
+    const dr = race.drift;
+    if (p.hit > 6 && dr.chain > 0) { dr.chain = 0; dr.mult = 1; dr.hold = 0; race.events.push({ type: 'chainlost' }); }
+    else if (sliding) {
+      dr.chain += Math.abs(p.slip) * p.speed * dt * 13;
+      dr.hold = 1.1; dr.mult = Math.min(5, dr.mult + dt * 0.35);
+    } else if (dr.hold > 0) {
+      dr.hold -= dt;
+      if (dr.hold <= 0 && dr.chain > 0) { const pts = Math.round(dr.chain * dr.mult); dr.score += pts; dr.chain = 0; dr.mult = 1; race.events.push({ type: 'bank', pts }); }
+    }
+
+    if (race.type === 'pursuit') {
+      const pinned = p.speed < 7 && race.time > 4 && race.cops.some(c => Math.hypot(c.x - p.x, c.z - p.z) < 9);
+      if (pinned) race.integrity -= dt * diff.ram * 2.6;
+      if (race.integrity <= 0) { race.integrity = 0; endRace(race, false, 'Busted'); }
+      else if (p.finished) endRace(race, true, 'Escaped');
+    } else if (p.finished) {
+      if (race.type === 'drift') {
+        race.drift.score += Math.round(race.drift.chain * race.drift.mult); race.drift.chain = 0; race.drift.mult = 1;
+        endRace(race, race.drift.score >= race.event.target, 'Run complete');
+      } else {
+        const place = position(race);
+        endRace(race, race.type === 'duel' ? place === 1 : place <= (race.event.quick || diff.id === 'fun' ? 3 : 1), 'Finished');
+      }
+    } else if (race.type === 'duel' && race.rivals[0].finished && race.time - race.rivals[0].time > 12) {
+      endRace(race, false, 'Left behind');
+    }
+  }
+  if (race.over) race.endIn -= dt;
+  p.hitNow = p.hit; p.hit = 0;
+}
+
+// Put the player back on the road centre.
+export function resetPlayer(race) {
+  const p = race.player, at = race.track.at(p.s, 0);
+  Object.assign(p, { x: at.x, y: at.y, z: at.z, h: at.h, idx: at.i, lat: 0, vx: Math.sin(at.h) * 12, vz: Math.cos(at.h) * 12, drifting: false });
+}

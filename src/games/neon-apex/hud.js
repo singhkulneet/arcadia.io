@@ -1,0 +1,67 @@
+// Race overlay: text that only touches the DOM when it changes, and a small map redrawn a few times a second.
+import { fmtTime } from './core.js';
+import { position } from './race.js';
+
+export function createHud(root) {
+  const el = document.createElement('div');
+  el.className = 'na-hud';
+  el.innerHTML = `
+    <div class="na-tl"><div class="na-big" data-k="pos"></div><div data-k="lap"></div><div class="na-bar na-integ" data-k="integWrap"><i data-k="integ"></i></div></div>
+    <div class="na-tr"><div class="na-mid" data-k="time"></div><div data-k="best"></div><canvas width="200" height="150" data-k="map"></canvas></div>
+    <div class="na-br"><div class="na-speed"><span data-k="speed"></span><small>km/h</small></div><div class="na-bar"><i data-k="nitro"></i></div></div>
+    <div class="na-drift" data-k="drift"></div>
+    <div class="na-msg" data-k="msg"></div>`;
+  root.appendChild(el);
+  const n = {};
+  el.querySelectorAll('[data-k]').forEach(e => (n[e.dataset.k] = e));
+  const last = {};
+  const text = (k, v) => { if (last[k] !== v) { last[k] = v; n[k].textContent = v; } };
+  const width = (k, v) => { const w = Math.round(v * 100); if (last[k] !== w) { last[k] = w; n[k].style.transform = `scaleX(${w / 100})`; } };
+  const map = n.map.getContext('2d');
+  let path = null, toMap = null, msgT = 0, tick = 0;
+
+  function setTrack(track) {
+    const xs = track.pts.map(p => p.x), zs = track.pts.map(p => p.z);
+    const minX = Math.min(...xs), maxX = Math.max(...xs), minZ = Math.min(...zs), maxZ = Math.max(...zs);
+    const k = Math.min(180 / (maxX - minX), 130 / (maxZ - minZ));
+    // Looking down with +z up, x is mirrored.
+    toMap = (x, z) => [100 - (x - (minX + maxX) / 2) * k, 75 - (z - (minZ + maxZ) / 2) * k];
+    path = new Path2D();
+    track.pts.forEach((p, i) => { const [a, b] = toMap(p.x, p.z); if (i) path.lineTo(a, b); else path.moveTo(a, b); });
+    path.closePath();
+  }
+
+  return {
+    setTrack(track) { setTrack(track); msgT = 0; text('msg', ''); },
+    show(v) { el.style.display = v ? '' : 'none'; },
+    message(s, secs = 1.6) { msgT = secs; text('msg', s); },
+    update(race, dt) {
+      const p = race.player;
+      if (msgT > 0 && (msgT -= dt) <= 0) text('msg', '');
+      text('speed', String(Math.round(Math.abs(p.speed) * 3.6)));
+      width('nitro', p.nitro);
+      text('time', fmtTime(Math.max(0, race.time)));
+      text('best', race.bestLap < Infinity ? 'Best ' + fmtTime(race.bestLap) : '');
+      const laps = Math.ceil(race.laps);
+      text('lap', race.type === 'pursuit' ? `Escape ${Math.max(0, Math.ceil((race.laps * race.track.length - p.prog) / 100) / 10).toFixed(1)} km` : `Lap ${Math.min(laps, Math.max(1, Math.floor(p.prog / race.track.length) + 1))}/${laps}`);
+      if (race.type === 'drift') text('pos', `${race.drift.score.toLocaleString('en')} / ${race.event.target.toLocaleString('en')}`);
+      else if (race.type === 'pursuit') text('pos', 'PURSUIT');
+      else text('pos', `${position(race)} / ${race.rivals.length + 1}`);
+      const integ = race.type === 'pursuit';
+      if (last.integOn !== integ) { last.integOn = integ; n.integWrap.style.display = integ ? '' : 'none'; }
+      if (integ) width('integ', race.integrity);
+      text('drift', race.drift.chain > 40 ? `DRIFT ${Math.round(race.drift.chain)} × ${race.drift.mult.toFixed(1)}` : '');
+      if (path && tick++ % 4 === 0) {
+        map.clearRect(0, 0, 200, 150);
+        map.lineWidth = 5; map.strokeStyle = 'rgba(160,200,255,.55)'; map.stroke(path);
+        for (const c of race.cars) {
+          if (c.kind === 'traffic') continue;
+          const [a, b] = toMap(c.x, c.z);
+          map.fillStyle = c === p ? '#fff' : c.kind === 'cop' ? '#4a7bff' : '#ff2a6d';
+          map.beginPath(); map.arc(a, b, c === p ? 6 : 4.5, 0, 7); map.fill();
+        }
+      }
+    },
+    destroy() { el.remove(); }
+  };
+}

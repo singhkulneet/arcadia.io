@@ -1,0 +1,322 @@
+// Neon Apex: the game module the arcade shell loads.
+import { clamp, lerp, damp, wrapAngle, hex } from './core.js';
+import { TRACKS, EVENTS, CARS, carStats } from './data.js';
+import { buildTrack } from './track.js';
+import { makeCar } from './drive.js';
+import { makeRace, stepRace, resetPlayer } from './race.js';
+import { buildCity } from './city.js';
+import { buildCar } from './cars.js';
+import { createView, themeOf } from './render.js';
+import { createSound, SONGS } from './sound.js';
+import { createHud } from './hud.js';
+import { createScreens, newSave, ownedStats, paintOf, glowOf, settle } from './screens.js';
+import { CSS } from './style.js';
+
+const controls = {
+  sets: {
+    drive: {
+      actions: {
+        gas: { keys: ['ArrowUp', 'KeyW'], pad: ['RT'] },
+        brake: { keys: ['ArrowDown', 'KeyS'], pad: ['LT'] },
+        drift: { keys: ['Space'], pad: ['X', 'RB'] },
+        nitro: { keys: ['ShiftLeft', 'ShiftRight', 'KeyN'], pad: ['A'] },
+        camera: { keys: ['KeyC'], pad: ['Y'] },
+        reset: { keys: ['KeyR'], pad: ['BACK'] }
+      },
+      axes: { steer: { neg: ['ArrowLeft', 'KeyA'], pos: ['ArrowRight', 'KeyD'], pad: 'LX' } },
+      touch: {
+        left: { type: 'slider', x: 'steer' },
+        right: [
+          { action: 'drift', label: 'Drift', size: 'l' },
+          { action: 'nitro', label: 'Nitro' },
+          { action: 'brake', label: 'Brake' }
+        ]
+      }
+    },
+    menu: { ui: true }
+  },
+  start: 'menu'
+};
+
+function create(ctx) {
+  const view = createView(ctx.canvas);
+  view.setQuality(ctx.quality);
+  const sound = createSound(ctx.audio);
+  const styleEl = document.createElement('style');
+  styleEl.textContent = CSS;
+  const root = document.createElement('div');
+  root.className = 'na-root';
+  ctx.ui.append(styleEl, root);
+  const hud = createHud(root);
+  hud.show(false);
+
+  let world = null;            // city meshes for the current track
+  let race = null, event = null, state = 'menu';
+  let time = 0, flash = 0, shake = 0, camMode = 0, menuFrame = 0, sirenNear = 0, wrongT = 0;
+  const carMeshes = new Map(), particles = [];
+  let prev = new Map();
+  const cam = { eye: [0, 3, -8], look: [0, 1, 0], fov: 1.1, roll: 0, yaw: 0 };
+  let showroom = null;
+
+  function carMesh(body, police) {
+    const key = JSON.stringify(body) + (police ? 'p' : '');
+    if (!carMeshes.has(key)) carMeshes.set(key, view.upload(buildCar(body, police ? { police: true } : {})));
+    return carMeshes.get(key);
+  }
+
+  function loadWorld(track) {
+    if (world && world.id === track.def.id) return;
+    if (world) [world.solidH, world.roadH, world.groundH].forEach(view.free);
+    const city = buildCity(track);
+    city.solidH = view.upload(city.solid); city.roadH = view.upload(city.road); city.groundH = view.upload(city.ground);
+    city.solid = city.road = city.ground = null;
+    city.id = track.def.id; city.theme = themeOf(track.def); city.track = track;
+    world = city;
+  }
+
+  function preview(id) {
+    if (!world) loadWorld(buildTrack(TRACKS[0]));
+    const stats = carStats(id, ctx.save.data.up[id]);
+    showroom = makeCar(world.track, stats, 14, 0, { paintRgb: paintOf(ctx.save.data, id), glowRgb: glowOf(ctx.save.data, id) });
+    showroom.mesh = carMesh(CARS.find(c => c.id === id).body);
+  }
+
+  function toMenu() {
+    state = 'menu'; race = null; particles.length = 0;
+    ctx.setControls('menu'); hud.show(false); sound.quiet(); ctx.audio.song(SONGS.menu);
+  }
+
+  function start(ev) {
+    event = ev;
+    screens.clear();
+    const save = ctx.save.data;
+    race = makeRace(ev, ctx.difficulty.id, ownedStats(save), { paint: paintOf(save, save.car), glow: glowOf(save, save.car), seed: Math.floor(Math.random() * 1e6) });
+    loadWorld(race.track);
+    for (const c of race.cars) {
+      c.mesh = carMesh(c.stats.body, c.kind === 'cop');
+      c.paintRgb = c === race.player ? c.paint : hex(c.paint);
+      c.glowRgb = c === race.player ? c.glow : c.glow ? hex(c.glow) : null;
+    }
+    state = 'race'; wrongT = 0; particles.length = 0; prev = new Map();
+    cam.yaw = race.player.h;
+    ctx.setControls('drive'); hud.setTrack(race.track); hud.show(true);
+    ctx.audio.song(SONGS.race); ctx.audio.intensity(0.35);
+    const touch = ctx.input.device === 'touch';
+    hud.message(ev.name, 1.1);
+    if (touch) ctx.toast('Accelerator is automatic. Hold Drift while turning.');
+    else ctx.toast(`${ctx.input.hint('gas')} drive · ${ctx.input.hint('drift')} drift · ${ctx.input.hint('nitro')} nitro`);
+    snapCamera();
+  }
+
+  const screens = createScreens({
+    ui: root, save: () => ctx.save.data, commit: () => ctx.save.commit(), start, exit: () => ctx.exit(),
+    preview, click: n => ctx.audio.play(n), difficulty: ctx.difficulty
+  });
+  // Leaving the results or a menu for another screen always returns to the menu state.
+  const hub = () => { toMenu(); screens.hub(); };
+
+  function handleEvents() {
+    const p = race.player;
+    for (const e of race.events) {
+      if (e.type === 'count') { hud.message(e.n ? String(e.n) : 'GO!', 0.85); ctx.audio.play(e.n ? 'countdown' : 'go'); }
+      else if (e.type === 'lap' && e.lap < race.laps) { hud.message(e.lap === Math.ceil(race.laps) - 1 ? 'FINAL LAP' : `LAP ${e.lap + 1}`); ctx.audio.play('coin'); }
+      else if (e.type === 'bank') { hud.message(`+${e.pts.toLocaleString('en')}`, 0.9); ctx.audio.play('coin', { volume: 0.6 }); }
+      else if (e.type === 'chainlost') { hud.message('CHAIN LOST', 0.9); ctx.audio.play('error'); }
+      else if (e.type === 'near') { hud.message('NEAR MISS', 0.6); ctx.audio.play('whoosh'); }
+      else if (e.type === 'ram') { flash = 1; ctx.audio.play('bighit'); }
+      else if (e.type === 'roadblock') hud.message('POLICE AHEAD', 1.2);
+      else if (e.type === 'win' || e.type === 'lose') { hud.message(e.type === 'win' ? 'FINISH!' : String(e.reason).toUpperCase(), 2.2); ctx.audio.play(e.type); sound.quiet(); }
+    }
+    race.events.length = 0;
+    if (p.hitNow > 3) {
+      shake = Math.min(1, p.hitNow / 18);
+      ctx.audio.play('hit', { volume: clamp(p.hitNow / 20, 0.2, 1) });
+      ctx.input.rumble(clamp(p.hitNow / 20, 0.2, 1), 120);
+      spark(p, 8);
+    }
+  }
+
+  function emit(x, y, z, vx, vy, vz, life, size, grow, color, alpha, soft) {
+    if (particles.length < 260) particles.push({ x, y, z, vx, vy, vz, life, max: life, size, grow, color, alpha, soft });
+  }
+  function spark(car, n) {
+    for (let i = 0; i < n * ctx.quality.particles; i++) {
+      emit(car.x, car.y + 0.6, car.z, car.vx * 0.6 + (Math.random() - 0.5) * 12, Math.random() * 6, car.vz * 0.6 + (Math.random() - 0.5) * 12, 0.35, 0.16, 0, [1, 0.7, 0.25], 1, false);
+    }
+  }
+  function effects(dt) {
+    for (const c of race.cars) {
+      if (c.kind === 'traffic') continue;
+      const fx = Math.sin(c.h), fz = Math.cos(c.h);
+      const near = Math.abs(c.x - race.player.x) + Math.abs(c.z - race.player.z) < 90;
+      if (!near) continue;
+      for (const s of [-0.8, 0.8]) {
+        const x = c.x - fx * 1.5 - fz * s, z = c.z - fz * 1.5 + fx * s;
+        if (c.drifting && Math.abs(c.slip) > 0.14 && Math.random() < 0.5 * ctx.quality.particles) emit(x, c.y + 0.25, z, c.vx * 0.15, 0.7, c.vz * 0.15, 0.7, 0.5, 2.6, [0.55, 0.57, 0.68], 0.3, true);
+        if (c.boosting) emit(c.x - fx * 2.3 - fz * s * 0.5, c.y + 0.45, c.z - fz * 2.3 + fx * s * 0.5, c.vx - fx * 9, 0, c.vz - fz * 9, 0.09, 0.34, -2, [0.3, 0.7, 1], 1, false);
+      }
+      if (c.scrape > 0.9 && Math.random() < 0.6) spark(c, 1);
+    }
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const q = particles[i];
+      q.life -= dt;
+      if (q.life <= 0) { particles[i] = particles[particles.length - 1]; particles.pop(); continue; }
+      q.x += q.vx * dt; q.y = q.y + q.vy * dt; q.z += q.vz * dt; q.size = Math.max(0.05, q.size + q.grow * dt);
+      if (!q.soft) q.vy -= 9 * dt;
+    }
+  }
+
+  function cameraTarget(c) {
+    const speed = clamp(Math.abs(c.speed) / 80, 0, 1.3);
+    return { speed, velYaw: Math.hypot(c.vx, c.vz) > 8 && c.speed > 0 ? Math.atan2(c.vx, c.vz) : c.h };
+  }
+  function chase(x, y, z, car, dt) {
+    const { speed, velYaw } = cameraTarget(car);
+    const want = car.h + wrapAngle(velYaw - car.h) * 0.55;
+    cam.yaw = wrapAngle(cam.yaw + wrapAngle(want - cam.yaw) * (1 - Math.exp(-7 * dt)));
+    const fx = Math.sin(cam.yaw), fz = Math.cos(cam.yaw);
+    const fov = 1.05 + speed * 0.2 + (car.boosting ? 0.14 : 0);
+    cam.fov = damp(cam.fov, fov, 5, dt);
+    if (camMode === 1) {      // bonnet view
+      cam.eye = [x + Math.sin(car.h) * 0.6, y + 1.5, z + Math.cos(car.h) * 0.6];
+      cam.look = [x + fx * 14, y + 1.0 - car.pitch * 12, z + fz * 14];
+    } else {
+      const back = camMode === 2 ? 10 : 6.6, up = camMode === 2 ? 4.2 : 2.5;
+      cam.eye = [x - fx * back, y + up + car.pitch * back * 0.6, z - fz * back];
+      cam.look = [x + fx * 5, y + 1.1 - car.pitch * 4, z + fz * 5];
+    }
+    cam.roll = ctx.settings.reducedMotion ? 0 : damp(cam.roll, car.steer * speed * 0.035, 4, dt);
+    if (shake > 0 && !ctx.settings.reducedMotion) {
+      cam.eye[0] += (Math.random() - 0.5) * shake * 0.35;
+      cam.eye[1] += (Math.random() - 0.5) * shake * 0.3;
+    }
+  }
+  function snapCamera() {
+    const p = race.player;
+    cam.yaw = p.h;
+    chase(p.x, p.y, p.z, p, 1);
+  }
+
+  function update(dt) {
+    time += dt;
+    flash = Math.max(0, flash - dt * 2.5); shake = Math.max(0, shake - dt * 3);
+    if (state !== 'race') return;
+    const input = ctx.input, p = race.player;
+    const brake = input.value('brake');
+    const gas = input.device === 'touch' ? (brake > 0 ? 0 : 1) : input.value('gas');
+    if (input.pressed('camera')) camMode = (camMode + 1) % 3;
+    wrongT = p.wrongWay || (Math.abs(p.speed) < 2 && race.time > 3 && gas > 0.5) ? wrongT + dt : 0;
+    if (wrongT > 0.2 && p.wrongWay) hud.message('WRONG WAY', 0.2);
+    if (input.pressed('reset') || (wrongT > 2.5 && ctx.difficulty.assist > 0 && !race.over)) { resetPlayer(race); wrongT = 0; }
+    for (const c of race.cars) prev.set(c, [c.x, c.y, c.z, c.h]);
+    stepRace(race, { steer: input.axis('steer'), throttle: gas, brake, drift: input.down('drift'), nitro: input.down('nitro') }, dt);
+    handleEvents();
+    effects(dt);
+    sirenNear = 0;
+    if (!race.over) for (const c of race.cops) sirenNear = Math.max(sirenNear, 1 - Math.hypot(c.x - p.x, c.z - p.z) / 90);
+    sound.update(race.over ? null : p, gas, clamp(sirenNear, 0, 1), dt);
+    ctx.audio.intensity(clamp(0.3 + Math.abs(p.speed) / 110 + (p.boosting ? 0.3 : 0), 0, 1));
+    hud.update(race, dt);
+    if (race.over && race.endIn <= 0) {
+      const pay = settle(ctx.save.data, event, race.result, ctx.difficulty);
+      ctx.save.commit();
+      const done = event, result = race.result, car = race.player;
+      toMenu();
+      preview(ctx.save.data.car);
+      screens.results(done, result, pay, () => start(done));
+    }
+  }
+
+  function carScene(list, c, x, y, z, h, brake) {
+    list.push({ handle: c.mesh, x, y, z, h, pitch: c.pitch, roll: c.roll, paint: c.paintRgb, brake });
+  }
+
+  function render(alpha, frameDt) {
+    // The garage turntable does not need the full frame rate.
+    if (state === 'menu' && (menuFrame++ & 1)) return;
+    const cars = [], shown = [];
+    let target = null;
+    if (race) {
+      for (const c of race.cars) {
+        const b = prev.get(c);
+        let x = c.x, y = c.y, z = c.z, h = c.h;
+        if (b && Math.abs(b[0] - c.x) < 8 && Math.abs(b[2] - c.z) < 8) {
+          x = lerp(b[0], c.x, alpha); y = lerp(b[1], c.y, alpha); z = lerp(b[2], c.z, alpha); h = b[3] + wrapAngle(c.h - b[3]) * alpha;
+        }
+        const braking = c === race.player ? ctx.input.value('brake') : 0;
+        if (c !== race.player || camMode !== 1) carScene(cars, c, x, y, z, h, braking);
+        shown.push({ c, x, y, z, h });
+        if (c === race.player) target = shown[shown.length - 1];
+      }
+      chase(target.x, target.y, target.z, race.player, Math.min(0.05, frameDt));
+    } else if (showroom) {
+      const s = showroom, a = time * 0.22 + 2.4;
+      const wide = ctx.view.w > ctx.view.h;
+      cam.eye = [s.x + Math.sin(a) * 8, s.y + 2.2, s.z + Math.cos(a) * 8];
+      // Aim left of the car so it sits to the right of the menu.
+      const shift = wide ? -2.4 : 0;
+      cam.look = [s.x + Math.cos(a) * shift, s.y + 0.7, s.z - Math.sin(a) * shift];
+      cam.fov = 0.9; cam.roll = 0;
+      carScene(cars, s, s.x, s.y, s.z, s.h, 0);
+      shown.push({ c: s, x: s.x, y: s.y, z: s.z, h: s.h });
+    } else return;
+
+    view.draw({
+      city: world, theme: world.theme, cars, cam, time,
+      rush: race && race.player.boosting && !ctx.settings.reducedMotion ? 1 : 0,
+      flash: ctx.settings.reducedMotion ? 0 : flash,
+      softSprites(push) {
+        for (const s of shown) push(s.x, s.y + 0.04, s.z, 0, 0, 0, 0.75, 2.7, true);
+        for (const q of particles) if (q.soft) push(q.x, q.y, q.z, q.color[0], q.color[1], q.color[2], q.alpha * (q.life / q.max), q.size, false);
+      },
+      lightSprites(push) {
+        const blink = Math.floor(time * 5) % 2;
+        for (const s of shown) {
+          const fx = Math.sin(s.h), fz = Math.cos(s.h), half = s.c.stats.body.len / 2, g = s.c.glowRgb;
+          if (g) push(s.x, s.y + 0.06, s.z, g[0], g[1], g[2], 0.3, 2.5, true);
+          push(s.x + fx * (half + 5), s.y + 0.07, s.z + fz * (half + 5), 0.8, 0.82, 1, 0.22, 5, true);
+          for (const side of [-0.55, 0.55]) {
+            push(s.x - fx * half - fz * side, s.y + 0.65, s.z - fz * half + fx * side, 1, 0.08, 0.12, 0.7, 0.55, false);
+            push(s.x + fx * half - fz * side, s.y + 0.55, s.z + fz * half + fx * side, 1, 0.95, 0.8, 0.3, 0.55, false);
+          }
+          if (s.c.kind === 'cop') push(s.x, s.y + 1.6, s.z, blink ? 1 : 0.1, 0.15, blink ? 0.15 : 1, 0.9, 3.2, false);
+        }
+        for (const q of particles) if (!q.soft) push(q.x, q.y, q.z, q.color[0], q.color[1], q.color[2], q.alpha * (q.life / q.max), q.size, false);
+      }
+    });
+  }
+
+  hub();
+
+  return {
+    update,
+    render,
+    resize(v) { view.resize(v, ctx.quality); menuFrame = 0; root.classList.toggle('na-touch', ctx.input.device === 'touch'); },
+    setQuality(q) { view.resize(ctx.view, q); menuFrame = 0; },
+    pause() { sound.quiet(); },
+    resume() {},
+    pauseItems() {
+      return state === 'race' ? [
+        { label: 'Restart race', run: () => start(event) },
+        { label: 'Quit race', run: () => { hub(); } }
+      ] : [];
+    },
+    destroy() {
+      screens.clear(); hud.destroy(); sound.destroy(); view.destroy();
+      root.remove(); styleEl.remove();
+      world = null; race = null; carMeshes.clear();
+    },
+    // Used by tests.
+    debug: { start: id => start(EVENTS.find(e => e.id === id)), get race() { return race; }, get state() { return state; } }
+  };
+}
+
+export default {
+  id: 'neon-apex',
+  ready: true,
+  saveVersion: 1,
+  newSave,
+  describe(d) { const n = Object.keys(d.done || {}).length; return `${n}/${EVENTS.length} events, $${(d.cash || 0).toLocaleString('en')}`; },
+  controls,
+  async create(ctx) { return create(ctx); }
+};
