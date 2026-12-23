@@ -217,10 +217,13 @@ function create(ctx) {
     sound.update(race.over ? null : p, gas, clamp(sirenNear, 0, 1), dt);
     ctx.audio.intensity(clamp(0.3 + Math.abs(p.speed) / 110 + (p.boosting ? 0.3 : 0), 0, 1));
     hud.update(race, dt);
-    if (race.over && race.endIn <= 0) {
-      const pay = settle(ctx.save.data, event, race.result, ctx.difficulty);
+    // Pay out and save the moment the race is decided, so closing the app during the finish loses nothing.
+    if (race.over && race.pay === undefined) {
+      race.pay = settle(ctx.save.data, event, race.result, ctx.difficulty);
       ctx.save.commit();
-      const done = event, result = race.result, car = race.player;
+    }
+    if (race.over && race.endIn <= 0) {
+      const done = event, result = race.result, pay = race.pay;
       toMenu();
       preview(ctx.save.data.car);
       screens.results(done, result, pay, () => start(done));
@@ -294,7 +297,7 @@ function create(ctx) {
     resize(v) { view.resize(v, ctx.quality); menuFrame = 0; root.classList.toggle('na-touch', ctx.input.device === 'touch'); },
     setQuality(q) { view.resize(ctx.view, q); menuFrame = 0; },
     pause() { sound.quiet(); },
-    resume() { setTimeout(() => screens.focus(), 0); },
+    resume() { screens.focus(); },
     pauseItems() {
       return state === 'race' ? [
         { label: 'Restart race', run: () => start(event) },
