@@ -11,8 +11,8 @@ export default {
     sets: { play: {
       actions: { dash: { keys: ['Space'], pad: ['A'] } },
       axes: { x: { neg: ['ArrowLeft', 'KeyA'], pos: ['ArrowRight', 'KeyD'], pad: 'LX' }, y: { neg: ['ArrowUp', 'KeyW'], pos: ['ArrowDown', 'KeyS'], pad: 'LY' }, lookX: { pad: 'RX' }, lookY: { pad: 'RY' } },
-      mouse: { x: 'lookX', y: 'lookY' },
-      touch: { left: { type: 'stick', x: 'x', y: 'y' }, look: { x: 'lookX', y: 'lookY' }, right: [{ action: 'dash', label: 'Dash', size: 'l' }] },
+      mouse: true,
+      touch: { left: { type: 'stick', x: 'x', y: 'y' }, look: true, right: [{ action: 'dash', label: 'Dash', size: 'l' }] },
     } },
     start: 'play',
   },
@@ -28,7 +28,7 @@ export default {
     return {
       update(dt) {
         p.px = p.x; p.py = p.y
-        g.looked = (g.looked || 0) + ctx.input.drag('lookX')
+        g.looked = (g.looked || 0) + ctx.input.look().x
         const speed = 260 - 40 * ctx.difficulty.level
         p.vx += (ctx.input.axis('x') * speed - p.vx) * 0.18; p.vy += (ctx.input.axis('y') * speed - p.vy) * 0.18
         if (ctx.input.pressed('dash')) { p.vx *= 4; p.vy *= 4; ctx.audio.play('whoosh'); ctx.input.rumble(0.5, 60) }

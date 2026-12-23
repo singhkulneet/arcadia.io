@@ -24,7 +24,7 @@ export class Input {
     this.onNav = () => {}       // menu movement: up down left right ok back
     this.padWas = {}
     this.moved = {}             // look axis -> px since the last update
-    this.look = {}
+    this.looked = {}
     window.addEventListener('keydown', e => this.keyDown(e))
     window.addEventListener('keyup', e => this.keys.delete(e.code))
     window.addEventListener('blur', () => this.clear())
@@ -53,6 +53,7 @@ export class Input {
 
   addLook(axes, dx, dy) {
     if (!axes) return
+    if (axes === true) axes = { x: 'lookX', y: 'lookY' }
     if (axes.x) this.moved[axes.x] = (this.moved[axes.x] || 0) + dx
     if (axes.y) this.moved[axes.y] = (this.moved[axes.y] || 0) + dy
   }
@@ -65,7 +66,7 @@ export class Input {
 
   clear() {
     this.keys.clear(); this.latched.clear(); this.touchDown.clear(); this.touchLatched.clear(); this.touchAxes = {}
-    this.now = {}; this.was = {}; this.moved = {}; this.look = {}
+    this.now = {}; this.was = {}; this.moved = {}; this.looked = {}
   }
 
   get uiMode() { return !this.active || !!(this.set && this.set.ui) }
@@ -141,7 +142,7 @@ export class Input {
       }
     }
     this.latched.clear(); this.touchLatched.clear()
-    this.look = this.moved; this.moved = {}
+    this.looked = this.moved; this.moved = {}
     this.now = now
   }
 
@@ -158,11 +159,12 @@ export class Input {
     const pads = this.pads()
     if (a.pad && pads[0]) v += dead(pads[0].axes[PAD_AXES[a.pad]] || 0)
     if (a.pad2 && pads[1]) v += dead(pads[1].axes[PAD_AXES[a.pad2]] || 0)
-    return clamp(v + (this.touchAxes[n] || 0) + (this.look[n] || 0) / 14)
+    return clamp(v + (this.touchAxes[n] || 0) + (this.looked[n] || 0) / 14)
   }
 
   /** Pixels a finger or the captured mouse moved for this look axis since the last update. Not limited, so flicks work. */
-  drag(n) { return this.look[n] || 0 }
+  look() { return { x: this.drag('lookX'), y: this.drag('lookY') } }
+  drag(n) { return this.looked[n] || 0 }
 
   touchPress(name, on) {
     const n = (this.touchDown.get(name) || 0) + (on ? 1 : -1)
