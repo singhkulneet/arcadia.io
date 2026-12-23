@@ -58,11 +58,13 @@ export class Sync {
       if (e.code === 'auth') throw fail('GitHub does not accept that key.')
       throw e
     }
-    if (!info.private) throw fail('That repo is public. Make it private first, so your saves stay yours.')
+    // Every save is a commit, and commits to a website's repo rebuild the site and clash with code changes.
+    if (info.has_pages) throw fail('That repo hosts a website. Use a separate repo for saves, so saving never touches the site.')
     if (info.permissions && !info.permissions.push) throw fail('That key can read the repo but not write to it. Give it "Contents: Read and write".')
     const old = this.config
     if (!old || old.repo !== config.repo) this.forgetBases()
     config.branch = info.default_branch || 'main'
+    config.public = !info.private
     write('github', config)
     return this.run()
   }
@@ -70,10 +72,10 @@ export class Sync {
   forgetBases() { for (const g of this.gameIds) for (const s of S.SLOTS) { S.setBase(g, s, null); S.setConflict(g, s, null) } }
   disconnect() { remove('github'); this.forgetBases(); this.set('idle') }
 
-  /** Sync soon after a save, but don't make a commit for every checkpoint. */
+  /** Sync a moment after a checkpoint. Several in a row, such as trying paint colours, share one commit. */
   schedule() {
     if (!this.config || this.timer) return
-    const wait = Math.max(3000, 60000 - (Date.now() - this.lastPush))
+    const wait = Math.max(2000, 15000 - (Date.now() - this.lastPush))
     this.timer = setTimeout(() => { this.timer = 0; this.run() }, wait)
   }
 

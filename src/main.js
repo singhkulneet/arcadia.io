@@ -74,7 +74,7 @@ function buildMenu() {
     const syncText = !sync.config ? 'Sync is off' : { busy: 'Syncing', ok: 'Saves synced', offline: 'Offline, will sync later', error: 'Sync needs attention' }[sync.state] || 'Sync is on'
     signs.replaceChildren(
       h('button.sign' + (on ? '.lit' : offline.state === 'failed' || offline.state === 'needs-icon' ? '.warn' : ''), { onclick: () => ask(offlineText()[0], offlineText()[1], [{ label: 'OK', primary: true }]) }, h('i', { html: ICONS.plane }), h('span', text)),
-      h('button.sign' + (sync.state === 'ok' ? '.lit' : sync.state === 'error' ? '.warn' : ''), { onclick: settingsPanel }, h('i', { html: ICONS.sync }), h('span', syncText)))
+      h('button.sign' + (sync.state === 'ok' ? '.lit' : sync.state === 'error' ? '.warn' : ''), { 'aria-label': syncText, onclick: () => settingsPanel('.sync') }, h('i', { html: ICONS.sync }), h('span', syncText)))
   }
 
   menu = { drawInfo, drawSigns }
@@ -86,7 +86,7 @@ function buildMenu() {
 }
 
 const refresh = () => { if (menu) { menu.drawInfo(); menu.drawSigns() } }
-const settingsPanel = () => openSettings({ sync, inGame: !!session, onSynced: afterSync })
+const settingsPanel = at => openSettings({ sync, at: typeof at === 'string' ? at : null, inGame: !!session, onSynced: afterSync })
 function toggleFullscreen() { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}) }
 
 async function afterSync() {
@@ -237,7 +237,13 @@ window.addEventListener('online', () => { if (sync.config) sync.run().then(after
 window.addEventListener('contextmenu', e => { if (session) e.preventDefault() })
 document.addEventListener('gesturestart', e => e.preventDefault())
 document.addEventListener('dblclick', e => e.preventDefault())
-S.onSaved(() => sync.schedule())
+S.onSaved(() => { sync.schedule(); if (session && session.running) showSaved() })
+const savedSign = h('div.toast', 'Saved')
+let savedTimer = 0
+function showSaved() { // one sign, however many checkpoints pass
+  document.getElementById('toasts').append(savedSign)
+  clearTimeout(savedTimer); savedTimer = setTimeout(() => savedSign.remove(), 1400)
+}
 sync.onChange(() => { if (menu) menu.drawSigns() })
 onOffline(refresh)
 

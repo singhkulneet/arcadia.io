@@ -144,7 +144,9 @@ Pad names: `A B X Y LB RB LT RT BACK L3 R3 UP DOWN LEFT RIGHT`, axes `LX LY RX R
 ## Saves
 
 `ctx.save.data` is your live save object: change it in place and call `ctx.save.commit()` at checkpoints
-(race finished, item bought). It writes the autosave to the device at once and syncs later; unchanged data is skipped.
+(race finished, item bought). It writes the autosave to the device at once, shows a small "Saved" sign, and syncs to GitHub within about 15 seconds; unchanged data is skipped.
+Commit the moment something is earned, before any animation: players close the app early. Good checkpoints are the end of a race,
+match or mission, a purchase or unlock, and in open worlds each safe spot reached.
 The shell also calls `beforeSave()` and commits on pause, exit and when the app goes to the background.
 Keep it plain JSON under 100 KB. Store progress, not a mid-race state: races and fights resume from the menu before the match.
 Slots, names, sync, conflicts, export and import are all handled by the shell.

@@ -136,19 +136,21 @@ const QUALITY_NOTE = {
   balanced: 'Up to 60 frames a second. Lowers detail by itself if this device struggles.',
   max: 'Full detail and resolution. Uses the most battery.',
 }
+// On <owner>.github.io the player is most likely that owner, so their repo name can be filled in.
+const owner = (/^([\w-]+)\.github\.io$/.exec(location.hostname) || [])[1]
 export const NEW_REPO = 'https://github.com/new?name=arcadia-saves&visibility=private'
-export const NEW_KEY = 'https://github.com/settings/personal-access-tokens/new?name=Arcadia%20saves&contents=write'
+export const NEW_KEY = 'https://github.com/settings/personal-access-tokens/new?name=Arcadia%20saves&contents=write&expires_in=366'
 const link = (href, text) => h('a', { href, target: '_blank', rel: 'noopener noreferrer' }, text)
 
 function syncSection(sync, onSynced) {
-  const box = h('section')
+  const box = h('section.sync')
   const draw = () => {
     if (!box.isConnected && box.dataset.on) { off(); return }
     const cfg = sync.config
     const status = { busy: 'Syncing…', offline: 'You’re offline. Saves stay on this device and sync later.', error: sync.error }[sync.state] || (sync.lastOk ? `Last synced ${ago(sync.lastOk)}.` : 'Not synced yet.')
     if (cfg) {
       box.replaceChildren(h('h3', 'Sync between devices'),
-        h('p', `Saves sync to ${cfg.repo}. `, status),
+        h('p', `Saves sync to ${cfg.repo}${cfg.public ? ', which is public' : ''}. `, status),
         h('div.row', h('button', { disabled: sync.state === 'busy', async onclick() { await sync.run(); onSynced() } }, 'Sync now'),
           h('button.quiet', { async onclick() {
             if (await ask('Stop syncing on this device?', 'Your saves stay here and on GitHub. The access key is removed from this device.', [{ label: 'Cancel' }, { label: 'Stop syncing', value: true, danger: true }])) { sync.disconnect(); draw() }
@@ -156,13 +158,13 @@ function syncSection(sync, onSynced) {
       return
     }
     if (box.querySelector('form')) return // keep what's being typed
-    const repo = h('input', { type: 'text', placeholder: 'yourname/arcadia-saves', autocomplete: 'off', autocapitalize: 'off', spellcheck: false })
+    const repo = h('input', { type: 'text', value: owner ? `${owner}/arcadia-saves` : '', placeholder: 'yourname/arcadia-saves', autocomplete: 'off', autocapitalize: 'off', spellcheck: false })
     const key = h('input', { type: 'password', autocomplete: 'off', placeholder: 'github_pat_…' })
     const error = h('p.error', { role: 'alert' }), go = h('button.primary', { type: 'submit' }, 'Connect')
     box.replaceChildren(h('h3', 'Sync between devices'),
-      h('p', 'Connect a private GitHub repo to pick up on one device where you left off on another. Do this once on each device.'),
-      h('ol', h('li', link(NEW_REPO, 'Create a private repo'), ', once for all devices.'),
-        h('li', link(NEW_KEY, 'Create an access key'), '. Under Repository access choose “Only select repositories” and pick that repo. Under Permissions give Contents “Read and write”.'),
+      h('p', 'Games autosave at every checkpoint. Connect a GitHub repo and each of those saves goes there too, so you can pick up on another device. Do this once on each device.'),
+      h('ol', h('li', link(NEW_REPO, 'Create a repo for saves'), ', once for all devices. Private is best: in a public one, anyone can see your saves.'),
+        h('li', link(NEW_KEY, 'Create an access key'), '. Under Repository access choose “Only select repositories” and pick that repo. Contents should already say “Read and write”.'),
         h('li', 'Paste both here.')),
       h('form', { onsubmit(e) {
         e.preventDefault(); error.textContent = ''; go.disabled = true; go.textContent = 'Connecting…'
@@ -178,8 +180,8 @@ function syncSection(sync, onSynced) {
   return box
 }
 
-export function openSettings({ sync, onSynced, inGame }) {
-  openLayer(close => {
+export function openSettings({ sync, onSynced, inGame, at }) {
+  const layer = openLayer(close => {
     const qnote = h('p.dimtext', QUALITY_NOTE[settings.quality])
     const offlineBox = h('p')
     const showOffline = () => { const [a, b] = offlineText(); offlineBox.replaceChildren(h('b', a + '. '), b) }
@@ -196,4 +198,6 @@ export function openSettings({ sync, onSynced, inGame }) {
         storageWorks() ? null : h('p.error', 'This browser window can’t keep saves. Leave private browsing, or export your save before you close it.')),
       h('section', h('h3', 'About'), h('p.dimtext', 'Every game, character, city and sound here is original. Set in the B612 typeface (SIL Open Font License). 3D by three.js (MIT License).')))
   }, { className: 'dim' })
+  const target = at && layer.el.querySelector(at)
+  if (target) target.scrollIntoView({ block: 'start' })
 }

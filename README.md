@@ -10,8 +10,8 @@ Iron Circuit, Ruckus Isles, Skytether and Saltwater City are coming soon.
 - **iPhone (iOS 16.4 or later):** while online, open the site in Chrome, tap Share, then Add to Home Screen. Open the new icon once
   and tap the plane sign: when it says "Ready for airplane mode", you can go offline.
 
-Saves are kept on the device: an autosave plus three slots per game. To move between devices, connect a **private** GitHub repo
-under Settings, or export a save as a file.
+Saves are kept on the device: an autosave plus three slots per game. To move between devices, connect a separate GitHub repo
+(private is best) under Settings, or export a save as a file.
 
 ## Build
 

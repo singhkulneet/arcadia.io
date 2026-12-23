@@ -97,6 +97,12 @@ test('two devices sync, and a conflict asks which save to keep', async () => {
   await connect(a.page); await connect(b.page)
   await pick(b.page)
   assert.match(await b.page.textContent('.big'), /5 dots/)
+  await playSandbox(a.page); await collect(a.page, 0); const before = hub.commits.length
+  await collect(a.page, 1); await a.page.waitForSelector('.toast:text-is("Saved")')
+  const t = Date.now(); while (hub.commits.length === before && Date.now() - t < 18000) await a.page.waitForTimeout(200)
+  assert.ok(hub.commits.length > before, 'a checkpoint reaches GitHub while the game is still running')
+  await collect(a.page, -1); await a.page.keyboard.press('Escape'); await a.page.click('text=Back to menu'); await a.page.waitForSelector('text=Saves synced')
+  await b.page.evaluate(() => window.dispatchEvent(new Event('online'))); await b.page.waitForTimeout(500)
   const leave = async (p, n) => { await playSandbox(p); await collect(p, n); await p.keyboard.press('Escape'); await p.click('text=Back to menu') }
   await b.ctx.route('https://api.github.com/**', r => r.abort())
   await leave(b.page, 1)

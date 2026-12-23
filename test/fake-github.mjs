@@ -10,7 +10,7 @@ export class FakeGitHub {
     if ((headers.authorization || headers.Authorization) !== `Bearer ${this.token}`) return reply(401, {})
     const path = pathname.replace('/repos/me/arcadia-saves', '')
     if (path === pathname) return reply(404, {})
-    if (path === '') return reply(200, { private: this.isPrivate, default_branch: 'main', permissions: { push: true } })
+    if (path === '') return reply(200, { private: this.isPrivate, has_pages: !!this.hasPages, default_branch: 'main', permissions: { push: true } })
     if (path.startsWith('/git/trees/')) return this.files.size ? reply(200, { tree: [...this.files].map(([p, sha]) => ({ path: p, sha, type: 'blob' })) }) : reply(409, { message: 'Git Repository is empty.' })
     if (path.startsWith('/git/blobs/')) return reply(200, this.blobs.get(path.slice(11)))
     if (path.startsWith('/contents/') && method === 'PUT') {

@@ -85,7 +85,7 @@ test('the autosave of a running game is not swapped underneath it', async () => 
   mac.sync.activeGame = null; await mac.sync.run(); assert.equal(mac.cash(), 500)
 })
 
-test('offline, bad key, public repo and a damaged file leave local saves alone', async () => {
+test('offline, bad key, website repo and a damaged file leave local saves alone', async () => {
   const { hub, phone, mac } = await pair()
   hub.offline = true; phone.save(9)
   assert.equal(await phone.sync.run(), false); assert.equal(phone.sync.state, 'offline')
@@ -94,6 +94,8 @@ test('offline, bad key, public repo and a damaged file leave local saves alone',
   assert.equal(await mac.sync.run(), false); assert.equal(mac.sync.state, 'error'); assert.equal(mac.cash(), 9)
   hub.files.set('saves/neon-apex/auto.json', sha)
   await assert.rejects(mac.sync.connect('me/arcadia-saves', 'x'.repeat(30)), /does not accept/)
-  hub.isPrivate = false
-  await assert.rejects(mac.sync.connect('me/arcadia-saves', hub.token), /public/)
+  hub.hasPages = true
+  await assert.rejects(mac.sync.connect('me/arcadia-saves', hub.token), /website/)
+  hub.hasPages = false; hub.isPrivate = false
+  assert.equal(await mac.sync.connect('me/arcadia-saves', hub.token), true, 'a public saves repo is fine')
 })
