@@ -95,6 +95,7 @@ details { margin-top: 6px; } summary { cursor: pointer; padding: 6px 0; } table 
 .gameui, .touch { pointer-events: none; } .gameui button, .gameui .hit { pointer-events: auto; }
 .touch { opacity: var(--to); display: none; } [data-input=touch] .touch { display: block; }
 .tzone { position: absolute; bottom: 0; width: 44%; height: 72%; pointer-events: auto; touch-action: none; } .tzone.left { left: 0; } .tzone.right { right: 0; }
+.tzone.look { width: 56%; height: 100%; }
 .tstick { position: absolute; width: 0; height: 0; left: calc(var(--sl) + 88px * var(--ts)); top: calc(100% - var(--sb) - 84px * var(--ts)); } .tzone.right .tstick:not(.on) { left: calc(100% - var(--sr) - 88px * var(--ts)); }
 .tstick::before { content: ''; position: absolute; width: calc(136px * var(--ts)); height: calc(136px * var(--ts)); translate: -50% -50%; border-radius: 50%; border: 2px solid #fff; background: rgba(10, 14, 22, .35); }
 .tstick.slider::before { height: calc(62px * var(--ts)); width: calc(168px * var(--ts)); border-radius: 99px; }

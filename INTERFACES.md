@@ -138,6 +138,10 @@ Pad names: `A B X Y LB RB LT RT BACK L3 R3 UP DOWN LEFT RIGHT`, axes `LX LY RX R
 - `input.device` is `'touch' | 'keys' | 'pad'`, the last one used. `input.hint('nitro')` gives a label such as `Shift`.
 - `input.rumble(strength, ms)`, does nothing where not supported.
 - Actions and axes may have a `label`, shown in the controls list on the pause screen.
+- Camera: add `look: { x: 'lookX', y: 'lookY' }` to a set's `touch` for a drag area on the free right side (buttons stay on top), and
+  `mouse: { x: 'lookX', y: 'lookY' }` to the set to capture the mouse on the first click. Declare both names in `axes` too
+  (`lookX: { pad: 'RX' }`). Turn the camera by `input.drag('lookX')`, pixels since the last update, plus `input.axis('lookX')` as a
+  rate only when `drag` is 0. With a captured mouse, `Mouse0` and `Mouse2` work as `keys`. Escape releases the mouse and pauses.
 - Two players on one computer: prefix names in the same set (`p1Punch`, `p2Punch`) and use `pad2: ['A']`, `pad2` on axes, for the second controller.
 
 ## Sound

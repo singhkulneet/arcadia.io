@@ -18,6 +18,7 @@ export class TouchControls {
     if (!spec) return
     const swap = settings.touchSwap
     if (spec.left) this.stick(spec.left, swap ? 'right' : 'left')
+    if (spec.look) this.lookArea(spec.look, swap ? 'left' : 'right') // before the buttons, so they sit on top
     ;(spec.right || []).forEach((b, i) => this.button(b, ARC[i % ARC.length], swap ? 'left' : 'right'))
   }
 
@@ -38,6 +39,24 @@ export class TouchControls {
     el.addEventListener('pointerup', up)
     el.addEventListener('pointercancel', up)
     this.root.append(el)
+  }
+
+  lookArea(axes, side) {
+    const zone = document.createElement('div')
+    zone.className = 'tzone look ' + side
+    let id = null, x = 0, y = 0
+    zone.addEventListener('pointerdown', e => {
+      if (id !== null) return
+      e.preventDefault(); id = e.pointerId; x = e.clientX; y = e.clientY
+      try { zone.setPointerCapture(id) } catch (_) {}
+    })
+    zone.addEventListener('pointermove', e => {
+      if (e.pointerId !== id) return
+      this.input.addLook(axes, e.clientX - x, e.clientY - y); x = e.clientX; y = e.clientY
+    })
+    const up = e => { if (e.pointerId === id) id = null }
+    zone.addEventListener('pointerup', up); zone.addEventListener('pointercancel', up)
+    this.root.append(zone)
   }
 
   stick(spec, side) {

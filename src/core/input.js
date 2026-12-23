@@ -2,7 +2,7 @@ import { settings } from './settings.js'
 
 const PAD_BUTTONS = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, BACK: 8, START: 9, L3: 10, R3: 11, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 }
 const PAD_AXES = { LX: 0, LY: 1, RX: 2, RY: 3 }
-const KEY_NAMES = { ShiftLeft: 'Shift', ShiftRight: 'Shift', ControlLeft: 'Ctrl', ControlRight: 'Ctrl', AltLeft: 'Alt', Space: 'Space', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' }
+const KEY_NAMES = { ShiftLeft: 'Shift', ShiftRight: 'Shift', ControlLeft: 'Ctrl', ControlRight: 'Ctrl', AltLeft: 'Alt', Space: 'Space', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Mouse0: 'Click', Mouse2: 'Right click' }
 const dead = v => { const a = Math.abs(v); return a < 0.18 ? 0 : Math.sign(v) * Math.min(1, (a - 0.18) / 0.78) }
 const clamp = v => Math.max(-1, Math.min(1, v))
 
@@ -23,10 +23,38 @@ export class Input {
     this.onPause = () => {}
     this.onNav = () => {}       // menu movement: up down left right ok back
     this.padWas = {}
+    this.moved = {}             // look axis -> px since the last update
+    this.look = {}
     window.addEventListener('keydown', e => this.keyDown(e))
     window.addEventListener('keyup', e => this.keys.delete(e.code))
     window.addEventListener('blur', () => this.clear())
+    window.addEventListener('mousemove', e => { if (this.locked && this.set) this.addLook(this.set.mouse, e.movementX, e.movementY) })
+    window.addEventListener('mousedown', e => {
+      if (!this.active || !this.set || !this.set.mouse || !e.target || e.target.tagName !== 'CANVAS') return
+      this.setDevice('keys')
+      if (!this.locked) return this.lock(e.target) // this click only captures the mouse
+      this.latched.add('Mouse' + e.button); this.keys.add('Mouse' + e.button)
+    })
+    window.addEventListener('mouseup', e => this.keys.delete('Mouse' + e.button))
+    // Escape releases a captured mouse without a key event, so treat the release as the pause key.
+    document.addEventListener('pointerlockchange', () => {
+      const was = this.locked
+      this.locked = !!document.pointerLockElement
+      if (was && !this.locked && this.active && this.set && this.set.mouse) this.onPause()
+    })
     window.addEventListener('pointerdown', e => { if (e.pointerType === 'touch') this.setDevice('touch') }, true)
+  }
+
+  lock(el) {
+    if (!el.requestPointerLock) return
+    const p = el.requestPointerLock()
+    if (p && p.catch) p.catch(() => {}) // refused for a second after Escape; the next click tries again
+  }
+
+  addLook(axes, dx, dy) {
+    if (!axes) return
+    if (axes.x) this.moved[axes.x] = (this.moved[axes.x] || 0) + dx
+    if (axes.y) this.moved[axes.y] = (this.moved[axes.y] || 0) + dy
   }
 
   setDevice(d) {
@@ -37,7 +65,7 @@ export class Input {
 
   clear() {
     this.keys.clear(); this.latched.clear(); this.touchDown.clear(); this.touchLatched.clear(); this.touchAxes = {}
-    this.now = {}; this.was = {}
+    this.now = {}; this.was = {}; this.moved = {}; this.look = {}
   }
 
   get uiMode() { return !this.active || !!(this.set && this.set.ui) }
@@ -63,7 +91,10 @@ export class Input {
       Object.values(s.axes || {}).some(a => (a.neg || []).includes(code) || (a.pos || []).includes(code))
   }
 
-  use(set) { this.clear(); this.set = set }
+  use(set) {
+    this.clear(); this.set = set
+    if (this.locked && !(set && set.mouse)) document.exitPointerLock()
+  }
 
   pads() {
     if (!navigator.getGamepads) return []
@@ -110,6 +141,7 @@ export class Input {
       }
     }
     this.latched.clear(); this.touchLatched.clear()
+    this.look = this.moved; this.moved = {}
     this.now = now
   }
 
@@ -126,8 +158,11 @@ export class Input {
     const pads = this.pads()
     if (a.pad && pads[0]) v += dead(pads[0].axes[PAD_AXES[a.pad]] || 0)
     if (a.pad2 && pads[1]) v += dead(pads[1].axes[PAD_AXES[a.pad2]] || 0)
-    return clamp(v + (this.touchAxes[n] || 0))
+    return clamp(v + (this.touchAxes[n] || 0) + (this.look[n] || 0) / 14)
   }
+
+  /** Pixels a finger or the captured mouse moved for this look axis since the last update. Not limited, so flicks work. */
+  drag(n) { return this.look[n] || 0 }
 
   touchPress(name, on) {
     const n = (this.touchDown.get(name) || 0) + (on ? 1 : -1)

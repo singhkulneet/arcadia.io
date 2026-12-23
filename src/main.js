@@ -153,7 +153,7 @@ function controlsHelp() {
   const set = Object.values(session.game.controls.sets).find(s => !s.ui)
   if (!set || input.device === 'touch') return null
   const words = s => s.replace(/([A-Z0-9])/g, ' $1').replace(/^./, c => c.toUpperCase())
-  const key = k => ({ ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', ShiftLeft: 'Shift', ShiftRight: 'Right Shift', ControlLeft: 'Ctrl' })[k] || k.replace(/^(Key|Digit)/, '')
+  const key = k => ({ ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', ShiftLeft: 'Shift', ShiftRight: 'Right Shift', ControlLeft: 'Ctrl', Mouse0: 'Click', Mouse2: 'Right click' })[k] || k.replace(/^(Key|Digit)/, '')
   const rows = [
     ...Object.entries(set.axes || {}).map(([n, a]) => [a.label || words(n), [...(a.neg || []).slice(0, 1), ...(a.pos || []).slice(0, 1)].map(key).join(' '), a.pad || '']),
     ...Object.entries(set.actions || {}).map(([n, a]) => [a.label || words(n), (a.keys || []).map(key).join(' or '), (a.pad || []).join(' or ')]),
@@ -168,6 +168,7 @@ function pause() {
   if (!session || starting || !session.running) { if (top && top.onBack) { audio.play('back'); top.onBack() } return }
   if (pauseLayer) return
   session.pause()
+  if (document.pointerLockElement) document.exitPointerLock()
   const extra = session.instance.pauseItems ? session.instance.pauseItems() : []
   pauseLayer = openLayer(close => {
     const resume = () => { close(); pauseLayer = null; session.resume() }
