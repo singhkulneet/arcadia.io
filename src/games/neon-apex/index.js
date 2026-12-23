@@ -294,7 +294,7 @@ function create(ctx) {
     resize(v) { view.resize(v, ctx.quality); menuFrame = 0; root.classList.toggle('na-touch', ctx.input.device === 'touch'); },
     setQuality(q) { view.resize(ctx.view, q); menuFrame = 0; },
     pause() { sound.quiet(); },
-    resume() {},
+    resume() { setTimeout(() => screens.focus(), 0); },
     pauseItems() {
       return state === 'race' ? [
         { label: 'Restart race', run: () => start(event) },

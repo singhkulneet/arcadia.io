@@ -30,5 +30,12 @@ export const CSS = `
 .na-screen button.go{background:linear-gradient(90deg,#c0185a,#6a22c8);border-color:#ff8ab5}
 .na-screen button.swatch{width:44px;padding:0}
 .na-cash{color:#ffd319;font-weight:700}
+.na-grid{display:grid;gap:10px;grid-template-columns:1fr}
+@media (max-height:520px){
+  .na-screen{gap:6px}
+  .na-screen h1{font-size:24px}
+  .na-screen button{padding:5px 12px;min-height:40px}
+  .na-grid{grid-template-columns:1fr 1fr;gap:6px}
+}
 .na-stat{display:grid;grid-template-columns:90px 1fr;gap:3px 10px;font-size:13px;align-items:center}
 `;

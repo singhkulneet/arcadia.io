@@ -54,7 +54,7 @@ export function createScreens(app) {
       if (!it) continue;
       let e;
       if (typeof it === 'string') { e = document.createElement('div'); e.innerHTML = it; }
-      else if (it.row) { e = document.createElement('div'); e.className = 'na-row'; it.row.filter(Boolean).forEach(b => e.appendChild(button(b))); }
+      else if (it.row || it.grid) { e = document.createElement('div'); e.className = it.row ? 'na-row' : 'na-grid'; (it.row || it.grid).filter(Boolean).forEach(b => e.appendChild(button(b))); }
       else e = button(it);
       box.appendChild(e);
     }
@@ -73,10 +73,12 @@ export function createScreens(app) {
     show([
       `<h1>NEON APEX</h1><p>${CITY} after dark · ${app.difficulty.id.toUpperCase()} · ${money()}</p>`,
       next >= 0 && { label: 'Race next: ' + EVENTS[next].name, sub: `${TYPE[EVENTS[next].type]} · ${trackName(EVENTS[next].track)}`, cls: 'go', run: () => brief(EVENTS[next], hub) },
-      { label: 'Career', sub: `${Object.keys(s.done).length} of ${EVENTS.length} events won`, run: career },
-      { label: 'Quick race', sub: 'Any track, five rivals', run: quick },
-      { label: 'Garage', sub: ownedStats(s).name, run: () => garage(s.car) },
-      { label: 'Leave to arcade menu', run: () => app.exit() }
+      { grid: [
+        { label: 'Career', sub: `${Object.keys(s.done).length} of ${EVENTS.length} events won`, run: career },
+        { label: 'Quick race', sub: 'Any track, five rivals', run: quick },
+        { label: 'Garage', sub: ownedStats(s).name, run: () => garage(s.car) },
+        { label: 'Leave to arcade menu', run: () => app.exit() }
+      ] }
     ]);
   }
 
@@ -158,5 +160,10 @@ export function createScreens(app) {
     ]);
   }
 
-  return { hub, results, clear };
+  // The shell drops focus when it starts or resumes a game, so put it back for keyboard players.
+  function focus() {
+    if (box && !box.contains(document.activeElement)) (box.querySelector('button.go:not(:disabled)') || box.querySelector('button:not(:disabled)'))?.focus({ preventScroll: true });
+  }
+
+  return { hub, results, clear, focus };
 }
