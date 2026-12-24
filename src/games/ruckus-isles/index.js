@@ -9,12 +9,12 @@ import { createHud, el } from './hud.js'
 import { createScreens } from './screens.js'
 import { CSS } from './style.js'
 
-const BUTTONS = ['attack', 'special', 'jump', 'shield', 'burst']
+const BUTTONS = ['attack', 'special', 'jump', 'shield']
 const act = (keys, pad, label, pad2) => ({ keys, pad, label, ...(pad2 ? { pad2 } : {}) })
 const axis = (neg, pos, pad, pad2) => ({ neg, pos, pad, ...(pad2 ? { pad2 } : {}) })
 const touch = {
   left: { type: 'stick', x: 'x', y: 'y' },
-  right: [{ action: 'attack', label: 'Attack', size: 'l' }, { action: 'jump', label: 'Jump' }, { action: 'special', label: 'Special' }, { action: 'shield', label: 'Shield', size: 's' }, { action: 'burst', label: 'Burst', size: 's' }],
+  right: [{ action: 'attack', label: 'Attack', size: 'l' }, { action: 'jump', label: 'Jump' }, { action: 'special', label: 'Special' }, { action: 'shield', label: 'Shield', size: 's' }],
 }
 const controls = {
   sets: {
@@ -22,7 +22,6 @@ const controls = {
       actions: {
         attack: act(['KeyJ', 'KeyZ'], ['A'], 'Attack'), special: act(['KeyK', 'KeyX'], ['B'], 'Special'),
         jump: act(['Space'], ['X', 'Y'], 'Jump'), shield: act(['KeyL', 'ShiftLeft', 'KeyC'], ['RT', 'LT', 'RB'], 'Shield'),
-        burst: act(['KeyI', 'KeyV'], ['LB'], 'Burst'),
       },
       axes: { x: axis(['ArrowLeft', 'KeyA'], ['ArrowRight', 'KeyD'], 'LX'), y: axis(['ArrowUp', 'KeyW'], ['ArrowDown', 'KeyS'], 'LY') },
       touch,
@@ -30,8 +29,7 @@ const controls = {
     duel: {
       actions: {
         attack: act(['KeyF'], ['A'], 'P1 attack'), special: act(['KeyG'], ['B'], 'P1 special'),
-        jump: act(['Space'], ['X', 'Y'], 'P1 jump'), shield: act(['KeyH'], ['RT', 'LT', 'RB'], 'P1 shield'), burst: act(['KeyR'], ['LB'], 'P1 burst'),
-        p2burst: act(['Quote', 'Numpad4'], [], 'P2 burst', ['LB']),
+        jump: act(['Space'], ['X', 'Y'], 'P1 jump'), shield: act(['KeyH'], ['RT', 'LT', 'RB'], 'P1 shield'),
         p2attack: act(['Comma', 'Numpad1'], [], 'P2 attack', ['A']), p2special: act(['Period', 'Numpad2'], [], 'P2 special', ['B']),
         p2jump: act(['ShiftRight', 'Numpad0'], [], 'P2 jump', ['X', 'Y']), p2shield: act(['Slash', 'Numpad3'], [], 'P2 shield', ['RT', 'LT', 'RB']),
       },
@@ -224,7 +222,7 @@ async function create(ctx) {
           ctx.input.rumble(match.fighters[e.f].human ? 1 : 0.5, 220)
           if (!match.over) hud.announce('K.O.', '', 0.8)
         }
-        if (e.type === 'super' && phase === 'fight') { hud.announce(e.name, match.fighters[e.f].def.name, 1.1, 'burst'); ctx.input.rumble(0.8, 300) }
+        if (e.type === 'combo' && phase === 'fight') { const v = match.fighters[e.f], at = view.project(v.x, v.y + 3.1 * v.size); hud.combo(e.n, at.x, at.y) }
         if (e.type === 'hit' && phase === 'fight' && match.fighters[e.f].human) ctx.input.rumble(Math.min(1, e.speed / 25), 40 + e.speed * 3)
         if (e.type === 'over' && phase === 'fight') {
           phase = 'end'; clock = 0; slow = 0

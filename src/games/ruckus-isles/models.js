@@ -20,10 +20,13 @@ const DIMS = {
   hobb: { hip: 0.66, torso: 0.68, sh: 0.56, legW: 0.3, thigh: 0.3, shin: 0.34, upper: 0.38, fore: 0.38 },
   orla: { hip: 0.82, torso: 0.52, sh: 0.3, legW: 0.17, thigh: 0.4, shin: 0.4, upper: 0.32, fore: 0.3 },
   tock: { hip: 0.78, torso: 0.56, sh: 0.4, legW: 0.19, thigh: 0.36, shin: 0.4, upper: 0.34, fore: 0.32 },
+  bracken: { hip: 0.74, torso: 0.6, sh: 0.44, legW: 0.24, thigh: 0.34, shin: 0.36, upper: 0.38, fore: 0.36 },
+  linnet: { hip: 0.82, torso: 0.46, sh: 0.28, legW: 0.15, thigh: 0.42, shin: 0.42, upper: 0.32, fore: 0.3 },
+  vesper: { hip: 0.74, torso: 0.56, sh: 0.36, legW: 0.17, thigh: 0.36, shin: 0.34, upper: 0.34, fore: 0.32 },
   fennel: { hip: 0.88, torso: 0.54, sh: 0.34, legW: 0.19, thigh: 0.42, shin: 0.44, upper: 0.34, fore: 0.32 },
 }
 // Second colourway, for doubles.
-const ALT = { kestra: '#c86ae8', hobb: '#6a8ac9', orla: '#6ad49a', tock: '#4f7fe0', fennel: '#e8955a', juniper: '#d85a8a', bulwark: '#2f9c6a', inkwell: '#5ab8ff', rook: '#5a7ae8', nim: '#ffc4a0', tamsin: '#36c5d6', gruff: '#b98ad8', zibby: '#f2a33c', ember: '#74d4ff', marrow: '#4f7fe0', volt: '#ff8a5c' }
+const ALT = { bracken: '#8a6ac9', linnet: '#6ac9e8', vesper: '#e8b23c', kestra: '#c86ae8', hobb: '#6a8ac9', orla: '#6ad49a', tock: '#4f7fe0', fennel: '#e8955a', juniper: '#d85a8a', bulwark: '#2f9c6a', inkwell: '#5ab8ff', rook: '#5a7ae8', nim: '#ffc4a0', tamsin: '#36c5d6', gruff: '#b98ad8', zibby: '#f2a33c', ember: '#74d4ff', marrow: '#4f7fe0', volt: '#ff8a5c' }
 
 function parts(id, alt, baseColor) {
   const main = alt ? ALT[id] : baseColor, dark = mix(main, '#14102a', 0.55), pale = mix(main, '#ffffff', 0.55)
@@ -426,6 +429,54 @@ function parts(id, alt, baseColor) {
       fo.add(sphere(0.095), gear, { p: [0, -d.fore, 0] })
       if (z > 0) { fo.add(cyl(0.028, 0.028, 0.62, 6), '#a5663f', { p: [0.22, -d.fore, 0], r: [0, 0, -PI / 2] }); fo.add(cone(0.05, 0.34, 6), '#c9d2e4', { p: [0.52, -d.fore + 0.11, 0], r: [0, 0, 0.35] }); fo.add(cone(0.05, 0.2, 6), '#c9d2e4', { p: [0.52, -d.fore - 0.09, 0], r: [PI, 0, 0] }) }
     })
+  } else if (id === 'bracken') {
+    // A broad badger in a forester's hood, with a longbow and a quiver.
+    const fur = '#4a4652', cream = '#f2ead8', leather = '#7a5236'
+    P.torso.add(capsule(0.32, 0.22, 16), main, { p: [0, 0.33, 0], s: [0.95, 1, 1.15], shade: 0.3 })
+    P.torso.add(torus(0.31, 0.04, 6, 22), leather, { p: [0, 0.14, 0], r: [PI / 2, 0, 0], s: [1, 1.15, 1] }); P.torso.add(box(0.06, 0.66, 0.08), leather, { p: [0.29, 0.34, 0], r: [0.75, 0, 0] })
+    P.torso.add(cyl(0.12, 0.09, 0.6, 10), leather, { p: [-0.36, 0.4, 0.06], r: [0.3, 0, 0.35] })
+    for (let i = 0; i < 3; i++) P.torso.add(cone(0.05, 0.2, 5), '#ff7a59', { p: [-0.48 - i * 0.03, 0.78, -0.08 + i * 0.09], r: [0.3, 0, 0.35] })
+    P.hips.add(sphere(0.26), leather, { s: [1, 0.75, 1.2] })
+    P.head.add(sphere(0.28, 18, 14), cream, { p: [0.02, 0.27, 0], s: [1, 0.95, 1.05] })
+    P.head.add(capsule(0.12, 0.14, 12), cream, { p: [0.24, 0.2, 0], r: [0, 0, -PI / 2 - 0.15] }); P.head.add(sphere(0.07), '#1d1b33', { p: [0.4, 0.22, 0] })
+    for (const s of [-1, 1]) { P.head.add(capsule(0.075, 0.34, 10), fur, { p: [0.1, 0.33, s * 0.17], r: [0, 0, -PI / 2 + 0.25] }); P.head.add(sphere(0.09), fur, { p: [-0.06, 0.55, s * 0.22], s: [0.6, 1, 1] }) }
+    eyes(P.head, 0.34, 0.24, 0.16, 0.055, '#2a1a10', '#ffffff')
+    P.head.add(sphere(0.31, 16, 10), main, { p: [-0.12, 0.34, 0], s: [0.9, 1.02, 1.08], shade: 0.3 }); P.head.add(cone(0.16, 0.3, 8), main, { p: [-0.3, 0.6, 0], r: [0, 0, 0.9], flat: true })
+    both((th, sh, up, fo, z) => {
+      limb(th, 0.14, d.thigh, '#3a3848'); limb(sh, 0.11, d.shin - 0.08, leather); sh.add(box(0.34, 0.14, 0.24), '#2a2430', { p: [0.07, -d.shin + 0.06, 0] })
+      limb(up, 0.12, d.upper, main); limb(fo, 0.1, d.fore - 0.04, fur); fo.add(sphere(0.11), leather, { p: [0, -d.fore, 0] })
+      if (z > 0) { for (const k of [-1, 1]) { fo.add(cyl(0.028, 0.04, 0.62, 6), '#a5663f', { p: [0.1, -d.fore + k * 0.28, 0], r: [0, 0, k * 0.38] }) } fo.add(cyl(0.008, 0.008, 1.12, 4), '#f4ead8', { p: [-0.03, -d.fore, 0] }); fo.add(sphere(0.07), main, { p: [0.22, -d.fore, 0] }) }
+    })
+  } else if (id === 'linnet') {
+    // A hare in a racing scarf and goggles, holding a little crossbow.
+    const fur = alt ? '#d8d0e0' : '#e8c9a0', cream = '#fff3df', strap = '#4a3040'
+    P.torso.add(capsule(0.18, 0.2, 14), main, { p: [0, 0.25, 0], shade: 0.25 }); P.torso.add(sphere(0.13), cream, { p: [0.1, 0.36, 0], s: [0.8, 1, 1] })
+    P.torso.add(torus(0.19, 0.055, 8, 18), '#ffd45a', { p: [0, 0.45, 0], r: [PI / 2, 0, 0] }); P.torso.add(box(0.05, 0.44, 0.05), strap, { p: [0.17, 0.24, 0], r: [-0.7, 0, 0] })
+    P.hips.add(sphere(0.19), strap, { s: [1, 0.8, 1.15] }); P.hips.add(sphere(0.09), cream, { p: [-0.22, 0.04, 0] })
+    P.head.add(sphere(0.27, 20, 16), fur, { p: [0, 0.28, 0] }); P.head.add(sphere(0.14, 14, 10), cream, { p: [0.2, 0.18, 0], s: [0.9, 0.75, 1.15] }); P.head.add(sphere(0.04), '#d9607a', { p: [0.33, 0.23, 0] })
+    eyes(P.head, 0.35, 0.22, 0.12, 0.08, '#6a2a3a')
+    for (const s of [-1, 1]) { P.head.add(capsule(0.08, 0.46, 10), fur, { p: [-0.12, 0.8, s * 0.13], r: [s * 0.18, 0, 0.3] }); P.head.add(capsule(0.035, 0.36, 8), '#ff9ab0', { p: [-0.07, 0.8, s * 0.135], r: [s * 0.18, 0, 0.3] }) }
+    P.head.add(torus(0.26, 0.03, 6, 22), strap, { p: [0, 0.45, 0], r: [PI / 2, 0.15, 0] }); for (const s of [-1, 1]) P.head.add(sphere(0.07), '#9ff0ff', { p: [0.23, 0.49, s * 0.1], s: [0.5, 1, 1], glow: 0.7 })
+    both((th, sh, up, fo, z) => {
+      limb(th, 0.095, d.thigh, strap); limb(sh, 0.065, d.shin - 0.06, fur); sh.add(capsule(0.085, 0.2), cream, { p: [0.09, -d.shin + 0.05, 0], r: [0, 0, PI / 2] })
+      limb(up, 0.07, d.upper, main); limb(fo, 0.06, d.fore - 0.04, fur); fo.add(sphere(0.075), cream, { p: [0, -d.fore, 0] })
+      if (z > 0) { fo.add(box(0.6, 0.09, 0.09), '#a5663f', { p: [0.24, -d.fore, 0] }); for (const k of [-1, 1]) fo.add(cyl(0.025, 0.035, 0.36, 6), main, { p: [0.42, -d.fore + k * 0.15, 0], r: [0, 0, k * 0.5] }); fo.add(cyl(0.006, 0.006, 0.6, 4), cream, { p: [0.33, -d.fore, 0] }) }
+    })
+  } else if (id === 'vesper') {
+    // An owl in a star-map cloak with a crooked telescope staff.
+    const feather = '#c9a98a', cream = '#f6ead2', night = '#241f52'
+    P.torso.add(cyl(0.2, 0.44, 0.72, 18), night, { p: [0, 0.18, 0], shade: 0.35 }); P.torso.add(torus(0.42, 0.035, 8, 28), main, { p: [0, -0.16, 0], r: [PI / 2, 0, 0] })
+    for (const [x, y, z] of [[0.34, 0.02, 0.14], [0.3, 0.2, -0.16], [0.25, 0.34, 0.1], [0.36, -0.06, -0.08], [-0.3, 0.14, 0.2]]) P.torso.add(new THREE.OctahedronGeometry(0.05), '#ffe58a', { p: [x, y, z], glow: 1 })
+    P.torso.add(torus(0.2, 0.07, 8, 20), main, { p: [0, 0.52, 0], r: [PI / 2, 0, 0] })
+    P.hips.add(cone(0.3, 0.34, 14), night, { p: [0, -0.1, 0], r: [PI, 0, 0] })
+    P.head.add(sphere(0.32, 20, 16), feather, { p: [0, 0.3, 0], s: [1, 0.95, 1.1] })
+    for (const s of [-1, 1]) { P.head.add(sphere(0.18, 16, 12), cream, { p: [0.2, 0.32, s * 0.14], s: [0.55, 1, 1] }); P.head.add(cone(0.09, 0.3, 7), feather, { p: [-0.02, 0.66, s * 0.25], r: [s * 0.6, 0, 0.2], flat: true }) }
+    eyes(P.head, 0.32, 0.27, 0.14, 0.1, '#c8801a', '#fff0a0'); P.head.add(cone(0.06, 0.18, 6), '#ffb03d', { p: [0.36, 0.2, 0], r: [0, 0, -2.3] })
+    both((th, sh, up, fo, z) => {
+      limb(th, 0.08, d.thigh, night); limb(sh, 0.045, d.shin - 0.04, '#e8a13d'); for (const a of [-0.5, 0, 0.5]) sh.add(cone(0.035, 0.2, 5), '#e8a13d', { p: [0.09 * Math.cos(a), -d.shin + 0.02, 0.09 * Math.sin(a)], r: [0, -a, -PI / 2] })
+      limb(up, 0.11, d.upper, main); fo.add(cyl(0.07, 0.14, d.fore, 12), main, { p: [0, -d.fore / 2, 0] }); fo.add(sphere(0.08), feather, { p: [0, -d.fore, 0] })
+      if (z > 0) { fo.add(cyl(0.03, 0.03, 1.2, 8), '#8a5a3c', { p: [0.3, -d.fore, 0], r: [0, 0, -PI / 2] }); fo.add(cyl(0.1, 0.07, 0.24, 12), '#c9a25a', { p: [0.94, -d.fore, 0], r: [0, 0, -PI / 2] }); fo.add(sphere(0.1), '#d9d0ff', { p: [1.12, -d.fore, 0], glow: 1 }) }
+    })
   }
   return { P, main, pale }
 }
@@ -435,6 +486,10 @@ const BASE = { l: 0.05, h: 0, aF: 0.35, eF: 0.7, aB: -0.25, eB: 0.8, tF: 0.22, k
 const pose = o => ({ ...BASE, ...o })
 const ATTACKS = {
   jabA: [pose({ aF: -0.4, eF: 2.2, l: 0 }), pose({ aF: 1.6, eF: 0, l: 0.2, aB: -0.6, eB: 1.8 })],
+  slash: [pose({ aF: 2.7, eF: 0.9, l: -0.3, aB: -0.8, tF: 0.4, tB: -0.4 }), pose({ aF: 0.7, eF: 0, l: 0.45, aB: -1.3, tF: 0.9, kF: -0.7, tB: -0.8, y: -0.14, twist: -0.5 })],
+  slashUp: [pose({ aF: -0.3, eF: 0.6, l: 0.4, y: -0.2, tF: 0.8, kF: -1.3 }), pose({ aF: 3.5, eF: 0, l: -0.3, aB: -0.8, h: 0.3, y: 0.08 })],
+  draw: [pose({ aF: 1.55, eF: 0.05, aB: 1.3, eB: 0.3, l: -0.05, tF: 0.5, tB: -0.4 }), pose({ aF: 1.57, eF: 0, aB: -0.5, eB: 2.3, l: -0.12, tF: 0.55, tB: -0.45 })],
+  spell: [pose({ aF: -0.5, eF: 1.6, aB: -0.5, eB: 1.6, l: 0.25, y: -0.12 }), pose({ aF: 2.3, eF: 0.1, aB: 2.0, eB: 0.2, l: -0.18, h: 0.2, y: 0.06 })],
   jabB: [pose({ aB: -0.6, eB: 2.1 }), pose({ aB: 1.7, eB: 0, l: 0.28, aF: -0.2, eF: 1.8, twist: -0.4 })],
   kick: [pose({ tF: -0.6, kF: -1.6, l: -0.1, y: -0.06 }), pose({ tF: 1.55, kF: -0.05, l: -0.35, aF: -0.8, aB: 1, tB: -0.1 })],
   punch: [pose({ aF: -1.3, eF: 1.9, l: -0.2, aB: 1.1, tF: 0.4, tB: -0.4, y: -0.1 }), pose({ aF: 1.62, eF: 0, l: 0.45, aB: -1.1, tF: 0.8, kF: -0.6, tB: -0.6, y: -0.14, twist: -0.3 })],
@@ -477,7 +532,6 @@ export function targetPose(f, time) {
     else { const k = Math.min(1, (t - mv.start - mv.active - 3) / Math.max(1, mv.rec - 3)); p = {}; for (const key in BASE) p[key] = hit[key] + (BASE[key] - hit[key]) * k * k }
     p = { ...p }
     const live = t >= mv.start && t < mv.start + mv.active
-    if (mv.kind === 'super' && t < mv.start) { p = pose({ aF: 2.9, aB: -2.9, eF: 0.2, eB: 0.2, h: 0.3, l: -0.15, y: 0.08 + Math.sin(time * 40) * 0.02 }); p.twist = t * 0.2 }
     if (mv.anim === 'whirl' && live) p.twist = (t - mv.start) * 0.75
     if (mv.anim === 'spin' && live) p.roll = -(t - mv.start) / mv.active * PI * 2
     if (mv.anim === 'flip' && live) p.roll = (t - mv.start) / mv.active * 1.6
@@ -522,7 +576,7 @@ export function buildFighter(def, alt = false, outline = true) {
   }
   // Scarf or cape: a chain that trails behind whatever the body does.
   const chain = []
-  const tail = { kestra: main, fennel: '#d8483f', tamsin: '#ffd45a', marrow: '#27305a', juniper: '#ff7a3d', rook: main }[def.id]
+  const tail = { linnet: main, vesper: main, kestra: main, fennel: '#d8483f', tamsin: '#ffd45a', marrow: '#27305a', juniper: '#ff7a3d', rook: main }[def.id]
   if (tail) {
     const col = tail
     let parent = torso
