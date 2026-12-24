@@ -304,7 +304,7 @@ async function create(ctx) {
   }
 
   const online = createOnline({
-    ctx, screens, save, sound, hud, config, start, toMenu, zrules,
+    ctx, screens, save, sound, hud, config, start, toMenu, zrules, preview: (map, mode) => { const key = map + ':' + (mode === 'zom' ? 'z' : 'd'); if (shown !== key) { shown = key; view.setMap(mapById(map), mode === 'zom' ? 'zom' : 'tdm') } },
     match: () => m, me: () => me, waiting(text) { if (wait) { wait.remove(); wait = null } if (text) { wait = el('div.bw-wait', text); root.append(wait) } },
     finish: winner => { if (m && m.phase !== 'over') { m.phase = 'over'; m.winner = winner; m.over = 0; over(winner) } },
   })
@@ -340,7 +340,7 @@ async function create(ctx) {
     resume() { lastDevice = ''; online.hold(false) },
     pauseItems() { return m ? [{ label: m.mode === 'zom' ? 'End the run and bank it' : 'Leave the match', run() { if (online.active()) online.leave(); else if (m.mode === 'zom') { m.winner = -1; m.phase = 'over'; results() } else { bank(true); toMenu() } } }] : [] },
     /** For the tests: the match, the player and the picture. */
-    peek() { return { m, me, view, state, config, start, save } },
+    peek() { return { m, me, view, state, config, start, save, online } },
     destroy() { online.leave(true); sound.music(null); view.destroy() },
   }
 }

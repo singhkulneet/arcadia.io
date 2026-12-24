@@ -1,5 +1,5 @@
 // Brasswake's rules: soldiers, guns, grenades, flags and the walking dead. No DOM and no three.js, so node can play it.
-import { TICK, weapon, KNIFE, FRAG, PLAYER, MODES, ZTYPES, zombieHp, waveSize, PERKS, POWERUPS, CRATE_COST, OVERCLOCK_COST, START_PAY, CRATE_POOL } from './data.js'
+import { TICK, WEAPONS, weapon, KNIFE, FRAG, PLAYER, MODES, ZTYPES, zombieHp, waveSize, PERKS, POWERUPS, CRATE_COST, OVERCLOCK_COST, START_PAY, CRATE_POOL } from './data.js'
 import { buildWorld, moveBody, rayWorld, clear, nodeAt, flowTo, blocked, fixtures } from './world.js'
 import { think } from './ai.js'
 
@@ -57,7 +57,7 @@ function spawn(m, p, first) {
   p.yaw = Math.atan2(best.x, best.z); p.pitch = 0 // face the middle
   if (zom) { if (first || !p.guns.length) { p.guns = [gun('sparrow')]; p.cur = 0 } p.maxHp = p.perks.iron ? 200 : 100 }
   else { p.guns = [gun(p.loadout[0]), gun(p.loadout[1])]; p.cur = 0; p.nades = FRAG.count; p.maxHp = p.rival && p.skill ? p.skill.rivalHp : 100 }
-  p.hp = p.maxHp
+  p.hp = p.maxHp; p.spawns = (p.spawns || 0) + 1
   if (p.bot) p.bot.path = null
   if (!first) m.events.push({ type: 'spawn', p: p.i })
 }
@@ -199,7 +199,7 @@ function fireGun(m, p, g, w) {
   const power = (p.perks.hot ? 1.33 : 1) * (g.oc ? 2 : 1)
   if (w.shell) {
     aimDir(p.yaw, p.pitch + (w.shell.gravity ? 0.06 : 0), dir)
-    m.shells.push({ id: m.nextId++, kind: w.shell.rocket ? 'rocket' : 'shell', x: eye.x + dir.x * 0.6, y: eye.y - 0.12 + dir.y * 0.6, z: eye.z + dir.z * 0.6, vx: dir.x * w.shell.speed, vy: dir.y * w.shell.speed, vz: dir.z * w.shell.speed, g: w.shell.gravity, fuse: 6, by: p.i, w: w.id, dmg: w.dmg * power, r: w.shell.radius })
+    if (!m.client) m.shells.push({ id: m.nextId++, kind: w.shell.rocket ? 'rocket' : 'shell', x: eye.x + dir.x * 0.6, y: eye.y - 0.12 + dir.y * 0.6, z: eye.z + dir.z * 0.6, vx: dir.x * w.shell.speed, vy: dir.y * w.shell.speed, vz: dir.z * w.shell.speed, g: w.shell.gravity, fuse: 6, by: p.i, w: w.id, dmg: w.dmg * power, r: w.shell.radius })
     m.events.push({ type: 'shot', p: p.i, w: w.id, launch: true })
   } else for (let k = 0; k < w.pellets; k++) {
     const a = m.rng() * 6.2832, r = Math.sqrt(m.rng()) * spread
@@ -238,7 +238,7 @@ function useGuns(m, p, inp, dt) {
   if (inp.nade && p.nades > 0 && p.nadeCd <= 0) {
     p.nades--; p.nadeCd = 1.1; p.reloadT = 0
     aimDir(p.yaw, p.pitch + 0.16, dir)
-    m.shells.push({ id: m.nextId++, kind: 'frag', x: p.x + dir.x * 0.5, y: p.y + PLAYER.eye - 0.1, z: p.z + dir.z * 0.5, vx: dir.x * FRAG.speed + p.vx * 0.5, vy: dir.y * FRAG.speed, vz: dir.z * FRAG.speed + p.vz * 0.5, g: FRAG.gravity, fuse: FRAG.fuse, by: p.i, w: 'frag', dmg: FRAG.dmg, r: FRAG.radius })
+    if (!m.client) m.shells.push({ id: m.nextId++, kind: 'frag', x: p.x + dir.x * 0.5, y: p.y + PLAYER.eye - 0.1, z: p.z + dir.z * 0.5, vx: dir.x * FRAG.speed + p.vx * 0.5, vy: dir.y * FRAG.speed, vz: dir.z * FRAG.speed + p.vz * 0.5, g: FRAG.gravity, fuse: FRAG.fuse, by: p.i, w: 'frag', dmg: FRAG.dmg, r: FRAG.radius })
     m.events.push({ type: 'throw', p: p.i }); return
   }
   if (p.reloadT > 0) {
@@ -512,17 +512,22 @@ export function leader(m) {
 export function step(m, inputs = []) {
   const dt = TICK
   m.tick++
-  if (m.phase === 'warm') { m.warm -= dt; if (m.warm <= 0) { m.phase = 'live'; m.events.push({ type: 'go' }) } }
+  if (m.client) { if (m.phase === 'live') m.t += dt }
+  else if (m.phase === 'warm') { m.warm -= dt; if (m.warm <= 0) { m.phase = 'live'; m.events.push({ type: 'go' }) } }
   else if (m.phase === 'over') { m.over += dt }
   else m.t += dt
   const live = m.phase === 'live'
   for (const p of m.players) {
-    if (p.ctrl === 'remote' || (m.client && p.ctrl !== 'local')) continue // driven from another device
+    if (m.client && p.ctrl !== 'local') continue // the host's device says where they are
     if (!p.alive) {
-      if (!m.z && live && (p.respawn -= dt) <= 0) spawn(m, p, false)
+      if (!m.client && !m.z && live && (p.respawn -= dt) <= 0) spawn(m, p, false)
       continue
     }
     p.prot -= dt; p.recon -= dt
+    if (p.ctrl === 'remote') { // a friend's device moves and shoots for them; health is kept here
+      if (live && !p.down && m.t - p.hurtT > (m.z ? m.z.rules.regenDelay : PLAYER.regenDelay) && p.hp < p.maxHp) p.hp = Math.min(p.maxHp, p.hp + PLAYER.regen * dt)
+      continue
+    }
     let inp = inputs[p.i]
     if (!inp) { if (!p.bot) p.bot = {}; inp = think(m, p, dt) }
     if (!live || p.down) { inp = Object.assign(p.in, noInput(), live ? null : { dyaw: inp.dyaw, dpitch: inp.dpitch }) }
@@ -530,9 +535,9 @@ export function step(m, inputs = []) {
     movePlayer(m, p, inp, dt)
     if (live && !p.down) {
       useGuns(m, p, inp, dt)
-      if (inp.use && !p.used) buy(m, p)
+      if (inp.use && !p.used) { if (m.client) m.events.push({ type: 'askbuy', p: p.i }); else buy(m, p) }
       p.used = inp.use
-      if (m.t - p.hurtT > (m.z ? m.z.rules.regenDelay : PLAYER.regenDelay) && p.hp < p.maxHp) p.hp = Math.min(p.maxHp, p.hp + PLAYER.regen * dt)
+      if (!m.client && m.t - p.hurtT > (m.z ? m.z.rules.regenDelay : PLAYER.regenDelay) && p.hp < p.maxHp) p.hp = Math.min(p.maxHp, p.hp + PLAYER.regen * dt)
     }
   }
   if (m.client) { stepShellsClient(m, dt); return }
@@ -553,4 +558,44 @@ export function step(m, inputs = []) {
 /** On a friend's device grenades only fly for show: the host decides what they hit. */
 function stepShellsClient(m, dt) {
   for (const s of m.shells) { s.x += s.vx * dt; s.y = Math.max(0.05, s.y + s.vy * dt); s.z += s.vz * dt; s.vy -= s.g * dt }
+}
+
+// ---- a friend on another device (see online.js)
+
+/** Friend's device: fresh guns after the host has put you back on your feet. */
+export function rearm(m, p, first) {
+  if (m.z) { if (first || !p.guns.length) { p.guns = [gun('sparrow')]; p.cur = 0 } }
+  else { p.guns = [gun(p.loadout[0]), gun(p.loadout[1])]; p.cur = 0; p.nades = FRAG.count }
+  Object.assign(p, { cd: 0.3, reloadT: 0, swapT: 0, ads: 0, burst: 0, bloom: 0, punch: 0, meleeT: 0 })
+}
+/** Friend's device: what the host says you bought. */
+export function applyBuy(p, e) {
+  if (e.kind === 'gun' || e.kind === 'crate') { if (WEAPONS.some(w => w.id === e.w)) takeGun(p, e.w) }
+  else if (e.kind === 'ammo') { const g = p.guns.find(q => q.id === e.w); if (g) { g.reserve = weapon(g.id).reserve; g.ammo = magOf(g) } }
+  else if (e.kind === 'bench') { const g = p.guns[p.cur]; g.oc = true; g.ammo = magOf(g); g.reserve = weapon(g.id).reserve }
+}
+export function resupply(p) { for (const g of p.guns) { g.reserve = weapon(g.id).reserve; g.ammo = magOf(g) } p.nades = FRAG.count }
+/** Host: a hit the friend's device saw. Nothing in it is trusted further than it has to be. */
+export function claimHit(m, p, c) {
+  if (m.phase !== 'live' || !p.alive || p.down || !c || !Number.isFinite(c.dmg) || c.dmg <= 0) return
+  const dmg = Math.min(c.dmg, 700), w = c.w === 'knife' || WEAPONS.some(x => x.id === c.w) ? c.w : 'kestrel'
+  const o = c.kind === 'z' ? m.zombies.find(q => q.id === c.id) : c.kind === 'p' ? m.players[c.id] : null
+  if (!o || !o.alive || (c.kind === 'p' && !enemies(m, p, o))) return
+  const dx = o.x - p.x, dz = o.z - p.z, d = Math.hypot(dx, dz) || 1
+  p.shotT = m.t
+  if (c.kind === 'p') hurt(m, o, dmg, p, { head: !!c.head, w, dx: dx / d, dz: dz / d }); else hurtZombie(m, o, dmg, p, { head: !!c.head, w, dx: dx / d, dz: dz / d })
+}
+/** Host: the friend threw a grenade ('frag') or fired the launcher in their hands. */
+export function remoteLaunch(m, p, kind) {
+  if (m.phase !== 'live' || !p.alive || p.down || m.shells.filter(s => s.by === p.i).length >= 6) return
+  if (kind === 'frag') {
+    aimDir(p.yaw, p.pitch + 0.16, dir)
+    m.shells.push({ id: m.nextId++, kind: 'frag', x: p.x + dir.x * 0.5, y: p.y + PLAYER.eye - 0.1, z: p.z + dir.z * 0.5, vx: dir.x * FRAG.speed + p.vx * 0.5, vy: dir.y * FRAG.speed, vz: dir.z * FRAG.speed + p.vz * 0.5, g: FRAG.gravity, fuse: FRAG.fuse, by: p.i, w: 'frag', dmg: FRAG.dmg, r: FRAG.radius })
+    return
+  }
+  const g = p.guns[p.cur], w = weapon(g.id)
+  if (!w.shell) return
+  aimDir(p.yaw, p.pitch + (w.shell.gravity ? 0.06 : 0), dir)
+  const ex = p.x, ey = p.y + PLAYER.eye, ez = p.z
+  m.shells.push({ id: m.nextId++, kind: w.shell.rocket ? 'rocket' : 'shell', x: ex + dir.x * 0.6, y: ey - 0.12 + dir.y * 0.6, z: ez + dir.z * 0.6, vx: dir.x * w.shell.speed, vy: dir.y * w.shell.speed, vz: dir.z * w.shell.speed, g: w.shell.gravity, fuse: 6, by: p.i, w: w.id, dmg: w.dmg * (p.perks.hot ? 1.33 : 1) * (g.oc ? 2 : 1), r: w.shell.radius })
 }
