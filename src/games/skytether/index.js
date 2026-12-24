@@ -2,18 +2,20 @@
 import { buildCity, HALF, PITCH, STREET } from './city.js'
 import { createView, Ribbon } from './render.js'
 import { Crowd, HeroModel, Rig, pose, POSE_KEYS } from './rig.js'
-import { createHero, stepHero, tick, setMode, findPerch } from './move.js'
+import { createHero, stepHero, tick, setMode, findPerch, jumpOff } from './move.js'
 import { createCamera, updateCamera, placeCamera } from './camera.js'
 import { createCombat } from './combat.js'
 import { createDirector } from './missions.js'
 import { createHud } from './hud.js'
 import { createScreens } from './screens.js'
 import { createSound } from './sound.js'
-import { CHAPTERS } from './story.js'
+import { createCine } from './cine.js'
+import { TYPES } from './combat.js'
+import { CHAPTERS, EPILOGUE, COATS } from './story.js'
 import { CSS } from './style.js'
 import { clamp, lerp, wrap, v3 } from './util.js'
 
-const newSave = () => ({ mode: 'roam', ch: 0, step: 0, completed: [], credits: 0, up: {}, sparks: [], trials: {}, crimes: 0, pos: null, finished: false })
+const newSave = () => ({ mode: 'roam', ch: 0, step: 0, completed: [], credits: 0, up: {}, sparks: [], trials: {}, crimes: 0, rescues: 0, best: 0, coat: 'teal', sky: 'auto', pos: null, finished: false })
 
 const controls = {
   sets: {
@@ -56,7 +58,7 @@ async function create(ctx) {
   const city = buildCity()
   const view = createView(ctx, city)
   const { scene, camera } = view
-  const crowd = new Crowd(scene, view.materials.body(), 56)
+  const crowd = new Crowd(scene, view.materials.body(), 72)
   const heroMat = view.materials.body()
   const model = new HeroModel(scene, heroMat)
   const sound = createSound(ctx.audio)
@@ -73,7 +75,9 @@ async function create(ctx) {
   const cam = createCamera(Math.atan2(-hero.x, -hero.z))
   const combat = createCombat(view, city, crowd, ctx.difficulty, mods)
   const hud = createHud(ctx, city)
-  let screens = null, director = null
+  let screens = null, director = null, pending = null
+  const seen = new Set()
+  const cine = createCine(ctx, { city, crowd, onOpen() { hud.visible(false) }, onClose() { hud.visible(true) } })
 
   const api = {
     city, view, combat, save, difficulty: ctx.difficulty, crowd,
@@ -85,28 +89,63 @@ async function create(ctx) {
       else if (name === 'spark' || name === 'catch') { ctx.audio.play(name === 'spark' ? 'coin' : 'power'); view.particles.emit(at.x, at.y, at.z, { n: 30, speed: 9, color: [1, 0.8, 0.3], size: 0.6, life: 0.8 }) }
     },
     checkpoint() { data.pos = [+hero.safe.x.toFixed(1), +hero.safe.y.toFixed(1), +hero.safe.z.toFixed(1)]; save.commit() },
-    complete(ch, pay, next) { ctx.audio.play('win'); combat.hero.hp = combat.hero.max; screens.complete(ch, pay, next) },
+    complete(ch, pay, next) {
+      ctx.audio.play('win'); combat.hero.hp = combat.hero.max
+      if (next == null) pending = { lines: EPILOGUE, wait: 0, done: () => screens.complete(ch, pay, next) }
+      else screens.complete(ch, pay, next)
+    },
+    // a story scene; it starts once the hero has their feet under them
+    scene(lines, o = {}) { if (!seen.has(lines)) pending = { lines, boss: o.boss, wait: 0 } },
   }
   director = createDirector(api)
 
+  function startScene() {
+    const { lines, boss, done } = pending
+    pending = null; seen.add(lines)
+    const h = hero, floor = city.floorAt(h.x, h.z, h.y + 0.5)
+    const focus = { x: h.x, y: h.y, z: h.z, yaw: boss ? Math.atan2(boss.x - h.x, boss.z - h.z) : h.yaw }
+    let other = null
+    const actors = []
+    if (boss) other = { x: boss.x, y: boss.y, z: boss.z, big: (TYPES[boss.type].scale || 1) - 1 }
+    else if (lines.some(l => l[0] === 'O') && h.y - floor < 1) {
+      // Odette stands beside the hero, on whichever side has floor
+      for (const side of [1, -1]) {
+        const x = h.x + Math.cos(focus.yaw) * 1.9 * side, z = h.z - Math.sin(focus.yaw) * 1.9 * side
+        if (Math.abs(city.floorAt(x, z, h.y + 0.5) - h.y) > 0.6) continue
+        other = { x, y: h.y, z }; actors.push({ who: 'O', x, y: h.y, z, yaw: Math.atan2(h.x - x, h.z - z) })
+        break
+      }
+    }
+    if (h.mode === 'ground') { h.vx = h.vz = 0; h.charge = 0 }
+    h.px = h.x; h.py = h.y; h.pz = h.z; h.pyaw = h.yaw
+    cine.play(lines, { focus, other, actors, done })
+  }
+
+  function applyCoat() {
+    const c = COATS.find(c => c.id === data.coat && c.need(data)) || COATS[0]
+    model.dress(c); scarf.mat.uniforms.uColor.value.set(...c.scarf)
+  }
+
   function teleport(p) {
+    if (director.events.van?.riding) director.events.leaveVan()
     Object.assign(hero, { x: p.x, y: p.y + 0.05, z: p.z, px: p.x, py: p.y, pz: p.z, vx: 0, vy: 0, vz: 0, anchor: null, zip: null, charge: 0 })
     setMode(hero, 'ground'); cam.first = true; chain.length = 0
     Object.assign(hero.safe, { x: p.x, y: p.y, z: p.z })
   }
 
   screens = createScreens(ctx, {
-    save, upgraded,
+    save, upgraded, restyle: () => applyCoat(),
     onOpen() { hud.visible(false) },
     onClose() { hud.visible(true) },
     story(i, step) {
+      pending = null; fx.snap = true
       combat.hero.hp = combat.hero.max
       director.startChapter(i, step)
       const p = director.startPoint()
       if (p) { teleport(p); cam.yaw = Math.atan2(-p.x, -p.z) }
       hud.banner(CHAPTERS[i].title, `Chapter ${i + 1}`)
     },
-    roam() { combat.hero.hp = combat.hero.max; director.startRoam(); hud.banner('Port Verity', 'Free roam') },
+    roam() { pending = null; fx.snap = true; combat.hero.hp = combat.hero.max; director.startRoam(); hud.banner('Port Verity', 'Free roam') },
   })
 
   // ---- visuals that follow the hero
@@ -122,7 +161,7 @@ async function create(ctx) {
     return o
   }
 
-  const walkers = Array.from({ length: 22 }, (_, i) => ({ rig: new Rig(), axis: i % 2, line: 0, s: 0, dir: i % 3 ? 1 : -1, off: 0, x: 0, z: 0, phase: i, speed: 1.3 + (i % 5) * 0.18, live: false, colors: { coat: [[0.75, 0.35, 0.3], [0.3, 0.5, 0.65], [0.85, 0.7, 0.4], [0.45, 0.55, 0.4], [0.55, 0.45, 0.65], [0.85, 0.85, 0.82]][i % 6], head: [[0.85, 0.62, 0.48], [0.55, 0.38, 0.28], [0.95, 0.76, 0.6]][i % 3], legs: [0.28, 0.28, 0.36] } }))
+  const walkers = Array.from({ length: 40 }, (_, i) => ({ rig: new Rig(), axis: i % 2, line: 0, s: 0, dir: i % 3 ? 1 : -1, off: 0, x: 0, z: 0, phase: i, speed: 1.3 + (i % 5) * 0.18, live: false, colors: { coat: [[0.75, 0.35, 0.3], [0.3, 0.5, 0.65], [0.85, 0.7, 0.4], [0.45, 0.55, 0.4], [0.55, 0.45, 0.65], [0.85, 0.85, 0.82]][i % 6], head: [[0.85, 0.62, 0.48], [0.55, 0.38, 0.28], [0.95, 0.76, 0.6]][i % 3], legs: [0.28, 0.28, 0.36] } }))
   function placeWalker(w) {
     const snap = n => -HALF + PITCH * clamp(Math.round((n + HALF) / PITCH), 0, 9)
     const along = w.axis ? hero.x : hero.z, across = w.axis ? hero.z : hero.x
@@ -132,7 +171,8 @@ async function create(ctx) {
     w.live = true
   }
 
-  const fx = { hurt: 0, hitstop: 0, down: 0, stepAt: 0, saveAt: 0, rush: 0 }
+  const fx = { hurt: 0, hitstop: 0, down: 0, stepAt: 0, saveAt: 0, rush: 0, finisher: 0, foe: null, trick: 0, trickCool: 0, roll: 0, snap: true, sky: 'evening' }
+  applyCoat()
   let time = 0
 
   function burst(x, y, z, color, n = 14, speed = 9, size = 0.45) { view.particles.emit(x, y, z, { n, speed, color, size, life: 0.35, gravity: 6 }) }
@@ -178,6 +218,8 @@ async function create(ctx) {
       else if (e.type === 'bind') { sound.bind(); burst(e.x, e.y + 1, e.z, [0.4, 1, 0.9], 20, 5) }
       else if (e.type === 'shock') { ctx.audio.play('land'); dust(e.x, e.y, e.z, 30); cam.shake = 0.45 }
       else if (e.type === 'pulse') { ctx.audio.play(e.small ? 'bighit' : 'explode', { volume: 0.7 }); rings.push({ x: e.x, y: e.y, z: e.z, r: 1, max: e.small ? 8 : 14 }); burst(e.x, e.y + 1, e.z, [0.4, 1, 0.9], e.small ? 30 : 70, 22, 0.8); cam.shake = 0.6 }
+      else if (e.type === 'boom') { ctx.audio.play('explode', { volume: 0.8 }); burst(e.x, e.y, e.z, [1, 0.6, 0.2], 46, 17, 1.1); burst(e.x, e.y, e.z, [0.4, 1, 0.95], 24, 10, 0.7); rings.push({ x: e.x, y: e.y - 0.5, z: e.z, r: 1, max: 7 }); cam.shake = Math.max(cam.shake, 0.55); ctx.input.rumble(0.8, 110) }
+      else if (e.type === 'finisher') { if (!ctx.settings.reducedMotion) { fx.finisher = 1.3; fx.foe = e.enemy; combat.slowmo(1.3) } sound.perfect() }
       else if (e.type === 'phase') { hud.say([['A', e.enemy.phase === 1 ? "Enough. Drones!" : "You will NOT switch off my city!"]]); ctx.audio.play('power') }
     }
     combat.events.length = 0
@@ -189,6 +231,8 @@ async function create(ctx) {
     const input = ctx.input
     const drag = { x: input.drag('lookX'), y: input.drag('lookY') }
     if (screens.open) return
+    if (cine.active) { cine.update(dt); hero.px = hero.x; hero.py = hero.y; hero.pz = hero.z; hero.pyaw = hero.yaw; return }
+    if (pending && ((pending.wait += dt) > 2.5 || hero.mode === 'ground' || hero.mode === 'perch')) { startScene(); return }
     if (fx.hitstop > 0) { fx.hitstop -= dt; if (input.pressed('strike')) combat.hero.queued = true; cam.px = cam.x; cam.py = cam.y; cam.pz = cam.z; cam.ptx = cam.tx; cam.pty = cam.ty; cam.ptz = cam.tz; hero.px = hero.x; hero.py = hero.y; hero.pz = hero.z; return }
 
     const ax = input.axis('moveX'), ay = input.axis('moveY'), mag = Math.min(1, Math.hypot(ax, ay))
@@ -203,11 +247,26 @@ async function create(ctx) {
       dodge: input.pressed('dodge'), dodgeHeld: input.down('dodge'), tether: input.pressed('tether'),
     }
     if (c.strike) hud.skip()
-    const used = combat.control(hero, c, dt)
+    const van = director.events.van
+    const riding = van && van.riding && hero.mode !== 'down' && hero.mode !== 'hurt'
+    if (van && van.riding && !riding) director.events.leaveVan()
+    // a tap of dodge with nothing to dodge and plenty of air is a trick
+    fx.trickCool -= dt; fx.trick = Math.max(0, fx.trick - dt)
+    if (!riding && c.dodge && hero.mode === 'air' && fx.trickCool <= 0 && hero.y - city.floorAt(hero.x, hero.z, hero.y) > 9 && !combat.enemies.some(e => e.hp > 0 && Math.hypot(e.x - hero.x, e.z - hero.z) < 26)) {
+      fx.trick = 0.55; fx.trickCool = 0.9; hero.flipT = 0.55; hero.vy += 4; c.dodge = false
+      combat.hero.flow = Math.min(100, combat.hero.flow + 8 * mods.flow); sound.release(true)
+      burst(hero.x, hero.y + 1, hero.z, [1, 0.75, 0.3], 16, 7)
+    }
+    if (riding) {
+      tick(hero, dt)
+      if (c.jump) { director.events.leaveVan(); jumpOff(hero, 16, 6, c.moving ? c.dx : c.fx, c.moving ? c.dz : c.fz); hero.flipT = 0.55; sound.release(true) }
+      else if (c.strike && director.events.hitVan()) { ctx.audio.play('bighit'); cam.shake = 0.5; fx.hitstop = 0.05; ctx.input.rumble(0.7, 80) }
+    }
+    const used = riding ? {} : combat.control(hero, c, dt)
     if (used.jump) { c.jump = false; c.jumpUp = false }
     if (used.swing) c.swing = c.swingHeld = false
     if (used.dodge) c.dodge = c.dodgeHeld = false
-    if (c.tether && !used.tether && hero.mode !== 'zip') {
+    if (!riding && c.tether && !used.tether && hero.mode !== 'zip') {
       const cp = Math.cos(cam.pitch)
       let ux = sy * cp, uy = -Math.sin(cam.pitch) + 0.22, uz = cy * cp
       const n = Math.hypot(ux, uy, uz); ux /= n; uy /= n; uz /= n
@@ -215,12 +274,23 @@ async function create(ctx) {
       if (spot) { hero.zip = spot; hero.anchor = null; setMode(hero, 'zip'); sound.tether(); sound.release(false) }
     }
 
-    if (hero.mode === 'attack' || hero.mode === 'dodge' || hero.mode === 'hurt' || hero.mode === 'down') { tick(hero, dt); combat.stepHeroCombat(hero, c, dt) }
-    else stepHero(hero, c, city, dt)
+    if (!riding) {
+      if (hero.mode === 'attack' || hero.mode === 'dodge' || hero.mode === 'hurt' || hero.mode === 'down') { tick(hero, dt); combat.stepHeroCombat(hero, c, dt) }
+      else stepHero(hero, c, city, dt)
+    }
     moveEvents()
     combat.step(hero, dt)
     fightEvents()
     director.step(hero, dt)
+    const top = director.events.van?.riding && director.events.roofOfVan()
+    if (top) {
+      // carried along on the roof
+      if (hero.mode !== 'ground') { setMode(hero, 'ground'); hero.anchor = null; hero.zip = null; hero.landT = 0.2 }
+      hero.vx = (top.x - hero.x) / dt; hero.vz = (top.z - hero.z) / dt; const k = Math.hypot(hero.vx, hero.vz); if (k > 24) { hero.vx *= 24 / k; hero.vz *= 24 / k }
+      hero.vy = 0; hero.x = top.x; hero.y = top.y; hero.z = top.z; hero.yaw = top.yaw; hero.fallFrom = top.y
+    }
+    if (combat.hero.best > (data.best || 0)) data.best = combat.hero.best
+    fx.finisher = Math.max(0, fx.finisher - dt)
 
     if (fx.down > 0 && (fx.down -= dt) <= 0) {
       combat.hero.hp = combat.hero.max
@@ -248,6 +318,7 @@ async function create(ctx) {
     const h = hero, sp = Math.hypot(h.vx, h.vz), a = combat.hero.attack
     let p, rate = 15
     if (screens.open) p = pose('perch', time)
+    else if (director.events.van?.riding) p = pose(director.events.van.hop > 0 ? 'slam' : 'guard', 0, 1 - Math.max(0, director.events.van.hop) / 0.3)
     else if (h.mode === 'ground') {
       if (h.charge > 0.15) p = pose('land')
       else if (h.landT > 0) p = pose('land')
@@ -270,7 +341,7 @@ async function create(ctx) {
     else if (h.mode === 'down') p = pose('down')
     else if (a) {
       const dur = a.kind === 'upper' ? 0.46 : 0.3
-      p = a.kind === 'yank' || a.kind === 'bind' ? pose('throw') : a.kind === 'pulse' ? pose(a.t < 0.18 ? 'raise' : 'slam', 0, (a.t - 0.18) / 0.2)
+      p = a.kind === 'yank' || a.kind === 'bind' || a.kind === 'hurl' ? pose('throw') : a.kind === 'slam' ? pose(a.t < 0.16 ? 'raise' : 'slam', 0, clamp(a.t * 3, 0, 1)) : a.kind === 'pulse' ? pose(a.t < 0.18 ? 'raise' : 'slam', 0, (a.t - 0.18) / 0.2)
         : !a.reached && a.travel > 0.05 ? pose('zip') : pose(a.kind, time, clamp(a.t / dur, 0, 1))
       rate = 34
     } else p = pose('idle', time)
@@ -279,7 +350,7 @@ async function create(ctx) {
 
   function drawHero(x, y, z, yaw, dt) {
     const r = model.rig.root
-    r.position.set(x, y, z); r.rotation.set(0, yaw, 0)
+    r.position.set(x, y, z); r.rotation.set(0, yaw + (fx.trick > 0 ? (1 - fx.trick / 0.55) * Math.PI * 2 : 0), 0)
     heroPose(dt)
     r.updateMatrixWorld(true)
     heroMat.uniforms.uFlash.value = hero.iframes > 0.45 && combat.hero.noHit < 0.25 ? 0.8 : 0
@@ -350,16 +421,31 @@ async function create(ctx) {
       camera.position.set(x + Math.sin(an) * r, y + 2.6, z + Math.cos(an) * r)
       camera.lookAt(x - Math.cos(an) * 2.6, y + 1.3, z + Math.sin(an) * 2.6)
       if (camera.fov !== 58) { camera.fov = 58; camera.updateProjectionMatrix() }
-    } else placeCamera(cam, camera, alpha, time, ctx.settings.reducedMotion)
+    } else if (cine.active) cine.draw(camera, time, dt)
+    else if (fx.finisher > 0 && fx.foe) {
+      // the last blow, from close in
+      const e = fx.foe, mx = (e.x + x) / 2, my = (e.y + y) / 2 + 1.2, mz = (e.z + z) / 2
+      const an = Math.atan2(x - e.x, z - e.z) + 1.25 + (1.3 - fx.finisher) * 0.7, r = 4.8
+      let dx = Math.sin(an) * r, dz = Math.cos(an) * r
+      const k = Math.max(0.3, Math.min(1, (city.ray(mx, my, mz, dx / r, 0.15, dz / r, r) - 0.4) / r)); dx *= k; dz *= k
+      camera.position.set(mx + dx, my + 0.8, mz + dz); camera.lookAt(mx, my, mz)
+      if (camera.fov !== 52) { camera.fov = 52; camera.updateProjectionMatrix() }
+    } else {
+      placeCamera(cam, camera, alpha, time, ctx.settings.reducedMotion)
+      // lean into the arc of a swing
+      const want = hero.mode === 'swing' && !ctx.settings.reducedMotion ? hero.side * clamp(Math.hypot(hero.vx, hero.vz) / 40, 0, 1) * 0.09 : 0
+      fx.roll += (want - fx.roll) * Math.min(1, dt * 3)
+      if (Math.abs(fx.roll) > 0.002) camera.rotateZ(fx.roll)
+    }
     camera.updateMatrixWorld()
 
     drawHero(x, y, z, yaw, dt)
     combat.draw(hero, camera, time, dt, handPos)
-    director.draw(hero, time, dt)
+    director.draw(hero, time, dt, cine.active)
     for (const r of rings) view.rings.add(r.x, r.y + 0.3, r.z, r.r, [0.3, 1, 0.9])
     if (hero.mode === 'air' || hero.mode === 'swing') { const f = city.floorAt(x, z, y); if (y - f > 6 && y - f < 60) view.rings.add(x, f, z, 0.45, [0.35, 0.55, 0.7]) }
 
-    const count = view.quality.level >= 2 ? walkers.length : view.quality.level === 1 ? 10 : 0
+    const count = view.quality.level >= 3 ? walkers.length : view.quality.level === 2 ? 26 : view.quality.level === 1 ? 10 : 0
     for (let i = 0; i < count; i++) {
       const w = walkers[i]
       if (!w.live) placeWalker(w)
@@ -374,16 +460,26 @@ async function create(ctx) {
       view.shadows.add(w.x, 0.18, w.z, 0.45)
       crowd.add(w.rig, w.colors)
     }
+    director.events.draw(time, dt)
     crowd.end()
+    // streaks of air at speed
+    if (!screens.open && !cine.active && fx.rush > 0.15 && view.quality.level >= 2) {
+      view.particles.emit(x + hero.vx * 0.5 + (Math.random() - 0.5) * 16, y + hero.vy * 0.4 + (Math.random() - 0.3) * 9, z + hero.vz * 0.5 + (Math.random() - 0.5) * 16, { n: 1, color: [0.8, 0.9, 1], size: 0.22, life: 0.45, speed: 0.2, alpha: fx.rush })
+    }
 
     fx.hurt = Math.max(0, fx.hurt - dt * 1.6)
     const fast = Math.hypot(hero.vx, hero.vy, hero.vz)
     fx.rush += (((screens.open || ctx.settings.reducedMotion) ? 0 : clamp((fast - 24) / 28, 0, 1)) - fx.rush) * Math.min(1, dt * 5)
     const low = combat.hero.hp < 30 ? 0.2 : 0
-    view.draw(time, dt, { power: director.state.power, rush: fx.rush, hurt: ctx.settings.reducedMotion ? low : Math.max(low, fx.hurt), slow: combat.slow ? 1 : 0 })
+    const chapter = director.state.mode === 'story' ? CHAPTERS[director.state.chapter] : null
+    fx.sky = data.sky && data.sky !== 'auto' ? data.sky : chapter ? chapter.sky : ['evening', 'night', 'rain'][Math.floor(time / 150) % 3]
+    view.draw(time, dt, { power: director.state.power, rush: fx.rush, hurt: ctx.settings.reducedMotion ? low : Math.max(low, fx.hurt), slow: combat.slow ? 1 : 0,
+      night: fx.sky === 'night' ? 1 : 0, storm: fx.sky === 'rain' ? 1 : 0, snap: fx.snap, calm: ctx.settings.reducedMotion, thunder: () => sound.thunder() })
+    fx.snap = false
+    sound.rain(!screens.open && fx.sky === 'rain' ? 1 : 0)
 
-    hud.update(dt, { hp: combat.hero.hp, max: combat.hero.max, flow: combat.hero.flow, objective: director.state.objective, boss: director.state.boss && director.state.boss.hp > 0 ? director.state.boss : null })
-    if (!screens.open) {
+    if (!cine.active) hud.update(dt, { streak: combat.hero.streak, hp: combat.hero.hp, max: combat.hero.max, flow: combat.hero.flow, objective: director.state.objective, boss: director.state.boss && director.state.boss.hp > 0 ? director.state.boss : null })
+    if (!screens.open && !cine.active) {
       const sparksOn = director.state.mode === 'roam' && !director.state.trial
       hud.draw(dt, camera, ctx.view, hero, cam.yaw, director.state.marker, combat.enemies, sparksOn ? director.trialSpots.map(p => [p.x, p.z]) : [])
     }
@@ -403,13 +499,13 @@ async function create(ctx) {
     setQuality: q => view.setQuality(q),
     beforeSave() { data.pos = [+hero.safe.x.toFixed(1), +hero.safe.y.toFixed(1), +hero.safe.z.toFixed(1)] },
     pauseItems() {
-      if (screens.open) return []
+      if (screens.open || cine.active) return []
       const items = [{ label: 'Courier board', run: () => screens.title() }, { label: 'Retry checkpoint', run() { combat.hero.hp = combat.hero.max; fx.down = 0; const p = director.startPoint(); if (p) teleport(p); director.retry() } }]
       return items
     },
     destroy() { sound.destroy(); director.destroy(); view.destroy() },
     // for tests
-    debug: { hero, city, combat, director, screens, cam, view, teleport },
+    debug: { hero, city, combat, director, screens, cam, view, teleport, cine, fx, data },
   }
 }
 

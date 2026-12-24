@@ -78,8 +78,8 @@ const ball = (x, y, z, r, col, glow = 0) => tube([[y - r, r * 0.3, r * 0.3, z], 
 export const PARTS = ['hips', 'torso', 'head', 'upperL', 'foreL', 'upperR', 'foreR', 'thighL', 'shinL', 'thighR', 'shinR']
 
 // ---- the hero: Kite. Long teal courier coat, amber visor, hooded mask, satchel, two tether gauntlets.
-export function heroParts() {
-  const coat = [0.05, 0.45, 0.47], coatDark = [0.03, 0.24, 0.3], suit = [0.13, 0.14, 0.22], amber = [1, 0.68, 0.16], cream = [0.92, 0.86, 0.72], glove = [0.85, 0.36, 0.14], boot = [0.2, 0.12, 0.1], tether = [0.35, 1, 0.95]
+export function heroParts(style) {
+  const coat = style?.coat || [0.05, 0.45, 0.47], coatDark = style?.dark || [0.03, 0.24, 0.3], suit = [0.13, 0.14, 0.22], amber = style?.visor || [1, 0.68, 0.16], cream = [0.92, 0.86, 0.72], glove = [0.85, 0.36, 0.14], boot = [0.2, 0.12, 0.1], tether = [0.35, 1, 0.95]
   const upper = () => merge([tube([[0.04, 0.085, 0.085], [-0.06, 0.082, 0.082], [-0.3, 0.062, 0.062]], coat), tube([[-0.19, 0.076, 0.076], [-0.23, 0.074, 0.074]], cream)])
   const fore = () => merge([tube([[0.01, 0.062, 0.062], [-0.12, 0.066, 0.066], [-0.28, 0.046, 0.046]], suit), tube([[-0.1, 0.082, 0.082], [-0.25, 0.066, 0.066]], glove), tube([[-0.17, 0.087, 0.087], [-0.19, 0.087, 0.087]], tether, 1), ball(0, -0.34, 0.005, 0.058, glove)])
   const thigh = () => merge([tube([[0.03, 0.105, 0.11], [-0.18, 0.092, 0.095], [-0.45, 0.066, 0.068]], suit)])
@@ -238,11 +238,16 @@ export class HeroModel {
   constructor(scene, material) {
     this.rig = new Rig()
     const parts = heroParts()
-    for (const n of PARTS) {
+    this.meshes = PARTS.map(n => {
       const m = new THREE.Mesh(parts[n], material); m.frustumCulled = false
       this.rig.bones[n].add(m)
-    }
+      return m
+    })
     this.rig.root.scale.setScalar(1.04)
     scene.add(this.rig.root)
+  }
+  dress(style) {
+    const parts = heroParts(style)
+    PARTS.forEach((n, i) => { this.meshes[i].geometry.dispose(); this.meshes[i].geometry = parts[n] })
   }
 }
