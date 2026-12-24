@@ -33,7 +33,7 @@ function droneGeometry() {
 }
 
 export function createCombat(view, city, crowd, difficulty, mods) {
-  const M = MODE[difficulty.level]
+  const M = difficulty.mix(MODE)
   const enemies = [], bolts = [], shocks = [], events = [], drones = []
   const droneMesh = new THREE.InstancedMesh(droneGeometry(), view.materials.body(), 24)
   droneMesh.frustumCulled = false; droneMesh.count = 0; droneMesh.setColorAt(0, new THREE.Color(1, 1, 1)); view.scene.add(droneMesh)
@@ -93,7 +93,7 @@ export function createCombat(view, city, crowd, difficulty, mods) {
       if (front > 0) {
         emit('block', { x: e.x, y: centre(e), z: e.z })
         e.blocks = (e.blocks || 0) + 1                  // a guard hammered often enough gives way, except on Brutal
-        if (e.blocks >= [3, 7, 1e9][difficulty.level]) { e.disarmed = true; e.stun = 2.5; e.state = 'dazed'; e.t = 0; emit('stagger', { x: e.x, y: centre(e), z: e.z }) }
+        if (e.blocks >= difficulty.mix([3, 7, 1e9])) { e.disarmed = true; e.stun = 2.5; e.state = 'dazed'; e.t = 0; emit('stagger', { x: e.x, y: centre(e), z: e.z }) }
         return
       }
     }
@@ -291,16 +291,16 @@ export function createCombat(view, city, crowd, difficulty, mods) {
     emit('tell', { enemy: e })
   }
 
-  function fire(e, h, spread = 0, speed = 26 + difficulty.level * 7) {
+  function fire(e, h, spread = 0, speed = 26 + difficulty.t * 7) {
     const ox = e.x, oy = e.d.flies ? e.y - 0.2 : e.y + 1.35 * e.d.scale, oz = e.z
-    const lead = difficulty.level * 0.35, l = Math.hypot(h.x - ox, h.y + 1 - oy, h.z - oz), tt = l / speed * lead
+    const lead = difficulty.t * 0.35, l = Math.hypot(h.x - ox, h.y + 1 - oy, h.z - oz), tt = l / speed * lead
     let ax = h.x + h.vx * tt - ox, ay = h.y + 1 - oy + h.vy * tt * 0.4, az = h.z + h.vz * tt - oz
     const yaw = Math.atan2(ax, az) + spread, flat = Math.hypot(ax, az), k = speed / Math.hypot(flat, ay)
     bolts.push({ x: ox, y: oy, z: oz, vx: Math.sin(yaw) * flat * k, vy: ay * k, vz: Math.cos(yaw) * flat * k, life: 2.2, dmg: e.d.dmg })
     emit('shot', { x: ox, y: oy, z: oz })
   }
 
-  function shock(e, max, dmg) { shocks.push({ x: e.x, y: e.home.y, z: e.z, r: 1.5, speed: 13 + difficulty.level * 3, max, dmg, hit: false }); emit('shock', { x: e.x, y: e.home.y, z: e.z }) }
+  function shock(e, max, dmg) { shocks.push({ x: e.x, y: e.home.y, z: e.z, r: 1.5, speed: 13 + difficulty.t * 3, max, dmg, hit: false }); emit('shock', { x: e.x, y: e.home.y, z: e.z }) }
 
   function stepEnemy(e, h, dt, tokens) {
     const d = e.d
@@ -405,7 +405,7 @@ export function createCombat(view, city, crowd, difficulty, mods) {
       }
     } else if (e.state === 'strike') {
       if (e.attackKind === 'charge') {
-        const sp = 17 + difficulty.level * 3
+        const sp = 17 + difficulty.t * 3
         wx = Math.sin(e.yaw) * sp; wz = Math.cos(e.yaw) * sp
         if (!e.landed && flat < 2.6 * d.scale * 0.8 && up < 2.5) { e.landed = true; hurtHero(h, d.dmg, e.x, e.z) }
         const wall = e.x <= e.home.x0 + 1 || e.x >= e.home.x1 - 1 || e.z <= e.home.z0 + 1 || e.z >= e.home.z1 - 1
@@ -450,7 +450,7 @@ export function createCombat(view, city, crowd, difficulty, mods) {
     slow -= dt
     hero.comboT -= dt; hero.noHit += dt
     if (hero.hp > 0 && h.mode !== 'down') {
-      const [rate, wait] = [[10, 2.2], [3.5, 5], [1.2, 8]][difficulty.level]
+      const [rate, wait] = difficulty.mix([[10, 2.2], [3.5, 5], [1.2, 8]])
       if (hero.noHit > wait) hero.hp = Math.min(hero.max, hero.hp + rate * dt)
     }
     const edt = dt * scale

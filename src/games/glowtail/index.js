@@ -35,7 +35,7 @@ export default {
     start: 'menu',
   },
   async create(ctx) {
-    const mode = MODE[ctx.difficulty.level], data = ctx.save.data
+    const mode = ctx.difficulty.mix(MODE), data = ctx.save.data
     let body = [], prev = [], dir = DIRS.right, queue = [], thorns = [], dew, gold = null, moths = []
     let garden = 0, score = 0, lives = mode.lives, eaten = 0, grow = 0, t = 0, clock = 0, playing = false, safe = 0, flash = []
 

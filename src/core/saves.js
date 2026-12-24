@@ -1,9 +1,10 @@
 import { read, write, remove, uid } from './store.js'
 import { device } from './settings.js'
+import { toStep } from './difficulty.js'
 
 /*
  * One record per game and slot, stored under save:<game>/<slot>:
- *   { v, game, slot, rev, ancestors, savedAt, device, difficulty, name, summary, playSeconds, saveVersion, data }
+ *   { v, game, slot, rev, ancestors, savedAt, device, difficulty, step, name, summary, playSeconds, saveVersion, data }
  * Deleting leaves a { deleted: true } record, so the deletion reaches other devices instead of the save coming back.
  *
  * `rev` changes on every write. `ancestors` lists revs this record was built on that another device may have seen,
@@ -43,7 +44,7 @@ function put(game, slot, fields) {
 }
 
 const content = r => ({
-  difficulty: r.difficulty, name: r.name || '', summary: r.summary || '',
+  difficulty: r.difficulty, step: r.step || toStep(r.difficulty), name: r.name || '', summary: r.summary || '',
   playSeconds: r.playSeconds || 0, saveVersion: r.saveVersion || 1, data: r.data,
 })
 
@@ -90,7 +91,7 @@ export function validate(r, games) {
   if (r.deleted) return { ...out, deleted: true }
   if (!r.data || typeof r.data !== 'object') throw new Error('That save is damaged.')
   return {
-    ...out, difficulty: ['fun', 'hard', 'brutal'].includes(r.difficulty) ? r.difficulty : 'fun',
+    ...out, difficulty: ['fun', 'hard', 'brutal'].includes(r.difficulty) ? r.difficulty : 'fun', step: toStep(r.step || r.difficulty),
     name: String(r.name || '').slice(0, 30), summary: String(r.summary || '').slice(0, 80),
     playSeconds: Math.max(0, +r.playSeconds || 0), saveVersion: Math.max(1, r.saveVersion | 0), data: r.data,
   }

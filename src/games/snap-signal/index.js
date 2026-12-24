@@ -59,7 +59,7 @@ function build(kit) {
     next = real ? 4 : rand(0.75, 1.35)
     ctx.audio.synth({ type: 'sine', from: 520, time: 0.07, volume: 0.2 })
     if (!kit.solo) return
-    const c = CPU[kit.level]
+    const c = kit.ctx.difficulty.mix(CPU)
     cpuAt = real ? Math.max(0.16, c.react + rand(-c.spread, c.spread)) : Math.random() < c.slip ? rand(0.4, 0.7) : null
   }
 

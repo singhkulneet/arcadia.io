@@ -1,5 +1,6 @@
 // What the menu shows. It loads with the menu, so keep the game itself out of here.
 import { svg, grad } from '../../shell/art-kit.js'
+import progress from './progress.js'
 
 function art() {
   const palm = (x, y, s, f = 1) => `<g transform="translate(${x} ${y}) scale(${s * f} ${s})"><path d="M0 0 q-9 -48 5 -96" stroke="#3a1838" stroke-width="6" fill="none" stroke-linecap="round"/>${[[-38, -4, -20, -24], [-30, 20, -24, -10], [38, 2, 20, -24], [28, 24, 24, -8], [-8, -26, -12, -18], [22, -22, 8, -20]].map(([a, b, c, d]) => `<path d="M5 -96 q${c} ${d} ${a} ${b} q${-a * 0.3} ${-b * 0.2 - 8} ${-a} ${-b}Z" fill="#3a1838"/>`).join('')}</g>`
@@ -23,5 +24,6 @@ export default {
   order: 50,
   main: true, // one of the five big games, listed first
   ready: true,
+  progress,
   art,
 }

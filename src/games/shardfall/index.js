@@ -57,7 +57,7 @@ export default {
     start: 'menu',
   },
   async create(ctx) {
-    const mode = MODE[ctx.difficulty.level], data = ctx.save.data
+    const mode = ctx.difficulty.mix(MODE), data = ctx.save.data
     let bricks = [], balls = [], drops = [], paddle = { x: W / 2, px: W / 2, w: mode.paddle, v: 0 }
     let level = 0, score = 0, lives = mode.lives, combo = 0, playing = false, left = 0
     let timers = { wide: 0, slow: 0, catch: 0 }, net = false, surge = -1, flash = 0, clock = 0

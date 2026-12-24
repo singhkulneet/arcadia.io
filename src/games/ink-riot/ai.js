@@ -8,8 +8,8 @@ export const SKILL = [
   { think: 0.07, aggro: 1, swing: 0.95, dodge: 0.6, hesitate: 0, pickup: 1 },
 ]
 
-export function makeBrain(level, rng) {
-  return { s: SKILL[level], rng, wait: rng() * 0.3, mx: 0, my: 0, tap: {}, pause: 0, target: null }
+export function makeBrain(skill, rng) {
+  return { s: skill, rng, wait: rng() * 0.3, mx: 0, my: 0, tap: {}, pause: 0, target: null }
 }
 
 export function think(world, f, dt) {

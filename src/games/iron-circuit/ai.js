@@ -10,17 +10,22 @@ const SKILL = [
 ]
 
 export class AI {
-  /** level 0..2, edge 0..1 sharpens it a little further up the arcade ladder. */
-  constructor(level, edge = 0, rand = Math.random) {
-    const a = SKILL[level], b = SKILL[Math.min(2, level + 1)]
-    this.k = {}
-    for (const key in a) this.k[key] = Array.isArray(a[key]) ? a[key].map((v, i) => v + (b[key][i] - v) * edge * 0.6) : a[key] + (b[key] - a[key]) * edge * 0.6
+  /** t 0..2 is the difficulty, edge 0..1 sharpens it a little further up the arcade ladder. */
+  constructor(t, edge = 0, rand = Math.random) {
+    this.edge = edge
+    this.setLevel(t)
     this.rand = rand
     this.queue = []
     this.history = []
     this.wait = 30
     this.seen = ''
     this.wasHitting = false
+  }
+
+  setLevel(t) {
+    const at = Math.min(2, t + this.edge * 0.6), i = Math.min(1, Math.floor(at)), a = SKILL[i], b = SKILL[i + 1], u = at - i
+    this.k = {}
+    for (const key in a) this.k[key] = Array.isArray(a[key]) ? a[key].map((v, n) => v + (b[key][n] - v) * u) : a[key] + (b[key] - a[key]) * u
   }
 
   press(button, dir = {}, frames = 3) { return { n: frames, pad: { ...dir, [button]: true } } }

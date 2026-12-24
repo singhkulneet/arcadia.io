@@ -213,7 +213,7 @@ export function createDuel(ctx, spec) {
     const how = ctx.input.device === 'touch' ? spec.how.touch : spec.how.keys
     const record = d.friendMatches || d.cpuLosses || d.cpuWins.some(Boolean) ? `Against the computer: ${d.cpuWins.reduce((a, b) => a + b, 0)} won, ${d.cpuLosses} lost, best run ${d.best}. Two players: Blue ${d.friendWins[0]}, Red ${d.friendWins[1]}.` : ''
     screen(spec.title, [how, record], [
-      button(`Play the computer (${ctx.difficulty.id[0].toUpperCase() + ctx.difficulty.id.slice(1)})`, () => begin(true), true),
+      button(`Play the computer (${ctx.difficulty.label})`, () => begin(true), true),
       button('Two players', () => begin(false)),
     ])
   }

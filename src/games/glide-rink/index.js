@@ -48,7 +48,7 @@ function build(kit) {
   }
 
   function think(dt) {
-    const c = CPU[kit.level], m = mallets[1]
+    const c = kit.ctx.difficulty.mix(CPU), m = mallets[1]
     cpu.wait -= dt
     if (cpu.wait > 0) return
     cpu.wait = c.react * rand(0.6, 1.4)
@@ -60,7 +60,7 @@ function build(kit) {
       // Line up behind the puck and hit it toward the far goal, or off a side rail on the hardest level.
       // Above Fun it picks the corner you have left open, and sometimes comes at it off a side rail.
       const open = mallets[0].y > H / 2 ? -1 : 1
-      const bank = Math.random() < [0, 0.25, 0.45][kit.level]
+      const bank = Math.random() < kit.ctx.difficulty.mix([0, 0.25, 0.45])
       const gy = bank ? H / 2 + open * H * 1.05 : H / 2 + open * (kit.level ? GOAL * 0.34 : 0) + rand(-c.aim, c.aim)
       const dx = -puck.x, dy = gy - puck.y, d = Math.hypot(dx, dy) || 1
       const behind = { x: puck.x - dx / d * 110, y: puck.y - dy / d * 110 }
@@ -90,7 +90,7 @@ function build(kit) {
       if (kit.isCpu(m.p)) {
         think(dt)
         m.tx = cpu.tx; m.ty = cpu.ty
-        speed = cpu.striking ? CPU[kit.level].strike : CPU[kit.level].speed
+        speed = cpu.striking ? kit.ctx.difficulty.mix(CPU).strike : kit.ctx.difficulty.mix(CPU).speed
       } else {
         const fingers = kit.pointersOf(m.p)
         const f = fingers[fingers.length - 1]

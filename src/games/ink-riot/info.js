@@ -1,5 +1,6 @@
 // What the menu shows. It loads with the menu, so keep the game itself out of here.
 import { svg, grad } from '../../shell/art-kit.js'
+import progress from './progress.js'
 
 function art() {
   const O = '#14101f'
@@ -26,5 +27,6 @@ export default {
   orientation: 'landscape',
   order: 60,
   ready: true,
+  progress,
   art,
 }

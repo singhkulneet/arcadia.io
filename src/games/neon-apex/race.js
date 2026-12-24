@@ -1,6 +1,6 @@
 // Rival and police AI and race rules. No DOM, no drawing.
 import { clamp, wrapAngle, rng } from './core.js';
-import { TRACKS, CREWS, DRIVERS, PAINTS, DIFFICULTY, carStats } from './data.js';
+import { TRACKS, CREWS, DRIVERS, PAINTS, DIFFICULTY, DIFFICULTIES, carStats } from './data.js';
 import { buildTrack } from './track.js';
 import { CAR_R, makeCar, stepCar, collide } from './drive.js';
 
@@ -98,7 +98,7 @@ function copInput(cop, race, dt) {
 export function makeRace(event, diffId, playerStats, opts) {
   const def = TRACKS.find(t => t.id === event.track);
   const track = buildTrack(def);
-  const diff = DIFFICULTY[diffId] || DIFFICULTY.fun;
+  const diff = diffId.mix ? diffId.mix(DIFFICULTIES) : DIFFICULTY[diffId] || DIFFICULTY.fun;
   const rand = rng((def.seed * 997 + event.id.length * 31 + (opts.seed || 0)) >>> 0);
   const race = {
     event, track, diff, type: event.type, laps: event.laps, time: -3.2, over: false, result: null,
