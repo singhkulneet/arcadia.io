@@ -160,6 +160,10 @@ export function createView(ctx) {
       else if (e.type === 'ventwarn') { fx.column(e.x, 0, '#ff6a2d', 1, 2, 1.5); }
       else if (e.type === 'vent') { fx.column(e.x, -0.3, '#ff7a2d', 2.6, 7, 0.55, 0.4); shake = Math.max(shake, 0.25) }
       else if (e.type === 'parry') { fx.ring(e.x, e.y, '#fff2a0', 3.4, 0.35); fx.flare(e.x, e.y, '#fff7c0', 1.4); fx.sparkle(e.x, e.y, '#fff2a0', 14, 0.8) }
+      else if (e.type === 'clank') { fx.block(e.x, e.y); fx.flare(e.x, e.y, '#ffffff', 0.7, 0.12) }
+      else if (e.type === 'fizzle') fx.dust(f.x + f.facing * 0.8, f.y + 1.1, 3, 1, '#c8c8d8')
+      else if (e.type === 'trump') fx.ring(f.x, f.y + 1.4, '#ffd45a', 1.6, 0.25)
+      else if (e.type === 'fastfall') fx.glow.spawn({ x: f.x, y: f.y + 2 * f.size, life: 0.16, size: 0.35, color: '#ffffff', shape: 2 })
       else if (e.type === 'grab') fx.ring(f.x + f.facing, f.y + 1.1, '#ffffff', 1.2, 0.2)
       else if (e.type === 'pummel') { fx.hit(e.x, e.y, 0, 6, '#ffe27a') }
       else if (e.type === 'tech') { fx.ring(f.x, f.y + 0.3, '#9ff0ff', 2.6); fx.dust(f.x, f.y, 8, 5) }

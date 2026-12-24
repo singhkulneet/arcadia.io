@@ -32,6 +32,11 @@ export function makeBrain(level, rand = Math.random) {
     const offstage = !f.grounded && !under && !m.platforms.some(p => Math.abs(f.x - p.x) < p.w / 2 && f.y >= p.y)
 
     if (f.state === 'grabbed') return inp
+    // Bend launches back toward the middle, and tech the floor.
+    if (f.state === 'hit') { if (s.recover > 0.7) { inp.x = -Math.sign(f.x); inp.y = -0.5 } if (f.ky + f.vy < -4 && f.y < 2.5 && rand() < s.guard * 0.3) inp.shieldP = inp.shield = true; return inp }
+    // See a shot coming: block it, or jump it.
+    const shot = actionable(f) && m.shots.find(o => o.owner !== f.i && m.fighters[o.owner].team !== f.team && Math.abs(o.y - f.y - 1) < 1.3 && (f.x - o.x) * o.vx > 0 && Math.abs(f.x - o.x) < 3.2)
+    if (shot && rand() < s.guard * 0.5) { if (f.grounded) hold.shield = 16; else inp.jumpP = inp.jump = true }
     if (f.state === 'holding') {
       if (f.t > 10 + s.reaction) { const r = rand(); if (r < 0.3) inp.y = -1; else inp.x = Math.abs(f.x) > 4 ? Math.sign(f.x) : f.facing } else if (rand() < s.aggro * 0.15) inp.attackP = inp.attack = true
       return inp
@@ -87,12 +92,13 @@ export function makeBrain(level, rand = Math.random) {
         if (r < s.special) {
           tap.special = true
           const pick = rand()
-          plan.x = pick < 0.45 ? dir : 0; plan.y = pick > 0.75 ? 1 : 0
+          plan.x = pick < 0.45 || f.cool > 0 ? dir : 0; plan.y = pick > 0.75 ? 1 : 0
         } else {
           tap.attack = true
           const strong = rand() < s.smash
           plan.x = strong || !f.grounded ? dir : rand() < 0.4 ? dir : 0
           if (!f.grounded && dy < -0.8) { plan.x = 0; plan.y = 1 } else if (dy > 0.9) { plan.x = 0; plan.y = -1 } else if (f.grounded && strong && rand() < 0.3) { plan.y = 1; plan.x = 0 }
+          tap.smash = strong
           if (strong && f.grounded && target.state !== 'idle') hold.attack = rand() * 25
           if (f.grounded && plan.x !== dir) f.facing = dir
         }
@@ -114,7 +120,7 @@ export function makeBrain(level, rand = Math.random) {
     }
 
     inp.x = plan.x; inp.y = plan.y
-    if (tap.attack) { inp.attackP = inp.attack = true }
+    if (tap.attack) { inp.attackP = inp.attack = true; inp.smash = !!tap.smash }
     if (tap.special) { inp.specialP = inp.special = true }
     if (tap.jump) { inp.jumpP = inp.jump = true }
     if (tap.shield) inp.shieldP = inp.shield = true

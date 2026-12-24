@@ -99,7 +99,7 @@ async function create(ctx) {
     ctx.setControls(mode === 'versus' ? 'duel' : 'fight')
     hud.show(match, names, ctx.input.device === 'touch')
     ctx.audio.intensity(1)
-    music.play(save.track === 'stage' ? cfg.round >= 9 ? 'royale' : cfg.stage : save.track === 'shuffle' ? any(TRACKS.filter(t => t.id !== music.current)).id : save.track)
+    music.play(save.track === 'stage' ? cfg.round >= 9 ? 'royale' : { moon: 'duel', works: 'clock' }[cfg.stage] || cfg.stage : save.track === 'shuffle' ? any(TRACKS.filter(t => t.id !== music.current)).id : save.track)
     hud.announce(cfg.title || stageById(cfg.stage).name, 'Ready', 1.2)
     if (mode !== 'versus' && (save.fights < 3 || mode === 'training')) {
       const d = ctx.input.device

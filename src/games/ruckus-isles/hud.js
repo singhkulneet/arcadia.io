@@ -48,6 +48,7 @@ export function createHud(root, portraits) {
           c.damage = d; c.pct.innerHTML = `${d}<i>%</i>`; c.card.style.setProperty('--h', heat(d))
         }
         const charge = Math.floor(f.meter)
+        c.card.classList.toggle('cool', f.cool > 0)
         if (charge !== c.meter) { c.meter = charge; c.bar.style.width = charge + '%'; c.card.classList.toggle('full', charge >= 100) }
         if (f.stocks !== c.stocks) { c.stocks = f.stocks; c.pips.replaceChildren(...Array.from({ length: match.endless ? 0 : Math.max(0, f.stocks) }, () => el('u'))); c.card.classList.toggle('out', f.out) }
         const dead = f.out || f.state === 'dead'

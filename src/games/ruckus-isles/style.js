@@ -36,6 +36,7 @@ export const CSS = `
 .ri-card .pct i { font-size: .55em; font-style: italic; }
 .ri-card .pips { display: flex; gap: 4px; margin-top: 4px; } .ri-card .pips u { width: 9px; height: 9px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 1.5px #fff; }
 .ri-card.out { opacity: .4; }
+.ri-card.cool img { filter: saturate(.35) brightness(.75); }
 .ri-card.bump .pct { animation: ri-bump .22s; }
 .top .ri-card img { width: 36px; height: 36px; } .top .ri-card .pct { font-size: 23px; } .top .ri-card small { display: none; }
 .ri-card .meter { height: 5px; margin-top: 4px; min-width: 62px; border-radius: 3px; background: rgba(255,255,255,.2); overflow: hidden; } .ri-card .meter b { display: block; height: 100%; width: 0; background: #ffd45a; }

@@ -103,6 +103,8 @@ export function createSound(audio) {
         else if (e.type === 'dodge' || e.type === 'rise') audio.play('whoosh', { pan: p, volume: 0.6 })
         else if (e.type === 'item') audio.synth({ type: 'sine', from: 900, to: 1800, time: 0.35, volume: 0.14, pan: p })
         else if (e.type === 'parry') { audio.synth({ type: 'triangle', from: 1760, time: 0.35, volume: 0.3, pan: p }); audio.synth({ type: 'triangle', from: 2637, time: 0.25, volume: 0.18, pan: p }) }
+        else if (e.type === 'clank') audio.synth({ type: 'square', from: 900, to: 500, time: 0.09, volume: 0.14, pan: p })
+        else if (e.type === 'fizzle') audio.synth({ noise: 1, time: 0.08, volume: 0.1, filter: [900, 300], pan: p })
         else if (e.type === 'grab') audio.play('land', { pan: p, rate: 1.6 })
         else if (e.type === 'pummel') audio.play('hit', { pan: p, volume: 0.6, rate: 1.3 })
         else if (e.type === 'tech') audio.play('click', { pan: p, rate: 1.4 })

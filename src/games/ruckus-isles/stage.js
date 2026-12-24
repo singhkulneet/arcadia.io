@@ -7,13 +7,15 @@ export const THEMES = {
   meadow: { sky: ['#1f6fd0', '#7cc8f5', '#ffe9c2'], sun: '#fff4cf', sunAt: [0.45, 0.42], light: ['#fff0cf', '#9cc4ff', '#6d6a4a', '#cdefff'], fog: '#bfe3f4', grass: ['#5cc15a', '#8fdc62', '#3f9d52'], rock: ['#9a6a48', '#7d5340', '#5c3c3c'], wood: '#b98552', cloud: '#ffffff', far: '#7fb6c9' },
   harbor: { sky: ['#2b2d6e', '#d8628a', '#ffc27a'], sun: '#ffdf9a', sunAt: [-0.4, 0.13], light: ['#ffd0a0', '#8f7fd0', '#5a3a50', '#ffb0a0'], fog: '#c97a8c', grass: ['#c58a55', '#a96f45', '#8a5638'], rock: ['#8a4f3a', '#6f3b34', '#4f2a30'], wood: '#c99562', cloud: '#ffc6b4', far: '#80507a' },
   forge: { sky: ['#140b22', '#4d1f3a', '#c2492f'], sun: '#ff9a4d', sunAt: [0.1, -0.02], light: ['#ffb37a', '#6a4f8f', '#a33a1f', '#ff7a3d'], fog: '#5a2434', grass: ['#5b4a52', '#6e5a5e', '#3d3038'], rock: ['#4a3540', '#372733', '#24182a'], wood: '#6b5560', cloud: '#6a3348', far: '#3a1a2e' },
+  moon: { sky: ['#140c3a', '#4a2a7a', '#d87aa8'], sun: '#fff0f8', sunAt: [0.4, 0.4], light: ['#ffe0f0', '#8a7ae0', '#3a2a58', '#ffb8e0'], fog: '#5a3a7a', grass: ['#4f9c86', '#78c4a0', '#386f70'], rock: ['#6a4a78', '#533a66', '#3a2a50'], wood: '#c4485a', cloud: '#b890d0', far: '#4a2f70' },
+  works: { sky: ['#2a4a6a', '#e09a5a', '#ffe2a8'], sun: '#fff2c0', sunAt: [-0.3, 0.25], light: ['#ffe2b0', '#90a8d0', '#6a4a30', '#ffd890'], fog: '#d8a878', grass: ['#c59a4a', '#e0b860', '#9a7030'], rock: ['#8a6438', '#70502e', '#523a24'], wood: '#d0a050', cloud: '#ffe8c8', far: '#8a6a58' },
   frost: { sky: ['#060c2a', '#122a55', '#3d6f8f'], sun: '#dff4ff', sunAt: [-0.45, 0.45], light: ['#d5ecff', '#5f7fd0', '#27405f', '#9fffe0'], fog: '#2a4a6e', grass: ['#e9f7ff', '#c4e4fb', '#9fcdf0'], rock: ['#7fa8d0', '#57769f', '#3a4f7a'], wood: '#a8d8f5', cloud: '#7590c0', far: '#2c4a78' },
 }
 
 function skyMesh(t, theme) {
   const mat = new THREE.ShaderMaterial({
     depthWrite: false, depthTest: false,
-    uniforms: { uTop: { value: rgb(t.sky[0]) }, uMid: { value: rgb(t.sky[1]) }, uLow: { value: rgb(t.sky[2]) }, uSunCol: { value: rgb(t.sun) }, uSunAt: { value: new THREE.Vector2(...t.sunAt) }, uTime: light.uTime, uAspect: { value: 1.7 }, uShift: { value: new THREE.Vector2() }, uKind: { value: ['meadow', 'harbor', 'forge', 'frost'].indexOf(theme) } },
+    uniforms: { uTop: { value: rgb(t.sky[0]) }, uMid: { value: rgb(t.sky[1]) }, uLow: { value: rgb(t.sky[2]) }, uSunCol: { value: rgb(t.sun) }, uSunAt: { value: new THREE.Vector2(...t.sunAt) }, uTime: light.uTime, uAspect: { value: 1.7 }, uShift: { value: new THREE.Vector2() }, uKind: { value: { meadow: 0, harbor: 1, forge: 2, frost: 3, moon: 4, works: 1 }[theme] } },
     vertexShader: 'varying vec2 vUv; void main() { vUv = position.xy; gl_Position = vec4(position.xy, 0.999, 1.0); }',
     fragmentShader: `
       uniform vec3 uTop, uMid, uLow, uSunCol; uniform vec2 uSunAt, uShift; uniform float uTime, uAspect; uniform int uKind; varying vec2 vUv;
@@ -41,6 +43,7 @@ function skyMesh(t, theme) {
           }
         }
         if (uKind >= 2) {
+          // stars
           vec2 g = floor(p * 70.0); float r = hash(g);
           if (r > 0.985) c += vec3(0.9) * smoothstep(0.35, 0.0, length(fract(p * 70.0) - 0.5)) * (0.55 + 0.45 * sin(uTime * 2.0 + r * 900.0)) * smoothstep(-0.1, 0.4, p.y);
         }
@@ -205,6 +208,20 @@ function farScenery(theme, t, rand) {
   } else if (theme === 'harbor') {
     for (let i = 0; i < 16; i++) { const x = -60 + i * 8 + rand() * 4, h = 3 + rand() * 9; b.add(box(3 + rand() * 3, h, 3), '#6a3f6e', { p: [x, -13 + h / 2, -55] }); b.add(cone(2.8, 2.2, 4), '#8a4a66', { p: [x, -13 + h + 1, -55], r: [0, PI / 4, 0], flat: true }); for (let k = 0; k < 3; k++) b.add(box(0.5, 0.7, 0.1), '#ffd27a', { p: [x + (rand() - 0.5) * 2, -12.2 + rand() * (h - 1), -53.4], glow: 1 }) }
     b.add(cyl(1.1, 1.8, 15, 10), '#f2d8d0', { p: [34, -6, -44] }); for (const y of [-8, -3]) b.add(cyl(1.5, 1.6, 1.4, 10), '#c9485a', { p: [34, y, -44] }); b.add(sphere(1.1), '#fff2b0', { p: [34, 2.4, -44], glow: 1 }); b.add(cone(1.6, 1.8, 10), '#7a2f4a', { p: [34, 4.2, -44] })
+  } else if (theme === 'moon') {
+    for (const [x, y, z, w] of [[-28, 0, -42, 11], [30, 6, -52, 13], [6, -11, -40, 8]]) {
+      island(b, x, y, w, w * 0.6, w * 0.6, t, rand, { z })
+      for (let i = 0; i < 3; i++) tree(b, x + (rand() - 0.5) * w * 0.7, y, z, 1 + rand(), rand, '#ff9ec8', '#5a3a50')
+    }
+    // A tall pagoda-like lantern tower.
+    for (let i = 0; i < 4; i++) { b.add(box(5 - i, 2.2, 3), '#7a3a5a', { p: [-28, 1.2 + i * 2.8, -44] }); b.add(cone(4.2 - i * 0.7, 1.1, 4), '#2a2050', { p: [-28, 2.8 + i * 2.8, -44], r: [0, PI / 4, 0], flat: true }); b.add(box(1, 1, 0.1), '#ffd97a', { p: [-28, 1.2 + i * 2.8, -42.4], glow: 1 }) }
+  } else if (theme === 'works') {
+    for (const [x, y, z, r] of [[-26, 2, -40, 8], [24, -3, -38, 6], [33, 12, -55, 9], [-8, -15, -44, 10]]) {
+      b.add(torus(r, r * 0.16, 6, 28), '#a87838', { p: [x, y, z], flat: true })
+      for (let i = 0; i < 12; i++) { const a = i / 12 * PI * 2; b.add(box(r * 0.3, r * 0.34, r * 0.3), '#a87838', { p: [x + Math.cos(a) * r * 1.2, y + Math.sin(a) * r * 1.2, z], r: [0, 0, a] }) }
+      for (let i = 0; i < 3; i++) b.add(box(r * 1.9, r * 0.16, r * 0.14), '#8a6030', { p: [x, y, z], r: [0, 0, i * PI / 3] })
+    }
+    b.add(box(6, 34, 5), '#8a5a48', { p: [16, -4, -58] }); b.add(cyl(2.4, 2.4, 0.4, 24), '#fff2d0', { p: [16, 8, -55.2], r: [PI / 2, 0, 0], glow: 0.7 }); b.add(box(0.22, 1.9, 0.2), '#3a2a30', { p: [16, 8.8, -54.8] }); b.add(box(1.4, 0.24, 0.2), '#3a2a30', { p: [16.6, 8, -54.8] }); b.add(cone(4.6, 6, 4), '#4a6a70', { p: [16, 16, -58], r: [0, PI / 4, 0], flat: true })
   } else {
     for (let i = 0; i < 11; i++) { const x = -55 + i * 11 + rand() * 5, h = 8 + rand() * 18; b.add(cone(5 + rand() * 4, h, 6), '#2b1630', { p: [x, -16 + h / 2, -50 - rand() * 15], flat: true }) }
     for (const x of [-26, 29]) { b.add(cyl(2, 2.6, 16, 9), '#3b2436', { p: [x, -5, -36], flat: true }); b.add(torus(2.05, 0.35, 6, 18), '#ff8a3d', { p: [x, 3, -36], r: [PI / 2, 0, 0], glow: 1 }) }
@@ -230,6 +247,14 @@ function platformMesh(p, theme, t, rand, mat) {
     b.add(box(w + 0.05, 0.07, 1.76), '#ff8a3d', { p: [0, -0.24, -0.2], glow: 1 })
     for (let i = 0; i < w * 2; i++) b.add(sphere(0.05, 6, 4), '#b9a8b0', { p: [-w / 2 + 0.25 + i * 0.5, -0.1, 0.66] })
     for (const x of [-w / 2 + 0.5, 0, w / 2 - 0.5]) b.add(cone(0.3, 0.7, 5), t.rock[1], { p: [x, -0.62, -0.2], r: [PI, 0, 0], flat: true })
+  } else if (theme === 'moon') {
+    b.add(box(w, 0.24, 1.7), t.wood, { p: [0, -0.12, -0.2] })
+    b.add(box(w + 0.4, 0.1, 1.85), '#2a2050', { p: [0, -0.28, -0.2] })
+    for (const x of [-w / 2 + 0.3, w / 2 - 0.3]) { b.add(cyl(0.02, 0.02, 0.5, 5), '#2a2050', { p: [x, -0.55, 0.3] }); b.add(sphere(0.28), '#ffb05a', { p: [x, -1, 0.3], s: [1, 1.2, 1], glow: 0.9 }) }
+  } else if (theme === 'works') {
+    b.add(box(w, 0.28, 1.7), '#b8863a', { p: [0, -0.14, -0.2] })
+    for (let i = 0; i < w * 2; i++) b.add(sphere(0.06, 6, 4), '#ffe2a0', { p: [-w / 2 + 0.25 + i * 0.5, -0.14, 0.66] })
+    for (const x of [-w / 2 + 0.7, w / 2 - 0.7]) { b.add(torus(0.42, 0.1, 6, 16), '#8a6030', { p: [x, -0.72, -0.2], flat: true }); for (let i = 0; i < 6; i++) b.add(box(0.18, 0.18, 0.18), '#8a6030', { p: [x + Math.cos(i) * 0.56, -0.72 + Math.sin(i) * 0.56, -0.2], r: [0, 0, i] }) }
   } else {
     b.add(box(w, 0.3, 1.7), t.wood, { p: [0, -0.15, -0.2] })
     b.add(box(w + 0.1, 0.09, 1.8), '#ffffff', { p: [0, -0.035, -0.2] })
@@ -291,6 +316,20 @@ export function buildStage(stage, platforms) {
       // The vent the eruptions come from.
       decor.add(torus(0.95, 0.16, 6, 18), '#6b5560', { p: [p.x, p.y + 0.04, 0], r: [PI / 2, 0, 0], s: [1, 1, 0.5] }); decor.add(cyl(0.9, 0.9, 0.02, 18), '#ff7a2d', { p: [p.x, p.y + 0.02, 0], glow: 1 })
       decor.add(box(0.8, 3.4, 0.8), '#584858', { p: [p.x + (p.x < 0 ? -2.6 : 2.6), p.y + 1.7, -2.4] }); decor.add(box(1.1, 0.4, 1.1), '#7a6270', { p: [p.x + (p.x < 0 ? -2.6 : 2.6), p.y + 3.5, -2.4] }); decor.add(box(0.5, 0.2, 0.5), '#ffb14d', { p: [p.x + (p.x < 0 ? -2.6 : 2.6), p.y + 3.75, -2.4], glow: 1 })
+    } else if (theme === 'moon') {
+      grass(decor, p.x, p.y, p.w, -2.9, -0.9, 110, rand, t)
+      tree(decor, p.x - p.w * 0.38, p.y, -2.4, 1.35, rand, '#ff9ec8', '#5a3a50'); tree(decor, p.x + p.w * 0.36, p.y, -2.6, 1.15, rand, '#ffb8d8', '#5a3a50')
+      // A moon gate and paper lanterns.
+      decor.add(torus(2.1, 0.28, 8, 30), '#c4485a', { p: [p.x, p.y + 2.1, -2.7] })
+      for (const x of [-5, -3, 3, 5]) { decor.add(box(0.14, 1.3, 0.14), '#3a2a50', { p: [p.x + x, p.y + 0.65, -2.1] }); decor.add(box(0.44, 0.5, 0.44), '#ffcf7a', { p: [p.x + x, p.y + 1.5, -2.1], glow: 0.95 }); decor.add(cone(0.42, 0.28, 4), '#2a2050', { p: [p.x + x, p.y + 1.9, -2.1], r: [0, PI / 4, 0], flat: true }) }
+    } else if (theme === 'works') {
+      for (let i = 0; i < p.w; i++) main.add(box(0.05, 0.02, 4), '#6a4a28', { p: [p.x - p.w / 2 + 0.5 + i, p.y + 0.02, -0.7] })
+      for (const [x, r] of [[-4.6, 1.3], [-1.9, 0.8], [3.9, 1.6]]) {
+        decor.add(torus(r, r * 0.18, 6, 22), '#c08a3a', { p: [p.x + x, p.y + r * 1.25, -2.5], flat: true })
+        for (let i = 0; i < 10; i++) { const a = i / 10 * PI * 2; decor.add(box(r * 0.3, r * 0.3, 0.2), '#c08a3a', { p: [p.x + x + Math.cos(a) * r * 1.22, p.y + r * 1.25 + Math.sin(a) * r * 1.22, -2.5], r: [0, 0, a] }) }
+        decor.add(cyl(r * 0.2, r * 0.2, 0.4, 10), '#ffd45a', { p: [p.x + x, p.y + r * 1.25, -2.4], r: [PI / 2, 0, 0], glow: 0.3 })
+      }
+      for (const x of [-6, 6]) { decor.add(cyl(0.24, 0.24, 3.2, 10), '#8a9098', { p: [p.x + x, p.y + 1.6, -2.4] }); decor.add(cyl(0.34, 0.34, 0.24, 10), '#ffd45a', { p: [p.x + x, p.y + 3.2, -2.4] }) }
     } else if (theme === 'frost') {
       pine(decor, p.x - p.w * 0.38, p.y, -2.3, 1.3, rand); pine(decor, p.x - p.w * 0.26, p.y, -2.7, 0.85, rand); pine(decor, p.x + p.w * 0.37, p.y, -2.4, 1.15, rand)
       for (let i = 0; i < 26; i++) decor.add(sphere(0.2 + rand() * 0.35, 8, 6), '#eef8ff', { p: [p.x + (rand() - 0.5) * p.w * 0.9, p.y - 0.06, -1.3 - rand() * 1.5], s: [1.5, 0.55, 1] })
