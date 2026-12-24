@@ -1,6 +1,6 @@
 // Shardfall: break a glass mosaic with a ball of light. Twist: tap just as the ball meets the paddle
 // to "surge", and it burns straight through the glass for a moment.
-import { clamp, rng, roundRect, createStage, createFx, createHud, createMenus, gestures, glow, offscreen, bestLine, record, topScore } from '../arcade-kit/kit.js'
+import { clamp, rng, roundRect, createStage, createFx, createHud, createMenus, gestures, bestWatch, glow, offscreen, bestLine, record, topScore } from '../arcade-kit/kit.js'
 
 const W = 640, H = 380, COLS = 12, BW = 52, BH = 20, BX = 8, BY = 34, PY = 352, R = 6
 
@@ -18,6 +18,12 @@ const LEVELS = [
   ['.....33.....', '....3223....', '...32bb23...', '..321pp123..', '.3211111123.', '321111111123'],
   ['b1111111111b', '1s22222222s1', '12s333333s21', '123s2pp2s321', '12333ss33321'],
   ['333333333333', '2p22b22b22p2', 's.s.s..s.s.s', '222222222222', '1p11b11b11p1', '222222222222'],
+  ['.....pp.....', '...221122...', '.2211bb1122.', '221133331122', '.2211bb1122.', '...221122...', '.....pp.....'],
+  ['3333....3333', '3bb3....3bb3', '3333....3333', '....1pp1....', '2222....2222', '2bb2....2bb2', '2222....2222'],
+  ['1..........1', '21........12', '321..pp..123', 's321.bb.123s', '.s32111123s.', '..s322223s..'],
+  ['.b.b.b.b.b.b', '333333333333', '............', 'b.b.b.b.b.b.', '222222222222', '............', '1p11p11p11p1'],
+  ['ss33333333ss', 's3222222223s', '321111111123', '321pbbbbp123', '321111111123', 's3222222223s'],
+  ['p1b1p11p1b1p', '333333333333', '3s3s3ss3s3s3', '333333333333', 'p1b1p11p1b1p'],
 ]
 function layout(n) {
   if (n < LEVELS.length) return LEVELS[n]
@@ -29,7 +35,7 @@ function layout(n) {
 }
 
 const GLASS = { 1: '#4fd8ff', 2: '#a57bff', 3: '#ff6fae', s: '#8d9bb0', p: '#ffffff', b: '#ffa63d' }
-const POWERS = { wide: ['#63e6a2', 'W', 'Wide paddle'], multi: ['#ffd34d', '×3', 'Three balls'], slow: ['#7fb8ff', '≈', 'Slow ball'], catch: ['#d58bff', 'C', 'Catch'], net: ['#4ff0e0', '‾', 'Safety net'], life: ['#ff6b7d', '♥', 'Extra life'] }
+const POWERS = { wide: ['#63e6a2', 'W', 'Wide paddle'], multi: ['#ffd34d', '×3', 'Three balls'], slow: ['#7fb8ff', '≈', 'Slow ball'], catch: ['#d58bff', 'C', 'Catch'], net: ['#4ff0e0', '‾', 'Safety net'], life: ['#ff6b7d', '♥', 'Extra life'], blast: ['#ff9a4d', '↑', 'Blaster'] }
 const MODE = [
   { lives: 5, speed: 235, paddle: 104, drop: 0.2, window: 0.2, net: true },
   { lives: 3, speed: 300, paddle: 84, drop: 0.13, window: 0.14, net: false },
@@ -60,7 +66,8 @@ export default {
     const mode = ctx.difficulty.mix(MODE), data = ctx.save.data
     let bricks = [], balls = [], drops = [], paddle = { x: W / 2, px: W / 2, w: mode.paddle, v: 0 }
     let level = 0, score = 0, lives = mode.lives, combo = 0, playing = false, left = 0
-    let timers = { wide: 0, slow: 0, catch: 0 }, net = false, surge = -1, flash = 0, clock = 0
+    let bolts = [], reload = 0, lost_ = 0, beaten = () => false
+    let timers = { wide: 0, slow: 0, catch: 0, blast: 0 }, net = false, surge = -1, flash = 0, clock = 0
 
     const stage = createStage(ctx, W, H, { paint: (g, view, st) => {
       const bg = g.createLinearGradient(0, 0, 0, view.h); bg.addColorStop(0, '#0b0f24'); bg.addColorStop(1, '#2a1240')
@@ -99,10 +106,11 @@ export default {
       layout(level).forEach((row, y) => [...row].forEach((c, x) => {
         if (c === '.') return
         const type = c >= '1' && c <= '3' ? 'n' : c
-        bricks.push({ cx: x, cy: y, x: BX + x * BW, y: BY + y * BH, type, hp: type === 'n' ? +c : 1, glint: 0 })
+        bricks.push({ cx: x, cy: y, x: BX + x * BW, y: BY + y * BH, type, hp: type === 'n' ? +c : 1, max: type === 'n' ? +c : 1, glint: 0 })
         if (type !== 's') left++
       }))
-      drops = []; balls = []; timers = { wide: 0, slow: 0, catch: 0 }; net = mode.net; combo = 0
+      fx.banner(W / 2, H * 0.62, `Panel ${level + 1}`, level === 0 ? 'Tap as the ball lands to surge' : '')
+      drops = []; balls = []; timers = { wide: 0, slow: 0, catch: 0, blast: 0 }; net = mode.net; combo = 0; bolts = []; lost_ = 0
       serve()
     }
     function serve() { balls.push({ x: paddle.x, y: PY - R - 1, px: paddle.x, py: PY - R - 1, vx: 0, vy: 0, held: true, off: 0, fire: 0, trail: [] }) }
@@ -154,6 +162,7 @@ export default {
       if (kind === 'wide') timers.wide = 14
       else if (kind === 'slow') timers.slow = 9
       else if (kind === 'catch') timers.catch = 12
+      else if (kind === 'blast') { timers.blast = 8; reload = 0 }
       else if (kind === 'net') net = true
       else if (kind === 'life') lives++
       else { const b = balls[0]; if (b) { if (b.held) launch(b); split(b.x, b.y, 2) } }
@@ -207,7 +216,7 @@ export default {
     }
     function begin(n, keep) {
       level = n; score = keep ? data.score : 0; lives = keep ? Math.max(1, data.lives) : mode.lives
-      paddle.w = mode.paddle; fx.clear(); build(); playing = true; ctx.audio.song(SONG)
+      paddle.w = mode.paddle; fx.clear(); beaten = bestWatch(data, ctx); build(); playing = true; ctx.audio.song(SONG)
     }
     function home() {
       playing = false
@@ -225,7 +234,8 @@ export default {
       playing = false
       const bonus = lives * 100
       score += bonus; level++; checkpoint(); ctx.audio.play('win')
-      menus.show({ title: 'Panel cleared', stats: `${score} points, including ${bonus} for lives`, buttons: [{ label: `Panel ${level + 1}`, primary: true, run: () => { build(); playing = true } }] })
+      fx.confetti(W)
+      menus.show({ title: 'Panel cleared', stars: Math.max(1, 3 - lost_), stats: `${score} points, including ${bonus} for lives`, buttons: [{ label: `Panel ${level + 1}`, primary: true, run: () => { build(); playing = true } }] })
     }
     function lost() {
       playing = false; data.lives = 0; const best = record(data, ctx, score); ctx.save.commit(); ctx.audio.play('lose')
@@ -257,6 +267,18 @@ export default {
       paddle.w += (mode.paddle * (timers.wide > 0 ? 1.55 : 1) - paddle.w) * 0.2
       paddle.x = clamp(paddle.x, paddle.w / 2, W - paddle.w / 2)
       paddle.v = (paddle.x - before) / dt
+      if (timers.blast > 0 && (reload -= dt) <= 0 && !balls.some(b => b.held)) {
+        reload = 0.38
+        bolts.push({ x: paddle.x - paddle.w / 2 + 9, y: PY }, { x: paddle.x + paddle.w / 2 - 9, y: PY })
+        ctx.audio.synth({ type: 'square', from: 900, to: 320, time: 0.07, volume: 0.06 })
+      }
+      for (const s of bolts) {
+        s.y -= 430 * dt
+        const k = bricks.find(k => s.x >= k.x && s.x < k.x + BW && s.y >= k.y && s.y < k.y + BH)
+        if (k) { s.y = -99; damage(k, false) }
+      }
+      bolts = bolts.filter(s => s.y > 0)
+      if (beaten(score)) { fx.word(W / 2, H * 0.55, 'New best!', '#ffe27a', 24); ctx.audio.play('power', { volume: 0.5 }) }
       for (const b of balls) {
         b.fire -= dt; moveBall(b, dt)
         b.trail.push(b.x, b.y); if (b.trail.length > 18) b.trail.splice(0, 2)
@@ -270,9 +292,9 @@ export default {
       for (const k of bricks) k.glint -= dt
       if (left <= 0) return cleared()
       if (!balls.length) {
-        lives--; combo = 0; fx.shake(0.6); ctx.audio.play('hit'); ctx.input.rumble(0.6, 120)
+        lives--; lost_++; combo = 0; fx.shake(0.6); ctx.audio.play('hit'); ctx.input.rumble(0.6, 120)
         if (lives <= 0) return lost()
-        timers = { wide: 0, slow: 0, catch: 0 }; net = mode.net; serve()
+        timers = { wide: 0, slow: 0, catch: 0, blast: 0 }; net = mode.net; bolts = []; serve()
       }
     }
 
@@ -282,8 +304,16 @@ export default {
       for (const k of bricks) {
         g.drawImage(tile(k.type, k.type === 'n' ? k.hp : 1), k.x, k.y, BW, BH)
         if (k.type === 'p' && ctx.quality.bloom) glow(g, k.x + BW / 2, k.y + BH / 2, 30, '#aac8ff', 0.25 + Math.sin(clock * 3 + k.cx) * 0.1)
+        if (k.type === 'n' && k.hp < k.max) { // cracks in glass that has been struck
+          g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 0.9; g.beginPath()
+          const mx = k.x + 18 + (k.cx * 7 + k.cy * 3) % 16
+          g.moveTo(mx, k.y + 1); g.lineTo(mx - 5, k.y + 9); g.lineTo(mx + 3, k.y + 12); g.lineTo(mx - 2, k.y + BH - 1); g.moveTo(mx - 5, k.y + 9); g.lineTo(mx - 14, k.y + 13)
+          if (k.max - k.hp > 1) { g.moveTo(mx + 3, k.y + 12); g.lineTo(mx + 15, k.y + 7); g.lineTo(mx + 24, k.y + 12) }
+          g.stroke()
+        }
         if (k.glint > 0) { g.globalAlpha = k.glint * 2.4; g.fillStyle = '#fff'; g.fillRect(k.x + 2, k.y + 2, BW - 4, BH - 4); g.globalAlpha = 1 }
       }
+      for (const s of bolts) { glow(g, s.x, s.y, 9, '#ff9a4d', 0.9); g.fillStyle = '#ffe6c8'; g.fillRect(s.x - 1.5, s.y - 7, 3, 12) }
       for (const d of drops) {
         const [col, mark] = POWERS[d.kind]
         glow(g, d.x, d.y, 20, col, 0.8)
@@ -296,6 +326,7 @@ export default {
       const pg = g.createLinearGradient(0, PY, 0, PY + 11); pg.addColorStop(0, '#f4fbff'); pg.addColorStop(0.5, timers.catch > 0 ? '#c58bff' : '#6fc3ff'); pg.addColorStop(1, '#2a4a8a')
       roundRect(g, x - pw / 2, PY, pw, 11, 5.5); g.fillStyle = pg; g.fill()
       g.fillStyle = '#ffc05c'; g.fillRect(x - pw / 2 + 6, PY + 3, 6, 4); g.fillRect(x + pw / 2 - 12, PY + 3, 6, 4)
+      if (timers.blast > 0) { g.fillStyle = '#ff9a4d'; g.fillRect(x - pw / 2 + 6, PY - 6, 6, 8); g.fillRect(x + pw / 2 - 12, PY - 6, 6, 8) }
       for (const b of balls) {
         const bx = b.px + (b.x - b.px) * a, by = b.py + (b.y - b.py) * a, col = b.fire > 0 ? '#ffa63d' : '#9fdcff'
         if (ctx.quality.level > 0) for (let i = 0; i < b.trail.length; i += 2) glow(g, b.trail[i], b.trail[i + 1], 4 + i / 3, col, i / b.trail.length * 0.5)

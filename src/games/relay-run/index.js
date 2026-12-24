@@ -1,6 +1,6 @@
 // Relay Run: a little courier robot carries power cells across a busy spaceport, left to right.
 // Twist: a rechargeable jet hop clears two lanes at once.
-import { clamp, lerp, rng, roundRect, createStage, createFx, createHud, createMenus, gestures, glow, bestLine, record, topScore } from '../arcade-kit/kit.js'
+import { clamp, lerp, rng, roundRect, createStage, createFx, createHud, createMenus, gestures, bestWatch, glow, bestLine, record, topScore } from '../arcade-kit/kit.js'
 
 const ROWS = 8, T = 44, VW = 16 * T, H = ROWS * T, LEG = 18
 const MODE = [
@@ -14,6 +14,8 @@ const ZONES = [
   { name: 'Reactor ring', deck: '#57384a', deck2: '#4d3142', road: '#241a24', water: '#6a2aa0', lamp: '#ff6fae' },
   { name: 'Ice hangar', deck: '#7d93ab', deck2: '#72889f', road: '#3a485a', water: '#16324f', lamp: '#8fe9ff' },
 ]
+// Courier paint, opened by delivering cells over all runs.
+const PAINT = [['Sunset', '#ff8a4a', 0], ['Lagoon', '#2fd6c4', 5], ['Violet', '#a57bff', 15], ['Crimson', '#ff4f6d', 30], ['Gold', '#ffd34d', 50]]
 const HOPS = { right: [1, 0], left: [-1, 0], up: [0, -1], down: [0, 1] }
 const SONG = { bpm: 124, bars: 4, tracks: [
   { wave: 'square', volume: 0.05, decay: 0.14, filter: 900, notes: 'C2 C3 - C2 - C3 C2 - A1 A2 - A1 - A2 A1 - F1 F2 - F1 - F2 F1 - G1 G2 - G1 - G2 A#1 B1' },
@@ -43,6 +45,7 @@ export default {
   async create(ctx) {
     const mode = ctx.difficulty.mix(MODE), data = ctx.save.data
     let lanes = new Map(), leg = 0, score = 0, cam = 0, camPrev = 0, chase = -8, playing = false, clock = 0
+    let beaten = () => false
     let shields = mode.shields, jets = 2, far = 0, legTime = 0, queued = null, dead = 0
     const bot = { x: 1, y: 3, hop: null, face: 1 }
 
@@ -100,7 +103,12 @@ export default {
       bot.x = leg * LEG; bot.y = 3; bot.hop = null; chase = bot.x - 7; far = bot.x; queued = null; dead = 0
       cam = camPrev = Math.max(-1, bot.x - 3); jets = Math.max(jets, 2); legTime = 0
     }
-    function begin(n, pts) { leg = n; score = pts; shields = mode.shields; jets = 2; lanes = new Map(); fx.clear(); reset(); playing = true; ctx.audio.song(SONG) }
+    const unlocked = () => PAINT.filter(p => data.delivered >= p[2])
+    const paint = () => unlocked().find(p => p[0] === data.paint) || unlocked().pop()
+    function begin(n, pts) {
+      leg = n; score = pts; shields = mode.shields; jets = 2; lanes = new Map(); fx.clear(); reset(); beaten = bestWatch(data, ctx); playing = true; ctx.audio.song(SONG)
+      fx.banner(cam * T + VW / 2, H * 0.3, ZONES[n % ZONES.length].name, `Leg ${n + 1}`, ZONES[n % ZONES.length].lamp)
+    }
 
     function hop(name, jet) {
       if (dead) return
@@ -134,7 +142,9 @@ export default {
       shields = mode.shields; jets = Math.max(jets, 2); legTime = 0; chase = Math.min(chase, bot.x - 7)
       fx.word((bot.x + 0.5) * T, bot.y * T - 16, `Delivered +${pts}`, '#ffe27a', 20)
       fx.burst((bot.x + 0.5) * T, (bot.y + 0.5) * T, '#ffe27a', 34, { speed: 210 }); ctx.audio.play('win', { volume: 0.6 })
-      fx.word((bot.x + 2) * T, 30, ZONES[leg % ZONES.length].name, '#ffffff', 18)
+      fx.banner(cam * T + VW / 2, H * 0.3, ZONES[leg % ZONES.length].name, `Leg ${leg + 1}`, ZONES[leg % ZONES.length].lamp)
+      const won = PAINT.find(p => p[2] === data.delivered)
+      if (won) ctx.toast(`${won[0]} paint unlocked`)
       for (const k of lanes.keys()) if (k < cam - 3) lanes.delete(k)
     }
     function hit(kind) {
@@ -164,6 +174,7 @@ export default {
         buttons: [
           resume && { label: `Continue from pad ${data.legs}`, primary: true, run: () => begin(data.legs, data.score || 0) },
           { label: 'New run', primary: !resume, run: () => begin(0, 0) },
+          unlocked().length > 1 && { label: `Paint: ${paint()[0]}`, run: () => { const open = unlocked(); data.paint = open[(open.indexOf(paint()) + 1) % open.length][0]; ctx.save.commit(); home() } },
         ].filter(Boolean),
       })
     }
@@ -187,6 +198,7 @@ export default {
       if (!playing) return
       if (dead) { dead -= dt; if (dead <= 0) { dead = 0; over() } return }
       legTime += dt
+      if (beaten(score)) { fx.word((bot.x + 0.5) * T, 60, 'New best!', '#ffe27a', 22); ctx.audio.play('power', { volume: 0.5 }) }
       fingers()
       const sx = ctx.input.axis('x'), sy = ctx.input.axis('y')
       const lean = Math.max(Math.abs(sx), Math.abs(sy)) > 0.55 ? (Math.abs(sx) > Math.abs(sy) ? (sx > 0 ? 'right' : 'left') : (sy > 0 ? 'down' : 'up')) : ''
@@ -219,6 +231,18 @@ export default {
       }
     }
 
+    function weather(g, zone, c) { // rain on the docks, spores, embers, then snow
+      const kind = ((zone % ZONES.length) + ZONES.length) % ZONES.length
+      const n = Math.round(70 * ctx.quality.particles)
+      const [fall, drift, col] = [[520, -90, 'rgba(180,215,255,.45)'], [-18, 14, 'rgba(190,255,140,.75)'], [-70, 8, 'rgba(255,150,110,.8)'], [55, 22, 'rgba(255,255,255,.85)']][kind]
+      g.fillStyle = col
+      for (let i = 0; i < (ctx.settings.reducedMotion ? 0 : n); i++) {
+        const x = (((i * 137.5 + clock * drift * (0.6 + i % 5 * 0.2) - c * T * 0.3 + Math.sin(clock + i) * 9) % VW) + VW) % VW
+        const y = (((i * 89.3 + clock * fall * (0.6 + i % 7 * 0.1)) % H) + H) % H
+        if (kind === 0) g.fillRect(x, y, 1.2, Math.min(11, H - y))
+        else g.fillRect(x, y, 1.5 + i % 3, 1.5 + i % 3)
+      }
+    }
     function drone(g, x, y, len, hue, v) {
       const col = ['#ff6b5e', '#f2b93b', '#5fb8ff', '#c58bff'][hue], h = len * T - 6
       g.fillStyle = 'rgba(0,0,0,.45)'; roundRect(g, x + 10, y + 9, T - 10, h, 9); g.fill()
@@ -293,7 +317,7 @@ export default {
         g.fillStyle = '#2b3348'; roundRect(g, x - 12, by + 9, 9, 8, 3); g.fill(); roundRect(g, x + 3, by + 9, 9, 8, 3); g.fill()
         roundRect(g, x - 14, by - 7, 28, 20, 8); g.fillStyle = '#f1f4fa'; g.fill()
         g.fillStyle = '#c6cede'; g.fillRect(x - 14, by + 5, 28, 4)
-        roundRect(g, x - 11, by - 19, 22, 15, 6); g.fillStyle = '#ff8a4a'; g.fill()
+        roundRect(g, x - 11, by - 19, 22, 15, 6); g.fillStyle = paint()[1]; g.fill()
         g.fillStyle = '#10182a'; roundRect(g, x - 7 + bot.face * 2, by - 15, 14, 7, 3); g.fill()
         const blink = Math.sin(clock * 1.7) > 0.98 ? 1 : 4
         g.fillStyle = '#7ff5ff'; g.fillRect(x - 4 + bot.face * 3, by - 13.5, 3, blink); g.fillRect(x + 2 + bot.face * 3, by - 13.5, 3, blink)
@@ -321,6 +345,9 @@ export default {
         g.fillStyle = gr; g.fillRect(wx - 90, 0, 90, H); g.fillStyle = '#ff4d78'; g.fillRect(wx - 3, 0, 3, H)
         for (let y = 0; y < ROWS; y++) glow(g, wx, (y + (clock * 2) % 1) * T, 14, '#ff4d78', 0.7)
       }
+      g.restore()
+      weather(g, Math.floor((c + 4) / LEG), c)
+      g.save(); g.translate(-c * T, 0)
       fx.draw(g)
       g.restore()
       const next = (leg + 1) * LEG - Math.round(bot.x)

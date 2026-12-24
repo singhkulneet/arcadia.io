@@ -1,11 +1,11 @@
 // Keystone: drop carved stones into a well. Five or more of one colour touching crumble away.
 // Gold-ringed keystones also bring down their whole row. Pieces are dominoes and three-stone shapes.
-import { rng, roundRect, createStage, createFx, createHud, createMenus, gestures, glow, offscreen, bestLine, record, topScore } from '../arcade-kit/kit.js'
+import { rng, roundRect, createStage, createFx, createHud, createMenus, gestures, bestWatch, glow, offscreen, bestLine, record, topScore } from '../arcade-kit/kit.js'
 
 const COLS = 8, ROWS = 13, C = 30, BW = COLS * C, BH = ROWS * C, GROUP = 5, RUBBLE = 9
 // Sideways the panels sit beside the well; upright they sit above it.
-const WIDE = { w: BW + 260, h: BH, x: 130, y: 0, next: [130 + BW + 24, 0, 100, 108], info: [10, 0, 96, 150] }
-const TALL = { w: BW + 20, h: BH + 104, x: 10, y: 104, next: [BW - 90, 0, 100, 92], info: [10, 0, 134, 92], bottom: 96 }
+const WIDE = { w: BW + 260, h: BH, x: 130, y: 0, next: [130 + BW + 24, 0, 100, 108], info: [10, 0, 96, 150], hold: [10, 162, 96, 90] }
+const TALL = { w: BW + 20, h: BH + 104, x: 10, y: 104, next: [174, 0, 76, 92], info: [10, 0, 80, 92], hold: [94, 0, 76, 92], bottom: 96 }
 const SHAPES = [[[0, 0], [1, 0]], [[-1, 0], [0, 0], [1, 0]], [[0, 0], [1, 0], [0, 1]]]
 const COLORS = ['#e8625a', '#4aa8ff', '#52d68a', '#f2b93b', '#b476f0']
 const MARKS = ['●', '▲', '■', '◆', '✚'] // so colour is never the only difference
@@ -30,7 +30,7 @@ export default {
         actions: {
           left: { keys: ['ArrowLeft', 'KeyA'], pad: ['LEFT'] }, right: { keys: ['ArrowRight', 'KeyD'], pad: ['RIGHT'] },
           turn: { keys: ['ArrowUp', 'KeyW', 'KeyX'], pad: ['A'], label: 'Turn' }, back: { keys: ['KeyZ'], pad: ['B'], label: 'Turn back' },
-          soft: { keys: ['ArrowDown', 'KeyS'], pad: ['DOWN'], label: 'Fall faster' }, drop: { keys: ['Space'], pad: ['X'], label: 'Drop' },
+          soft: { keys: ['ArrowDown', 'KeyS'], pad: ['DOWN'], label: 'Fall faster' }, drop: { keys: ['Space'], pad: ['X'], label: 'Drop' }, hold: { keys: ['KeyC', 'ShiftLeft'], pad: ['Y', 'LB'], label: 'Hold a piece' },
         },
         axes: { x: { pad: 'LX' } },
         touch: { right: [{ action: 'turn', label: 'Turn', size: 'l' }, { action: 'drop', label: 'Drop' }] },
@@ -42,6 +42,7 @@ export default {
   async create(ctx) {
     const mode = ctx.difficulty.mix(MODE), data = ctx.save.data
     let grid = [], piece = null, nextPiece = null, level = 0, score = 0, stones = 0, winds = mode.winds
+    let held = null, swapped = false, beaten = () => false
     let playing = false, fall = 0, lock = 0, resolve = null, pieces = 0, chain = 0, clock = 0, repeat = 0
 
     let L = WIDE
@@ -106,6 +107,16 @@ export default {
         ctx.audio.synth({ type: 'triangle', from: 420, to: 560, time: 0.05, volume: 0.12 }); return
       }
     }
+    function hold() { // set this piece aside, or swap it with the one set aside; once for each new piece
+      if (!piece || resolve) return
+      if (swapped) { ctx.audio.play('error', { volume: 0.4 }); return }
+      const incoming = held || nextPiece
+      const fresh = { cells: incoming.cells.map(c => ({ ...c })), x: 3, y: 0 }
+      if (!fits(fresh.cells, fresh.x, fresh.y)) return
+      if (!held) nextPiece = makePiece()
+      held = { cells: piece.cells, x: 3, y: 0 }; piece = fresh; swapped = true; fall = 0; lock = 0
+      ctx.audio.synth({ type: 'triangle', from: 300, to: 720, time: 0.12, volume: 0.16 })
+    }
     const ghostY = () => { let y = piece.y; while (fits(piece.cells, piece.x, y + 1)) y++; return y }
     function hardDrop() {
       if (!piece) return
@@ -162,6 +173,7 @@ export default {
     }
     function crumble({ cells, rows }) {
       chain++
+      if (chain > (data.chain || 0)) data.chain = chain
       const pts = cells.length * 10 * chain + rows * 150
       score += pts; stones += cells.length; data.stones += cells.length
       let sx = 0, sy = 0
@@ -177,7 +189,7 @@ export default {
       ctx.audio.synth({ noise: 1, time: 0.3, volume: 0.25, filter: [1800, 200] })
     }
     function spawn() {
-      piece = nextPiece; nextPiece = makePiece(); fall = 0; lock = 0
+      piece = nextPiece; nextPiece = makePiece(); fall = 0; lock = 0; swapped = false
       if (!fits(piece.cells, piece.x, piece.y)) full()
     }
     function full() {
@@ -205,19 +217,19 @@ export default {
     function levelUp() {
       level++; stones = 0; data.level = level; data.score = score; data.diff = ctx.difficulty.id
       record(data, ctx, score); ctx.save.commit()
-      fx.word(BW / 2, BH * 0.22, `Level ${level + 1}`, '#9fe8ff', 26); ctx.audio.play('win', { volume: 0.6 })
+      fx.banner(BW / 2, BH * 0.3, `Level ${level + 1}`, 'The stones fall faster', '#9fe8ff'); ctx.audio.play('win', { volume: 0.6 })
     }
 
     const empty = () => Array.from({ length: ROWS }, () => Array(COLS).fill(null))
     function begin(n, pts) {
       level = n; score = pts; stones = 0; winds = mode.winds; pieces = 0; grid = empty(); fx.clear(); resolve = null
-      nextPiece = makePiece(); spawn(); playing = true; ctx.audio.song(SONG)
+      held = null; beaten = bestWatch(data, ctx); nextPiece = makePiece(); spawn(); playing = true; fx.banner(BW / 2, BH * 0.3, `Level ${n + 1}`, 'Tap HOLD to save a piece for later'); ctx.audio.song(SONG)
     }
     function home() {
       playing = false
       const resume = data.diff === ctx.difficulty.id && data.level > 0
       menus.show({
-        title: 'Keystone', text: 'Five or more matching stones that touch crumble away. Gold keystones take their whole row. Drag to move, tap to turn, flick down to drop.', stats: bestLine(data, ctx),
+        title: 'Keystone', text: 'Five or more matching stones that touch crumble away. Gold keystones take their whole row. Drag to move, tap to turn, flick down to drop, tap HOLD to swap.', stats: bestLine(data, ctx),
         buttons: [
           resume && { label: `Continue: level ${data.level + 1}`, sub: `${data.score} points`, primary: true, run: () => begin(data.level, data.score) },
           { label: 'New run', primary: !resume, run: () => begin(0, 0) },
@@ -227,7 +239,12 @@ export default {
 
     let g0 = null
     const fingers = gestures(ctx, {
-      down: p => { if (playing) g0 = { ...p, sx: p.x, sy: p.y, moved: false, at: performance.now() } },
+      down: p => {
+        if (!playing) return
+        const [hx, hy, hw, hh] = L.hold, x = (p.x - stage.ox) / stage.s, y = (p.y - stage.oy) / stage.s
+        if (x >= hx && x <= hx + hw && y >= hy && y <= hy + hh) { g0 = null; return hold() }
+        g0 = { ...p, sx: p.x, sy: p.y, moved: false, at: performance.now() }
+      },
       move: p => {
         if (!g0 || p.id !== g0.id || !playing) return
         const step = C * stage.s * 0.95
@@ -270,11 +287,13 @@ export default {
       const dir = (i.down('right') || i.axis('x') > 0.5 ? 1 : 0) - (i.down('left') || i.axis('x') < -0.5 ? 1 : 0)
       if (!dir) repeat = 0
       else { if (repeat === 0) { move(dir); repeat = dt } else { repeat += dt; if (repeat > 0.2) { move(dir); repeat -= 0.07 } } }
+      if (i.pressed('hold')) hold()
       if (i.pressed('turn')) rotate(1)
       if (i.pressed('back')) rotate(-1)
       if (i.pressed('drop')) return hardDrop()
       const interval = Math.max(0.09, mode.fall * 0.9 ** level)
       if (!fits(piece.cells, piece.x, piece.y + 1)) { lock += dt; if (lock > ctx.difficulty.mix([0.7, 0.42, 0.42])) settle(); return }
+      if (beaten(score)) { fx.word(BW / 2, BH * 0.18, 'New best!', '#ffe27a', 22); ctx.audio.play('power', { volume: 0.5 }) }
       fall += dt * (i.down('soft') ? Math.max(1, interval / 0.045) : 1)
       while (fall >= interval && piece && fits(piece.cells, piece.x, piece.y + 1)) { fall -= interval; piece.y++; lock = 0 }
     }
@@ -283,6 +302,11 @@ export default {
       const g = stage.g
       stage.begin(...fx.offset())
       g.save(); g.translate(L.x, L.y)
+      if (playing && grid.slice(0, 4).some(r => r.some(Boolean))) { // the well is nearly full
+        const beat = 0.3 + 0.2 * Math.sin(clock * 6)
+        g.fillStyle = `rgba(255,60,70,${beat * 0.35})`; g.fillRect(0, 0, BW, C * 2)
+        g.strokeStyle = `rgba(255,90,90,${beat + 0.3})`; g.lineWidth = 3; g.strokeRect(1.5, 1.5, BW - 3, BH - 3)
+      }
       const doomed = resolve && resolve.phase === 'flash' ? new Set(resolve.cells) : null
       for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
         const s = grid[y] && grid[y][x]
@@ -303,17 +327,23 @@ export default {
       g.restore()
       const panel = ([x, y, w, h]) => { roundRect(g, x, y, w, h, 10); g.fillStyle = 'rgba(12,10,18,.7)'; g.fill(); g.strokeStyle = 'rgba(255,220,180,.18)'; g.lineWidth = 1; g.stroke() }
       const label = (text, x, y, size = 11, col = '#c9bfb4') => { g.fillStyle = col; g.font = `700 ${size}px B612, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, x, y) }
-      const [nx, ny, nw, nh] = L.next, [ix, iy, iw] = L.info
-      panel(L.next); label('NEXT', nx + nw / 2, ny + 14)
-      if (nextPiece) {
-        const xs = nextPiece.cells.map(c => c.x), ys = nextPiece.cells.map(c => c.y)
+      const [nx, ny, nw, nh] = L.next, [ix, iy, iw] = L.info, [hx, hy, hw, hh] = L.hold
+      const preview = (p, x, y, w, h) => { // a waiting piece, shrunk to sit inside its panel
+        const xs = p.cells.map(c => c.x), ys = p.cells.map(c => c.y)
         const mx = (Math.min(...xs) + Math.max(...xs) + 1) / 2, my = (Math.min(...ys) + Math.max(...ys) + 1) / 2
-        for (const c of nextPiece.cells) stone(g, nx + nw / 2 + (c.x - mx) * C, ny + nh / 2 + 8 + (c.y - my) * C, c)
+        g.save(); g.translate(x + w / 2, y + h / 2 + 8); g.scale(0.75, 0.75)
+        for (const c of p.cells) stone(g, (c.x - mx) * C, (c.y - my) * C, c)
+        g.restore()
       }
+      panel(L.next); label('NEXT', nx + nw / 2, ny + 14)
+      if (nextPiece) preview(nextPiece, nx, ny, nw, nh)
+      panel(L.hold); label('HOLD', hx + hw / 2, hy + 14, 11, swapped ? '#776f68' : '#ffe08a')
+      if (held) { g.globalAlpha = swapped ? 0.45 : 1; preview(held, hx, hy, hw, hh); g.globalAlpha = 1 }
+      else label('tap', hx + hw / 2, hy + hh / 2 + 8, 11, '#776f68')
       panel(L.info)
       const rows = [['LEVEL', String(level + 1)], ['TO NEXT', String(Math.max(0, mode.goal - stones))], ['WINDS', winds ? '✦'.repeat(winds) : '–']]
       rows.forEach(([name, value], i) => {
-        if (L === TALL) { label(name, ix + 46, iy + 20 + i * 26); label(value, ix + iw - 30, iy + 20 + i * 26, 18, i === 2 ? '#ffd76a' : '#fff') }
+        if (L === TALL) { label(name, ix + iw / 2, iy + 12 + i * 28, 8); label(value, ix + iw / 2, iy + 24 + i * 28, 13, i === 2 ? '#ffd76a' : '#fff') }
         else { label(name, ix + iw / 2, iy + 16 + i * 50); label(value, ix + iw / 2, iy + 38 + i * 50, i === 2 ? 14 : 20, i === 2 ? '#ffd76a' : '#fff') }
       })
       hud.set([['Score', score], ['Best', data.best[ctx.difficulty.id] || 0]])

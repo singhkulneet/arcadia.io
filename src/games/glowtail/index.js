@@ -1,6 +1,6 @@
 // Glowtail: a lantern worm in a night garden. Eat dew to grow. Twist: loop your body around moths
 // to catch them, which pays well and sheds some of your tail.
-import { clamp, lerp, rng, roundRect, createStage, createFx, createHud, createMenus, gestures, glow, bestLine, record, topScore } from '../arcade-kit/kit.js'
+import { clamp, lerp, rng, roundRect, createStage, createFx, createHud, createMenus, gestures, bestWatch, glow, bestLine, record, topScore } from '../arcade-kit/kit.js'
 
 const COLS = 22, ROWS = 12, C = 30, W = COLS * C, H = ROWS * C
 const MODE = [
@@ -37,6 +37,7 @@ export default {
   async create(ctx) {
     const mode = ctx.difficulty.mix(MODE), data = ctx.save.data
     let body = [], prev = [], dir = DIRS.right, queue = [], thorns = [], dew, gold = null, moths = []
+    let ripples = [], beaten = () => false, golden = false
     let garden = 0, score = 0, lives = mode.lives, eaten = 0, grow = 0, t = 0, clock = 0, playing = false, safe = 0, flash = []
 
     const stage = createStage(ctx, W, H, { paint: (g, view, st) => {
@@ -77,7 +78,7 @@ export default {
     function setup() {
       const r = rng(garden * 101 + 7)
       body = []; for (let i = 0; i < 4; i++) body.push([6 - i, 6])
-      prev = body.map(s => [...s]); dir = DIRS.right; queue = []; grow = 0; t = 0; safe = 0; gold = null; dew = null; moths = []; thorns = []
+      prev = body.map(s => [...s]); dir = DIRS.right; queue = []; grow = 0; t = 0; safe = 0; gold = null; dew = null; moths = []; thorns = []; ripples = []; golden = false
       const n = mode.thorns ? Math.min(30, mode.thorns + garden * 2) : Math.min(6, Math.max(0, garden - 1))
       for (let i = 0; thorns.length < n && i < 500; i++) {
         const x = 1 + Math.floor(r() * (COLS - 2)), y = 1 + Math.floor(r() * (ROWS - 2))
@@ -112,13 +113,15 @@ export default {
       area.forEach((a, i) => { if (a && a !== open) flash.push({ x: i % COLS, y: (i / COLS) | 0, t: 0.7 }) })
       for (const m of got) { fx.burst((m.x + 0.5) * C, (m.y + 0.5) * C, m.hue, 24, { grav: -30, speed: 120 }) }
       moths = moths.filter(m => !got.includes(m))
-      const pts = 100 * got.length * got.length
+      const rare = got.some(m => m.gold)
+      if (rare) { data.golden = (data.golden || 0) + 1; lives = Math.min(5, lives + 1); ctx.audio.play('power') }
+      const pts = 100 * got.length * got.length + (rare ? 250 : 0)
       score += pts; data.moths += got.length; eaten += got.length * 2
       const shed = Math.min(body.length - 4, 3 * got.length)
       if (shed > 0) { for (const s of body.splice(-shed)) fx.burst((s[0] + 0.5) * C, (s[1] + 0.5) * C, '#8dffb0', 6, { grav: 0, speed: 50 }) }
-      fx.word((got[0].x + 0.5) * C, (got[0].y + 0.5) * C, (got.length > 1 ? `${got.length} moths ` : 'Caught ') + '+' + pts, '#ffe27a', 19)
+      fx.word((got[0].x + 0.5) * C, (got[0].y + 0.5) * C, (rare ? 'Golden moth! +1 life ' : got.length > 1 ? `${got.length} moths ` : 'Caught ') + '+' + pts, '#ffe27a', 19)
       ctx.audio.play('win', { volume: 0.5 }); fx.shake(0.3); ctx.input.rumble(0.5, 90)
-      got.forEach(() => spawnMoth())
+      got.forEach(m => { if (!m.gold) spawnMoth() })
     }
 
     function tick() {
@@ -142,7 +145,13 @@ export default {
         ctx.audio.synth({ type: 'sine', from: 520 * 2 ** ((eaten % 12) / 12), to: 900, time: 0.12, volume: 0.25 })
         dew = null; dew = free()
         if (!gold && eaten % 5 === 0) { const [gx, gy] = free(); gold = { x: gx, y: gy, t: 8 } }
+        ripples.push({ x: (x + 0.5) * C, y: (y + 0.5) * C, t: 0 })
         if (moths.length < 2 + Math.min(2, garden)) spawnMoth()
+        if (!golden && eaten >= 4) { // one golden moth in each garden, and it doesn't stay long
+          golden = true; spawnMoth()
+          Object.assign(moths[moths.length - 1], { gold: true, hue: '#ffd34d', life: 16 })
+          fx.word(W / 2, 40, 'A golden moth! Loop it', '#ffd34d', 18); ctx.audio.play('coin')
+        }
       }
       if (gold && x === gold.x && y === gold.y) { eat(x, y, 80, '#ffd34d'); gold = null; grow += 1; ctx.audio.play('coin') }
       for (const m of moths) {
@@ -157,7 +166,7 @@ export default {
         m.x = pick[0]; m.y = pick[1]
       }
       const eatenMoth = moths.find(m => m.x === x && m.y === y)
-      if (eatenMoth) { moths.splice(moths.indexOf(eatenMoth), 1); eat(x, y, 25, eatenMoth.hue); spawnMoth() }
+      if (eatenMoth) { moths.splice(moths.indexOf(eatenMoth), 1); eat(x, y, 25, eatenMoth.hue); if (!eatenMoth.gold) spawnMoth() }
       caught()
       if (eaten >= mode.goal) bloom()
     }
@@ -166,15 +175,17 @@ export default {
       lives--; fx.shake(0.7); ctx.audio.play('bighit', { volume: 0.6 }); ctx.input.rumble(0.8, 180)
       fx.burst((body[0][0] + 0.5) * C, (body[0][1] + 0.5) * C, '#ff8a70', 30)
       if (lives <= 0) return over()
-      const keep = eaten
-      setup(); eaten = keep; safe = 1.5; t = -0.8 // a breath before moving again
+      const keep = eaten, had = golden
+      setup(); eaten = keep; golden = had; safe = 1.5; t = -0.8 // a breath before moving again
     }
     function checkpoint() { data.garden = garden; data.score = score; data.diff = ctx.difficulty.id; record(data, ctx, score); ctx.save.commit() }
-    function begin(n, pts) { garden = n; score = pts; lives = mode.lives; eaten = 0; fx.clear(); flash = []; setup(); stage.repaint(); playing = true; t = -0.6; ctx.audio.song(SONG) }
+    function begin(n, pts) { garden = n; score = pts; lives = mode.lives; eaten = 0; fx.clear(); flash = []; setup(); stage.repaint(); beaten = bestWatch(data, ctx); playing = true; fx.banner(W / 2, H * 0.26, `Garden ${n + 1}`, data.moths ? `Gather ${mode.goal} dew` : 'Circle a moth with your tail to catch it', '#c4ff7e'); t = -0.6; ctx.audio.song(SONG) }
     function bloom() {
       playing = false
+      fx.confetti(W)
+      const stars = Math.max(1, Math.min(3, lives - mode.lives + 3))
       const bonus = lives * 150; score += bonus; garden++; checkpoint(); ctx.audio.play('win')
-      menus.show({ title: 'The garden blooms', stats: `${score} points, including ${bonus} for lives`, buttons: [{ label: `Garden ${garden + 1}`, primary: true, run: () => begin(garden, score) }] })
+      menus.show({ title: 'The garden blooms', stars, stats: `${score} points, including ${bonus} for lives`, buttons: [{ label: `Garden ${garden + 1}`, primary: true, run: () => begin(garden, score) }] })
     }
     function over() {
       playing = false; const best = record(data, ctx, score); data.score = 0; ctx.save.commit(); ctx.audio.play('lose')
@@ -223,6 +234,11 @@ export default {
       if (lean && lean !== stick) turn(lean)
       stick = lean
       safe -= dt
+      for (const m of moths) if (m.gold) m.life -= dt
+      moths = moths.filter(m => !m.gold || m.life > 0)
+      for (const r of ripples) r.t += dt
+      ripples = ripples.filter(r => r.t < 0.6)
+      if (beaten(score)) { fx.word(W / 2, H / 2, 'New best!', '#ffe27a', 24); ctx.audio.play('power', { volume: 0.5 }) }
       if (gold && (gold.t -= dt) <= 0) gold = null
       t += dt * (mode.rate + Math.min(3, garden * 0.35)) * (ctx.input.down('dash') ? 1.7 : 1)
       while (t >= 1 && playing) { t -= 1; tick() }
@@ -251,6 +267,7 @@ export default {
         g.fillStyle = col; g.beginPath(); g.moveTo(cx, cy - 10); g.bezierCurveTo(cx + 9, cy, cx + 8, cy + 9, cx, cy + 9); g.bezierCurveTo(cx - 8, cy + 9, cx - 9, cy, cx, cy - 10); g.fill()
         g.fillStyle = '#fff'; g.beginPath(); g.arc(cx - 2.5, cy + 1, 2.2, 0, 7); g.fill()
       }
+      for (const r of ripples) { g.strokeStyle = `rgba(143,233,255,${(0.6 - r.t) * 1.4})`; g.lineWidth = 2; g.beginPath(); g.arc(r.x, r.y, 8 + r.t * 60, 0, 7); g.stroke() }
       if (dew) drop(dew[0], dew[1], '#8fe9ff', Math.sin(clock * 5) * 3)
       if (gold && (gold.t > 2 || Math.sin(clock * 20) > 0)) drop(gold.x, gold.y, '#ffd34d', 6)
 
@@ -282,7 +299,12 @@ export default {
       for (const m of moths) {
         const k = playing ? f : 1, x = (lerp(m.px, m.x, k) + 0.5) * C, y = (lerp(m.py, m.y, k) + 0.5) * C + Math.sin(clock * 6 + m.x) * 2
         const flap = 0.35 + Math.abs(Math.sin(clock * 14 + m.y)) * 0.65
-        glow(g, x, y, 22, m.hue, 0.45)
+        glow(g, x, y, m.gold ? 38 : 22, m.hue, m.gold ? 0.85 : 0.45)
+        if (playing && !data.moths && m === moths[0]) { // until the first catch, show what to do
+          g.strokeStyle = 'rgba(255,226,122,.8)'; g.lineWidth = 2; g.setLineDash([7, 6]); g.lineDashOffset = -clock * 22
+          g.beginPath(); g.arc(x, y, 34, 0, 7); g.stroke(); g.setLineDash([])
+          g.fillStyle = '#ffe27a'; g.font = '700 12px B612, sans-serif'; g.textAlign = 'center'; g.fillText('loop me', x, y - 42)
+        }
         g.fillStyle = m.hue
         for (const s of [-1, 1]) { g.beginPath(); g.ellipse(x + s * 6 * flap, y - 3, 7 * flap, 6, s * 0.5, 0, 7); g.ellipse(x + s * 4.5 * flap, y + 4, 5 * flap, 4, -s * 0.5, 0, 7); g.fill() }
         g.fillStyle = '#4a3550'; g.beginPath(); g.ellipse(x, y, 2, 7, 0, 0, 7); g.fill()

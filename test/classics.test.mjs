@@ -2,6 +2,7 @@
 import test, { before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { resolve } from 'node:path'
+import { readFile } from 'node:fs/promises'
 import { chromium } from 'playwright'
 
 const FILE = 'file://' + resolve('dist/dev.html')
@@ -39,5 +40,26 @@ test('glowtail: closing a loop around a moth catches it and sheds some tail', as
     return dev.get()
   })
   assert.equal(out.moths, 1); assert.ok(out.score >= 100); assert.equal(out.length, 5)
+  assert.deepEqual(errors, []); await page.close()
+})
+
+test('shardfall: every panel is twelve wide and has something to break', async () => {
+  const src = await readFile('src/games/shardfall/index.js', 'utf8')
+  const levels = Function(`return ${src.slice(src.indexOf('const LEVELS = ') + 15, src.indexOf('\nfunction layout'))}`)()
+  assert.equal(levels.length, 18)
+  for (const [i, rows] of levels.entries()) {
+    for (const row of rows) assert.match(row, /^[.123spb]{12}$/, `panel ${i + 1}`)
+    assert.match(rows.join(''), /[123pb]/)
+  }
+})
+
+test('keystone: a piece can be held once, then swapped back', async () => {
+  const { page, errors } = await start('keystone')
+  const shot = () => page.evaluate(() => __shell.session.canvas.toDataURL())
+  await page.evaluate(() => __shell.step(150))
+  const before = await shot()
+  await page.keyboard.down('KeyC'); await page.evaluate(() => __shell.step(1)); await page.keyboard.up('KeyC')
+  await page.evaluate(() => __shell.step(1))
+  assert.notEqual(await shot(), before)
   assert.deepEqual(errors, []); await page.close()
 })

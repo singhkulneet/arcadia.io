@@ -69,7 +69,7 @@ export function glow(g, x, y, r, color, alpha = 1) {
 /** Sparks, shards, floating scores and screen shake. */
 export function createFx(ctx) {
   const parts = [], words = []
-  let trauma = 0, time = 0
+  let trauma = 0, time = 0, banner = null
   return {
     burst(x, y, color, n = 14, { speed = 140, grav = 260, size = 3.5, life = 0.7 } = {}) {
       n = Math.round(n * ctx.quality.particles)
@@ -78,10 +78,15 @@ export function createFx(ctx) {
         parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, t: life * (0.5 + Math.random() * 0.5), life, size: size * (0.5 + Math.random()), color, grav, rot: Math.random() * 6.283, spin: (Math.random() - 0.5) * 12 })
       }
     },
+    /** A title that sweeps in across the board, for the start of a level. */
+    banner(x, y, title, sub = '', color = '#ffe08a') { banner = { x, y, title, sub, color, t: 0 } },
+    /** Falling paper for a win. */
+    confetti(w) { for (let i = 0; i < 5; i++) this.burst(w * (i + 0.5) / 5, 40, ['#ff6fae', '#ffd34d', '#63e6a2', '#4fd8ff', '#a57bff'][i], 22, { speed: 190, grav: 180, life: 1.8, size: 4.5 }) },
     word(x, y, text, color = '#ffffff', size = 16) { words.push({ x, y, text, color, size, t: 1 }) },
     shake(a) { if (!ctx.settings.reducedMotion) trauma = Math.min(1, trauma + a) },
     update(dt) {
       time += dt; trauma = Math.max(0, trauma - dt * 2.4)
+      if (banner && (banner.t += dt) > 1.8) banner = null
       for (let i = parts.length - 1; i >= 0; i--) {
         const p = parts[i]
         p.t -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += p.grav * dt; p.vx *= 0.98; p.rot += p.spin * dt
@@ -106,9 +111,18 @@ export function createFx(ctx) {
         g.lineWidth = 3.5; g.strokeStyle = 'rgba(0,0,0,.65)'; g.strokeText(w.text, w.x, w.y)
         g.fillStyle = w.color; g.fillText(w.text, w.x, w.y)
       }
+      if (banner) {
+        const { x, y, title, sub, color, t } = banner
+        const slide = ctx.settings.reducedMotion ? 0 : Math.max(0, 1 - t / 0.25) ** 3 * -220 + Math.max(0, (t - 1.5) / 0.3) ** 2 * 220
+        g.globalAlpha = Math.max(0, Math.min(1, t / 0.15, (1.8 - t) / 0.3))
+        g.fillStyle = 'rgba(6,8,16,.72)'; g.fillRect(x - 150 + slide, y - 30, 300, sub ? 62 : 52)
+        g.fillStyle = color; g.fillRect(x - 150 + slide, y - 30, 300, 2); g.fillRect(x - 150 + slide, y + (sub ? 30 : 20), 300, 2)
+        g.font = '700 26px B612, sans-serif'; g.fillText(title, x + slide, sub ? y - 7 : y - 4)
+        if (sub) { g.font = '13px B612, sans-serif'; g.fillStyle = '#e6ecf5'; g.fillText(sub, x + slide, y + 17) }
+      }
       g.globalAlpha = 1
     },
-    clear() { parts.length = words.length = 0; trauma = 0 },
+    clear() { parts.length = words.length = 0; trauma = 0; banner = null },
   }
 }
 
@@ -156,13 +170,14 @@ export function createMenus(ctx, playSet = 'play') {
   return {
     get open() { return !!box },
     /** buttons: [{ label, sub, run, primary }] */
-    show({ title, text, stats, buttons }) {
+    show({ title, text, stats, stars, buttons }) {
       close()
       ctx.setControls('menu')
       const btn = b => h('button' + (b.primary ? '.primary' : ''), { onclick: () => { ctx.audio.play('confirm'); close(); ctx.setControls(playSet); b.run() } },
         h('b', b.label), b.sub ? h('div', { style: 'font-size:12px;opacity:.75;font-weight:400' }, b.sub) : null)
       const card = h('div', h('h2', { style: 'font-size:clamp(22px,6vh,34px)' }, title),
         text ? h('p.dimtext', { style: 'margin-top:6px' }, text) : null,
+        stars ? h('p', { style: 'margin-top:6px;font-size:30px;letter-spacing:6px;color:#ffd34d', 'aria-label': `${stars} of 3 stars` }, '★'.repeat(stars), h('span', { style: 'opacity:.22' }, '★'.repeat(3 - stars))) : null,
         stats ? h('p', { style: 'margin-top:8px;color:var(--lamp)' }, stats) : null,
         h('div.row', { style: 'margin-top:14px;justify-content:center' }, buttons.map(btn)))
       card.style.cssText = 'max-width:520px;max-height:100%;overflow:auto;background:rgba(17,22,33,.93);border:1px solid var(--line);border-radius:16px;padding:18px 22px;text-align:center'
@@ -177,6 +192,11 @@ export function createMenus(ctx, playSet = 'play') {
 }
 
 export const bestLine = (data, ctx) => `Best on ${ctx.difficulty.id}: ${(data.best[ctx.difficulty.id] || 0).toLocaleString('en')}`
+/** Call with the running score; true once, at the moment it passes an earlier best. */
+export function bestWatch(data, ctx) {
+  let target = data.best[ctx.difficulty.id] || 0
+  return score => { if (!target || score <= target) return false; target = 0; return true }
+}
 /** Records a high score; true when it beat the old one. */
 export function record(data, ctx, score) {
   if (score <= (data.best[ctx.difficulty.id] || 0)) return false
