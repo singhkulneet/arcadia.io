@@ -131,9 +131,9 @@ export function buildCraft(P) {
 
   // ---- wings
   const jetish = kind === 'bizjet' || kind === 'airliner' || kind === 'jet'
-  const taper = jetish ? 0.3 : kind === 'highwing' ? 0.82 : 0.55, cr = 2 * P.S / (b * (1 + taper)), ct = cr * taper
-  const half = b / 2, sweep = jetish ? half * (kind === 'jet' ? 0.42 : 0.48) : kind === 'twin' ? half * 0.06 : 0
-  const wingY = kind === 'highwing' ? f * 1.12 : kind === 'jet' ? f * 0.05 : -f * 0.55, dihedral = kind === 'highwing' ? 0.025 : kind === 'jet' ? -0.02 : 0.09
+  const taper = look.delta ? 0.1 : look.glider ? 0.4 : jetish ? 0.3 : kind === 'highwing' ? 0.82 : look.biplane ? 0.9 : 0.55, cr = 2 * P.S / (b * (1 + taper)) * (look.biplane ? 0.5 : 1), ct = cr * taper
+  const half = b / 2, sweep = look.delta ? half * 1.05 : jetish ? half * (kind === 'jet' ? 0.42 : 0.48) : kind === 'twin' ? half * 0.06 : 0
+  const wingY = look.high ? f * 0.92 : kind === 'highwing' ? f * 1.12 : kind === 'jet' ? f * 0.05 : -f * 0.55, dihedral = look.high ? -0.03 : kind === 'highwing' ? 0.025 : kind === 'jet' ? -0.02 : 0.09
   const wingZ = (kind === 'highwing' || kind === 'lowwing' ? -cr * 0.3 : kind === 'jet' ? -cr * 0.2 : -cr * 0.42 - sweep * 0.3)
   const inset = kind === 'highwing' ? 0 : f * 0.55
   for (const side of [1, -1]) {
@@ -148,6 +148,12 @@ export function buildCraft(P) {
     parts.lamps.push({ at: tipP.clone().add(V(side * 0.1, 0, -ct * 0.3)), color: side > 0 ? '#22ff55' : '#ff2a22', kind: 'nav' }, { at: tipP.clone().add(V(side * 0.1, 0, ct * 0.2)), color: '#ffffff', kind: 'strobe' })
 
     // ---- engines on the wings
+    if (look.biplane) { // a second wing above the first, joined by struts
+      const upY = wingY + f * 2.5, upZ = wingZ - cr * 0.45
+      add(panel({ root: V(0, upY, upZ), dir: V(side, 0.01, 0).normalize(), span: half, chord: cr, tip: ct, thick: 1.15 }), mPaint)
+      add(panel({ root: V(0, upY, upZ), dir: V(side, 0.01, 0).normalize(), span: half, chord: cr, tip: ct, thick: 1.15, s0: 0.97, s1: 1 }), mTrim)
+      for (const [sx, zz] of [[0.62, 0.2], [0.62, 0.75], [0.16, 0.3]]) { const lo = V(side * (inset + (half - inset) * sx), wingY + (half - inset) * sx * dihedral + 0.03, wingZ + cr * zz), hi = V(side * half * sx, upY, upZ + cr * zz), d = hi.clone().sub(lo), g = new THREE.CylinderGeometry(0.03, 0.03, d.length(), 5); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), d.clone().normalize())); g.translate((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, (lo.z + hi.z) / 2); add(g, mTrim) }
+    }
     const nacelle = (x, y, z, r, len, propR) => {
       const pts = P.engine === 'jet' ? [[0.86, 0], [1, 0.06], [1, 0.5], [0.86, 0.82], [0.6, 1]] : [[0.5, 0], [0.9, 0.1], [1, 0.4], [0.7, 0.85], [0.2, 1]]
       const g = new THREE.LatheGeometry(pts.map(([rr, t]) => new THREE.Vector2(rr * r, -t * len)), 14); g.rotateX(-Math.PI / 2); g.translate(x, y, z); add(g, P.engine === 'jet' ? mPaint : mPaint)
@@ -155,7 +161,8 @@ export function buildCraft(P) {
       else propeller(x, y, z - 0.05, propR)
     }
     if (kind === 'twin') { const s = 0.3, p = root.clone().addScaledVector(dir, (half - inset) * s); nacelle(p.x, p.y + 0.12, wingZ + sweep * s - cr * 0.55, f * 0.42, cr * 1.5, f * 1.25) }
-    if (kind === 'airliner') { const s = 0.31, p = root.clone().addScaledVector(dir, (half - inset) * s), r = f * 0.62; nacelle(p.x, p.y - r * 1.15, wingZ + sweep * s - r * 2.2, r, r * 3.4, 0); add(new THREE.BoxGeometry(0.22, r * 0.9, r * 2.2).translate(p.x, p.y - r * 0.35, wingZ + sweep * s - r * 0.3), mPaint) }
+    if (kind === 'airliner' && look.four) { const s = 0.6, p = root.clone().addScaledVector(dir, (half - inset) * s), r = f * 0.5; nacelle(p.x, p.y - r * 1.15, wingZ + sweep * s - r * 2.2, r, r * 3.4, 0); add(new THREE.BoxGeometry(0.2, r * 0.9, r * 2.2).translate(p.x, p.y - r * 0.35, wingZ + sweep * s - r * 0.3), mPaint) }
+    if (kind === 'airliner') { const s = look.four ? 0.3 : 0.31, p = root.clone().addScaledVector(dir, (half - inset) * s), r = f * 0.62; nacelle(p.x, p.y - r * 1.15, wingZ + sweep * s - r * 2.2, r, r * 3.4, 0); add(new THREE.BoxGeometry(0.22, r * 0.9, r * 2.2).translate(p.x, p.y - r * 0.35, wingZ + sweep * s - r * 0.3), mPaint) }
     if (kind === 'bizjet') { const r = f * 0.42, z = tailZ - L * 0.32; nacelle(side * (f * 0.9 + r * 0.95), f * 0.42, z, r, r * 4.2, 0); add(new THREE.BoxGeometry(r * 1.2, 0.12, r * 1.6).translate(side * (f * 0.8), f * 0.42, z + r * 2), mPaint) }
     if (kind === 'jet') { const z = nose + L * 0.38; add(new THREE.BoxGeometry(f * 0.5, f * 0.9, L * 0.2).translate(side * f * 1.0, f * 0.05, z + L * 0.1), mPaint); add(new THREE.PlaneGeometry(f * 0.46, f * 0.84).rotateY(Math.PI).translate(side * f * 1.0, f * 0.05, z - 0.01), mDark) }
   }

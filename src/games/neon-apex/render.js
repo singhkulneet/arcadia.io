@@ -21,13 +21,14 @@ void main(){
 const FS = `#version 300 es
 precision highp float;
 in vec3 vPos, vNor, vCol; in vec2 vUv; flat in int vMat; in float vAbove;
-uniform vec3 uCam, uFog, uPaint, uAccent; uniform float uDensity, uReflect, uBrake, uHalf, uSimple, uDim, uTime, uDay;
+uniform vec3 uCam, uFog, uPaint, uAccent; uniform float uDensity, uReflect, uBrake, uHalf, uSimple, uDim, uTime, uDay, uGhost;
 uniform vec3 uSun, uAmb, uSunDir;
 out vec4 o;
 float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
 float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
   return mix(mix(hash(i),hash(i+vec2(1,0)),f.x), mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x), f.y); }
 void main(){
+  if(uGhost > 0.5 && mod(floor(gl_FragCoord.x) + floor(gl_FragCoord.y), 2.0) < 0.5) discard;
   if(vAbove < 0.0) discard;      // only what stands above the road has a reflection
   vec3 n = normalize(vNor); vec3 toEye = uCam - vPos; float dist = length(toEye); vec3 v = toEye/dist;
   vec3 col = vCol; float alpha = 1.0; float fogK = 1.0;
@@ -422,6 +423,7 @@ export function createView(canvas) {
         gl.uniformMatrix4fv(main.u.uModel, false, c.model || model);
         gl.uniform1f(main.u.uMirrorY, mirror ? c.ground : -1000);
         gl.uniform3fv(main.u.uPaint, c.paint); gl.uniform1f(main.u.uBrake, c.brake);
+        gl.uniform1f(main.u.uGhost, c.ghost ? 1 : 0);
         const handle = !mirror && c.near ? c.near : c.handle;
         gl.bindVertexArray(handle.vao);
         gl.drawArrays(gl.TRIANGLES, 0, handle.count);

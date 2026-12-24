@@ -303,6 +303,41 @@ export function buildCity(track, opts = {}) {
   }
   extra.n = solid.count - extra.solid0;
 
+  // Race-day dressing: stands full of people by the start out in the country, and balloons on fair days.
+  const deco = { solid0: solid.count }, fan = rng(track.def.seed * 17 + 5);
+  const shirts = [[0.95, 0.3, 0.35], [0.2, 0.65, 0.95], [1, 0.8, 0.2], [0.35, 0.85, 0.45], [0.95, 0.95, 0.95], [0.75, 0.4, 0.95]];
+  if (!urban) {
+    for (let i = 4; i < 40; i += 6) {
+      const p = pts[((i % count) + count) % count];
+      if (p.y > 3) continue;
+      solid.base = p.y;
+      for (const side of [-1, 1]) for (let row = 0; row < 3; row++) {
+        const b = P(i, side * (half + 1.8 + row * 1.1), 0);
+        solid.box(b[0], p.y - 0.2, b[2], p.h, 1.1, 0.9 + row * 0.7, 5.6, [0.5, 0.52, 0.58], MAT.LIT);
+        for (let k = -2.4; k <= 2.4; k += 0.8) {
+          if (fan() < 0.2) continue;
+          solid.box(b[0] + p.tx * k, p.y + 0.7 + row * 0.7, b[2] + p.tz * k, p.h, 0.45, 0.55, 0.3, shirts[Math.floor(fan() * shirts.length)], MAT.LIT);
+          solid.box(b[0] + p.tx * k, p.y + 1.27 + row * 0.7, b[2] + p.tz * k, p.h, 0.26, 0.26, 0.26, [0.85, 0.62, 0.45], MAT.LIT);
+        }
+      }
+    }
+  }
+  if (set.day > 0.5 && !set.snow) {
+    for (let k = 0; k < 5; k++) {
+      const at = track.at(track.length * (k + 0.3) / 5, (k % 2 ? 1 : -1) * (50 + fan() * 60));
+      const y = 42 + fan() * 28, col = shirts[k % shirts.length];
+      solid.base = 0;
+      const rings = [[1.4, 0], [5.5, 5], [6.6, 9], [5, 13], [0.3, 15]];
+      for (let j = 0; j + 1 < rings.length; j++) for (let a = 0; a < 8; a++) {
+        const v = (r, yy, n) => [at.x + Math.cos(n / 8 * Math.PI * 2) * r, y + yy, at.z + Math.sin(n / 8 * Math.PI * 2) * r];
+        const [r0, y0] = rings[j], [r1, y1] = rings[j + 1];
+        solid.quad(v(r0, y0, a), v(r1, y1, a), v(r1, y1, a + 1), v(r0, y0, a + 1), a % 2 ? col : [0.95, 0.93, 0.86], MAT.LIT);
+      }
+      solid.box(at.x, y - 3, at.z, 0, 1.6, 1.3, 1.6, [0.45, 0.3, 0.18], MAT.LIT);
+    }
+  }
+  deco.n = solid.count - deco.solid0;
+
   // Start line: chequered strip and banner.
   const p0 = pts[0];
   road.base = solid.base = p0.y;
@@ -324,6 +359,7 @@ export function buildCity(track, opts = {}) {
   Object.assign(start, { x: p0.x, y: p0.y, z: p0.z, r: 40, roadN: 0, solidN: solid.count - start.solid0, groundN: 0 });
   chunks.push(start);
   if (extra.n) chunks.push({ road0: 0, solid0: extra.solid0, ground0: 0, roadN: 0, solidN: extra.n, groundN: 0, x: 0, y: 0, z: 0, r: 5000 });
+  if (deco.n) chunks.push({ road0: 0, solid0: deco.solid0, ground0: 0, roadN: 0, solidN: deco.n, groundN: 0, x: 0, y: 0, z: 0, r: 5000 });
   chunks.push({ road0: 0, solid0: 0, roadN: 0, solidN: 0, ground0: base.ground0, groundN: ground.count - base.ground0, x: 0, y: 0, z: 0, r: 5000 });
   return { road, solid, ground, chunks, lamps, pools, tunnel };
 }

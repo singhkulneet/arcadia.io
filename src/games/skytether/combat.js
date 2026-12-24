@@ -22,6 +22,15 @@ const MODE = [
   { tell: 0.48, tokens: 3, dmg: 1.6, rest: 0.85, window: 0.18, reach: 12, hp: 1.15 },
 ]
 
+// A charged canister: yank one and it flies at whoever is nearest.
+function barrelGeometry() {
+  return merge([
+    tube([[0, 0.34, 0.34], [0.1, 0.46, 0.46], [0.9, 0.46, 0.46], [1.0, 0.34, 0.34]], [0.38, 0.3, 0.34], 0, 12),
+    tube([[0.28, 0.485, 0.485], [0.4, 0.485, 0.485]], [1, 0.55, 0.15], 1, 12), tube([[0.62, 0.485, 0.485], [0.74, 0.485, 0.485]], [1, 0.55, 0.15], 1, 12),
+    tube([[1.0, 0.14, 0.14], [1.16, 0.1, 0.1]], [0.35, 1, 0.95], 1, 8),
+  ])
+}
+
 function droneGeometry() {
   const body = [0.34, 0.36, 0.44], rotor = [0.7, 0.74, 0.8]
   return merge([
@@ -44,6 +53,50 @@ export function createCombat(view, city, crowd, difficulty, mods) {
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), eu = new THREE.Euler(), vp = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), col = new THREE.Color()
   const hero = { hp: 100, max: 100, flow: 0, combo: 0, comboT: 0, attack: null, queued: false, hurtT: 0, noHit: 9, strikeHeld: 0, dodgeT: 0, dodgeKind: 0 }
   let slow = 0, clock = 0
+  const barrels = []
+  const barrelMesh = new THREE.InstancedMesh(barrelGeometry(), view.materials.body(), 8)
+  barrelMesh.frustumCulled = false; barrelMesh.count = 0; barrelMesh.setColorAt(0, new THREE.Color(1, 1, 1)); view.scene.add(barrelMesh)
+  hero.streak = 0; hero.streakT = 0; hero.best = 0
+
+  function setBarrels(home, n = 3) {
+    barrels.length = 0
+    const w = home.x1 - home.x0, d = home.z1 - home.z0
+    for (let i = 0; i < n; i++) {
+      const x = home.x0 + w * [0.15, 0.85, 0.3, 0.75][i % 4], z = home.z0 + d * [0.25, 0.4, 0.8, 0.85][i % 4]
+      barrels.push({ x, y: city.floorAt(x, z, home.y + 1), z, vx: 0, vy: 0, vz: 0, state: 'idle', t: 0, barrel: true, at: null })
+    }
+  }
+
+  function explode(b) {
+    b.state = 'gone'
+    emit('boom', { x: b.x, y: b.y + 0.5, z: b.z })
+    for (const e of enemies) if (alive(e) && Math.hypot(e.x - b.x, e.z - b.z) < 6.5 && Math.abs(centre(e) - b.y) < 7) {
+      damage(e, (e.d.boss ? 110 : 75) * (1 + 0.2 * mods.power), { from: b, heavy: true, launch: true, force: true })
+      if (alive(e) && !e.d.flies && e.type !== 'ashe') { e.stun = 2.6; e.state = 'dazed'; e.t = 0; e.disarmed = true }
+    }
+  }
+
+  function hurl(b) {
+    let best = null, bd = 34
+    for (const e of enemies) if (alive(e)) { const d = Math.hypot(e.x - b.x, e.z - b.z); if (d < bd) { bd = d; best = e } }
+    b.state = 'thrown'; b.t = 0; b.at = best
+    if (!best) { b.vy = 8 }
+  }
+
+  function stepBarrels(dt) {
+    for (const b of barrels) {
+      if (b.state !== 'thrown') continue
+      b.t += dt
+      const a = b.at
+      if (a && alive(a)) {
+        const ex = a.x - b.x, ey = centre(a) - b.y, ez = a.z - b.z, l = Math.hypot(ex, ey, ez) || 1
+        b.vx = ex / l * 32; b.vz = ez / l * 32; b.vy = ey / l * 32 + Math.max(0, l - 4) * 0.5 * (b.t < 0.2 ? 1 : 0)
+        if (l < 1.6) { explode(b); continue }
+      } else b.vy -= 25 * dt
+      b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt
+      if (b.t > 1.4 || city.floorAt(b.x, b.z, b.y + 0.6) > b.y) explode(b)
+    }
+  }
 
   const emit = (type, data) => events.push({ type, ...data })
 
@@ -99,6 +152,7 @@ export function createCombat(view, city, crowd, difficulty, mods) {
     }
     if (e.d.boss && e.stun <= 0) amount *= difficulty.level === 0 ? 0.85 : 0.55
     e.hp -= amount; e.flash = 0.12; e.alerted = true
+    hero.streak++; hero.streakT = 3.6; hero.best = Math.max(hero.best, hero.streak)
     emit('hit', { x: e.x, y: centre(e), z: e.z, heavy: !!o.heavy })
     if (e.hp <= 0) return defeat(e, o)
     const big = e.d.boss || e.type === 'heavy'
@@ -112,11 +166,12 @@ export function createCombat(view, city, crowd, difficulty, mods) {
     e.hp = 0; e.gone = 0; e.stun = 0
     if (e.state !== 'bound') { e.state = 'ko'; e.vy = e.d.flies ? 0 : 6; const h = o.from; if (h) { const a = Math.atan2(e.x - h.x, e.z - h.z); e.vx = Math.sin(a) * 7; e.vz = Math.cos(a) * 7 } }
     emit('ko', { x: e.x, y: centre(e), z: e.z, enemy: e })
+    if (o.from && !enemies.some(alive)) emit('finisher', { enemy: e })
   }
 
   function hurtHero(h, amount, fx, fz) {
     if (h.iframes > 0 || hero.hp <= 0 || h.mode === 'down') return false
-    hero.hp -= amount * M.dmg * (1 - mods.armor); hero.noHit = 0; hero.combo = 0; hero.attack = null
+    hero.hp -= amount * M.dmg * (1 - mods.armor); hero.noHit = 0; hero.combo = 0; hero.attack = null; hero.streak = 0
     h.iframes = 0.7
     emit('hurt', { amount })
     const a = Math.atan2(h.x - fx, h.z - fz)
@@ -134,6 +189,12 @@ export function createCombat(view, city, crowd, difficulty, mods) {
   }
 
   function strike(h, c) {
+    // from high up, a strike becomes a ground slam onto whoever is below
+    if ((h.mode === 'air' || h.mode === 'swing' || h.mode === 'wall') && h.y - city.floorAt(h.x, h.z, h.y) > 5.5) {
+      let best = null, bd = 18
+      for (const e of enemies) if (alive(e) && !e.d.flies && e.y < h.y - 4) { const d = Math.hypot(e.x - h.x, e.z - h.z); if (d < bd) { bd = d; best = e } }
+      if (best) { startAttack(h, 'slam', best); h.iframes = Math.max(h.iframes, 0.6); emit('swipe', {}); return }
+    }
     if (hero.comboT <= 0) hero.combo = 0
     const t = target(h, c.moving ? c.dx : c.fx, c.moving ? c.dz : c.fz, M.reach)
     const step = hero.combo % 4
@@ -146,7 +207,16 @@ export function createCombat(view, city, crowd, difficulty, mods) {
 
   /** Tether button with an enemy in reach: tie up the dazed, otherwise yank. Returns false to leave it for zipping. */
   function tether(h, c) {
-    const t = target(h, c.moving ? c.dx : c.fx, c.moving ? c.dz : c.fz, 30)
+    const dx = c.moving ? c.dx : c.fx, dz = c.moving ? c.dz : c.fz
+    const t = target(h, dx, dz, 30)
+    // a canister that lines up better than any enemy is what the player means
+    const score = o => { const ex = o.x - h.x, ez = o.z - h.z, l = Math.hypot(ex, ez) || 1; return l * (1.6 - (ex * dx + ez * dz) / l * 0.8) }
+    const b = barrels.filter(b => b.state === 'idle' && Math.hypot(b.x - h.x, b.z - h.z) < 22 && Math.abs(b.y - h.y) < 10).sort((a, b) => score(a) - score(b))[0]
+    if (b && enemies.some(alive) && (!t || (score(b) < score(t) * 0.75 && t.stun <= 0 && t.state !== 'windup' && t.state !== 'swoop' && t.state !== 'overload'))) {
+      startAttack(h, 'hurl', null, { barrel: b })
+      emit('yank', { to: b })
+      return true
+    }
     if (!t) return false
     const ex = t.x - h.x, ez = t.z - h.z
     if ((ex * c.fx + ez * c.fz) / (Math.hypot(ex, ez) || 1) < 0.1 && Math.hypot(ex, ez) > 12) return false
@@ -246,17 +316,33 @@ export function createCombat(view, city, crowd, difficulty, mods) {
           if (hero.queued) strike(h, c)
           else { hero.attack = null; setMode(h, h.y > floor + 0.2 ? 'air' : 'ground') }
         }
-      } else { // yank, bind, pulse
+      } else if (a.kind === 'slam') {
+        a.t += dt
+        const e = a.target
+        if (e && a.t < 0.7) { h.vx = (e.x - h.x) * 5; h.vz = (e.z - h.z) * 5; h.yaw = Math.atan2(e.x - h.x, e.z - h.z) }
+        h.vy = a.t < 0.1 ? 4 : -60
+        const sp = Math.hypot(h.vx, h.vz); if (sp > 30) { h.vx *= 30 / sp; h.vz *= 30 / sp }
+        h.iframes = Math.max(h.iframes, 0.2)
+        if (!a.hit && (h.y - floor < 0.3 || a.t > 1.2)) {
+          a.hit = true
+          emit('pulse', { x: h.x, y: h.y, z: h.z, small: true })
+          for (const o of enemies) if (alive(o) && Math.hypot(o.x - h.x, o.z - h.z) < 7.5 && Math.abs(o.y - h.y) < 4) damage(o, (o.d.boss ? 55 : 40) * (1 + 0.28 * mods.power), { from: h, heavy: true, launch: true, force: true })
+          hero.attack = null; h.vx = h.vz = 0; h.vy = 0; h.landT = 0.3; setMode(h, 'ground')
+        }
+      } else { // yank, hurl, bind, pulse
         a.t += dt; h.vx *= 0.85; h.vz *= 0.85; h.vy = h.y > floor + 0.2 ? Math.max(h.vy - 10 * dt, -2) : 0
         if (t) h.yaw = Math.atan2(t.x - h.x, t.z - h.z)
-        if (a.kind === 'pulse' && !a.hit && a.t > 0.18) {
+        if (a.kind === 'hurl') {
+          h.yaw = Math.atan2(a.barrel.x - h.x, a.barrel.z - h.z)
+          if (!a.hit && a.t > 0.14) { a.hit = true; hurl(a.barrel) }
+        } else if (a.kind === 'pulse' && !a.hit && a.t > 0.18) {
           a.hit = true
           emit('pulse', { x: h.x, y: h.y, z: h.z })
           for (const e of enemies) if (alive(e) && Math.hypot(e.x - h.x, e.z - h.z) < 13 && Math.abs(e.y - h.y) < 9) {
             damage(e, e.d.boss ? 80 : 65, { from: h, heavy: true, force: true, launch: true })
             if (alive(e) && !e.d.flies) { e.stun = 3; e.state = 'dazed'; e.t = 0 }
           }
-        } else if (a.kind !== 'pulse' && !a.hit && a.t > 0.12) {
+        } else if ((a.kind === 'yank' || a.kind === 'bind') && !a.hit && a.t > 0.12) {
           a.hit = true
           if (t) {
             if (a.kind === 'bind') { t.state = 'bound'; t.hp = 0; t.gone = 0; hero.flow = Math.min(100, hero.flow + 10 * mods.flow); emit('bind', { x: t.x, y: t.y, z: t.z, enemy: t }); emit('ko', { x: t.x, y: centre(t), z: t.z, enemy: t }) }
@@ -449,6 +535,7 @@ export function createCombat(view, city, crowd, difficulty, mods) {
     const scale = slow > 0 ? 0.35 : 1
     slow -= dt
     hero.comboT -= dt; hero.noHit += dt
+    if (hero.streakT > 0 && (hero.streakT -= dt) <= 0) hero.streak = 0
     if (hero.hp > 0 && h.mode !== 'down') {
       const [rate, wait] = difficulty.mix([[10, 2.2], [3.5, 5], [1.2, 8]])
       if (hero.noHit > wait) hero.hp = Math.min(hero.max, hero.hp + rate * dt)
@@ -457,12 +544,14 @@ export function createCombat(view, city, crowd, difficulty, mods) {
     const tokens = { melee: M.tokens, shot: M.tokens }
     for (const e of enemies) if (alive(e) && (e.state === 'windup' || e.state === 'strike')) tokens[e.attackKind === 'shot' ? 'shot' : 'melee']--
     for (const e of enemies) stepEnemy(e, h, edt, tokens)
+    stepBarrels(edt)
     for (let i = enemies.length - 1; i >= 0; i--) if (!alive(enemies[i]) && enemies[i].gone > (enemies[i].state === 'bound' ? 14 : 4)) enemies.splice(i, 1)
     for (let i = bolts.length - 1; i >= 0; i--) {
       const b = bolts[i]
       b.life -= edt; b.x += b.vx * edt; b.y += b.vy * edt; b.z += b.vz * edt
       if (Math.hypot(b.x - h.x, b.y - h.y - 1, b.z - h.z) < 1.1 && hurtHero(h, b.dmg, b.x - b.vx, b.z - b.vz)) b.life = 0
       if (city.floorAt(b.x, b.z, b.y + 0.5) > b.y) b.life = 0
+      for (const k of barrels) if (k.state === 'idle' && Math.hypot(b.x - k.x, b.y - k.y - 0.5, b.z - k.z) < 0.8) { b.life = 0; explode(k) }
       if (b.life <= 0) bolts.splice(i, 1)
     }
     for (let i = shocks.length - 1; i >= 0; i--) {
@@ -515,13 +604,23 @@ export function createCombat(view, city, crowd, difficulty, mods) {
       r.apply(p, dt, e.state === 'strike' ? 28 : 12)
       r.root.position.set(e.x, e.y, e.z); r.root.rotation.set(0, e.yaw, 0)
       r.root.scale.setScalar(e.d.scale * (0.3 + 0.7 * a))
-      crowd.add(r, e.d, e.flash > 0)
+      crowd.add(r, e.d, e.flash > (e.hp > 0 ? 0 : 0.08))
       if (e.state === 'bound' && nw < wraps.length) { // tether loops
         const pts = []
         for (let i = 0; i < 40; i++) { const k = i / 39, an = k * 22; pts.push({ x: e.x + Math.cos(an) * 0.34 * e.d.scale, y: e.y + 0.15 + k * 1.5 * e.d.scale, z: e.z + Math.sin(an) * 0.34 * e.d.scale }) }
         wraps[nw++].set(pts, camera, 0.07, a * 0.9)
       }
     }
+    let nb = 0
+    for (const b of barrels) {
+      if (b.state === 'gone') continue
+      eu.set(b.state === 'thrown' ? b.t * 11 : 0, 0, b.state === 'thrown' ? b.t * 7 : 0); q.setFromEuler(eu)
+      barrelMesh.setMatrixAt(nb, m4.compose(vp.set(b.x, b.y, b.z), q, one.setScalar(1)))
+      barrelMesh.setColorAt(nb, col.setRGB(1, 1, 1, THREE.LinearSRGBColorSpace))
+      if (b.state === 'idle') view.shadows.add(b.x, b.y, b.z, 0.7)
+      nb++
+    }
+    barrelMesh.count = nb; barrelMesh.instanceMatrix.needsUpdate = true; barrelMesh.instanceColor.needsUpdate = true
     droneMesh.count = nd; droneMesh.instanceMatrix.needsUpdate = true; droneMesh.instanceColor.needsUpdate = true
     for (let i = nw; i < wraps.length; i++) wraps[i].hide()
     boltTrails.forEach((r, i) => {
@@ -532,8 +631,8 @@ export function createCombat(view, city, crowd, difficulty, mods) {
     for (const s of shocks) view.rings.add(s.x, s.y, s.z, s.r, [1, 0.5, 0.2])
     // lines to a yanked or bound enemy
     const a = hero.attack
-    if (a && a.target && (a.kind === 'yank' || a.kind === 'bind' || (!a.reached && a.travel > 0.06))) {
-      const e = a.target, end = v3(e.x, centre(e), e.z), k = a.kind === 'yank' || a.kind === 'bind' ? clamp(a.t / 0.12, 0, 1) : 1
+    if (a && ((a.target && (a.kind === 'yank' || a.kind === 'bind' || (!a.reached && a.travel > 0.06))) || (a.kind === 'hurl' && a.barrel.state !== 'gone'))) {
+      const e = a.target, end = a.barrel ? v3(a.barrel.x, a.barrel.y + 0.5, a.barrel.z) : v3(e.x, centre(e), e.z), k = a.kind === 'yank' || a.kind === 'bind' || a.kind === 'hurl' ? clamp(a.t / 0.12, 0, 1) : 1
       tethers.forEach((r, i) => {
         const from = hand(i)
         const pts = []
@@ -543,7 +642,7 @@ export function createCombat(view, city, crowd, difficulty, mods) {
     } else tethers.forEach(r => r.hide())
   }
 
-  function clear() { enemies.length = 0; bolts.length = 0; shocks.length = 0; hero.attack = null; slow = 0 }
+  function clear() { enemies.length = 0; bolts.length = 0; shocks.length = 0; barrels.length = 0; hero.attack = null; slow = 0 }
 
-  return { enemies, bolts, shocks, events, hero, spawn, control, stepHeroCombat, step, draw, clear, damage, alive: () => enemies.filter(alive), get slow() { return slow > 0 } }
+  return { enemies, bolts, shocks, events, hero, spawn, barrels, setBarrels, slowmo: s => { slow = Math.max(slow, s) }, control, stepHeroCombat, step, draw, clear, damage, alive: () => enemies.filter(alive), get slow() { return slow > 0 } }
 }

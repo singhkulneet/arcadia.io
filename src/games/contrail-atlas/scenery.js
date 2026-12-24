@@ -200,10 +200,10 @@ export class Scenery {
     const block = (x, z, w, h, d, ry, tint, sd = rnd()) => blocks.push({ x, z, y: world.surface(x, z) - 8, w, h: h + 8, d, ry, tint, sd })
 
     // ---- towns
-    const budget = [900, 1800, 3200, 5200][quality.level], weight = world.cities.reduce((a, c) => a + c.n * c.r * (0.25 + c.tall / 110), 0) || 1
+    const budget = [1500, 3000, 5200, 8000][quality.level], weight = world.cities.reduce((a, c) => a + c.n * c.r * (0.25 + c.tall / 110), 0) || 1
     world.cities.forEach((c, ci) => {
-      if (c.tall < 20 && c.r > 2000) return // suburbs are drawn on the ground only
-      const n = Math.round(budget * c.n * c.r * (0.25 + c.tall / 110) / weight), turn = (ci * 0.7 + 0.35) % 1.5, cs = Math.cos(turn), sn = Math.sin(turn), pitch = c.tall > 100 ? 78 : 58
+      const low = c.tall < 20 && c.r > 2000 // suburbs: scattered houses
+      const n = Math.round(budget * c.n * c.r * (0.25 + c.tall / 110) / weight * (low ? 0.6 : 1)), turn = (ci * 0.7 + 0.35) % 1.5, cs = Math.cos(turn), sn = Math.sin(turn), pitch = c.tall > 100 ? 78 : 58
       const used = new Set()
       for (let i = 0, tries = 0; i < n && tries < n * 6; tries++) {
         const a = rnd() * 6.283, rr = Math.pow(rnd(), 1.15) * c.r * 0.95, gx = Math.round(Math.cos(a) * rr / pitch), gz = Math.round(Math.sin(a) * rr / pitch), key = gx + ',' + gz

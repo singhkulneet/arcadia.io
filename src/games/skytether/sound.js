@@ -26,7 +26,7 @@ const BOSS = {
 }
 
 export function createSound(audio) {
-  let wind = null, current = null
+  let wind = null, current = null, wet = null
   const s = (o) => audio.synth(o)
   function ensureWind() {
     const c = audio.ctx
@@ -40,7 +40,22 @@ export function createSound(audio) {
     src.connect(filter); filter.connect(gain); gain.connect(audio.sfx); src.start()
     wind = { src, filter, gain }
   }
+  function ensureRain() {
+    if (wet || !wind) return
+    const c = audio.ctx, src = c.createBufferSource(), filter = c.createBiquadFilter(), gain = c.createGain()
+    const len = c.sampleRate, buf = c.createBuffer(1, len, c.sampleRate), d = buf.getChannelData(0)
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (Math.random() < 0.002 ? 1 : 0.35)
+    src.buffer = buf; src.loop = true; filter.type = 'highpass'; filter.frequency.value = 1800; gain.gain.value = 0
+    src.connect(filter); filter.connect(gain); gain.connect(audio.sfx); src.start()
+    wet = { src, gain, level: 0 }
+  }
   return {
+    rain(level) {
+      if (!level && !wet) return
+      ensureRain()
+      if (wet && wet.level !== level) { wet.level = level; wet.gain.gain.setTargetAtTime(level * 0.11, audio.ctx.currentTime, 0.6) }
+    },
+    thunder() { s({ noise: 1, time: 1.8, volume: 0.45, filter: [420, 60] }); s({ type: 'sine', from: 70, to: 30, time: 1.3, volume: 0.25 }) },
     music(kind) {
       const def = kind === 'boss' ? BOSS : kind === 'fight' ? FIGHT : EXPLORE
       if (current !== def) { current = def; audio.song(def) }
@@ -63,6 +78,6 @@ export function createSound(audio) {
     zap() { s({ type: 'sawtooth', from: 220, to: 1500, time: 0.2, volume: 0.1, filter: 3000 }) },
     bind() { for (let i = 0; i < 4; i++) s({ type: 'triangle', from: 500 + i * 220, time: 0.09, volume: 0.16, delay: i * 0.05 }) },
     ring() { s({ type: 'triangle', from: 988, time: 0.1, volume: 0.2 }); s({ type: 'triangle', from: 1480, time: 0.3, volume: 0.18, delay: 0.06 }) },
-    destroy() { if (wind) { wind.src.stop(); wind.gain.disconnect(); wind = null } },
+    destroy() { if (wet) { wet.src.stop(); wet.gain.disconnect(); wet = null } if (wind) { wind.src.stop(); wind.gain.disconnect(); wind = null } },
   }
 }

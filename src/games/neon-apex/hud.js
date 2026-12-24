@@ -12,7 +12,9 @@ export function createHud(root) {
     <div class="na-br"><div class="na-speed"><span data-k="speed"></span><small>km/h</small></div><div class="na-bar"><i data-k="nitro"></i></div></div>
     <div class="na-item" data-k="item"><b data-k="itemName"></b><small data-k="itemHint"></small></div>
     <div class="na-drift" data-k="drift"></div>
-    <div class="na-msg" data-k="msg"></div>`;
+    <div class="na-msg" data-k="msg"></div>
+    <div class="na-radio" data-k="radio"><b data-k="radioName"></b><span data-k="radioText"></span></div>
+    <div class="na-lamps" data-k="lamps"><i></i><i></i><i></i></div>`;
   root.appendChild(el);
   const n = {};
   el.querySelectorAll('[data-k]').forEach(e => (n[e.dataset.k] = e));
@@ -20,7 +22,7 @@ export function createHud(root) {
   const text = (k, v) => { if (last[k] !== v) { last[k] = v; n[k].textContent = v; } };
   const width = (k, v) => { const w = Math.round(v * 100); if (last[k] !== w) { last[k] = w; n[k].style.transform = `scaleX(${w / 100})`; } };
   const map = n.map.getContext('2d');
-  let path = null, toMap = null, msgT = 0, tick = 0;
+  let path = null, toMap = null, msgT = 0, tick = 0, radioT = 0;
 
   function setTrack(track) {
     const xs = track.pts.map(p => p.x), zs = track.pts.map(p => p.z);
@@ -34,7 +36,12 @@ export function createHud(root) {
   }
 
   return {
-    setTrack(track) { setTrack(track); msgT = 0; text('msg', ''); },
+    setTrack(track) { setTrack(track); msgT = 0; text('msg', ''); radioT = 0; n.radio.className = 'na-radio'; },
+    radio(name, line, color) {
+      radioT = 2.8; text('radioName', name); text('radioText', line);
+      n.radio.style.setProperty('--c', '#' + color.toString(16).padStart(6, '0'));
+      n.radio.className = 'na-radio on';
+    },
     show(v) { el.style.display = v ? '' : 'none'; },
     message(s, secs = 1.6) { msgT = secs; text('msg', s); },
     update(race, dt, itemKey) {
@@ -45,6 +52,13 @@ export function createHud(root) {
       if (last.itemClass !== itemClass) { last.itemClass = itemClass; n.item.className = itemClass; }
       text('itemName', held ? held.name : '');
       text('itemHint', held ? held.hint + (itemKey ? ` · ${itemKey}` : '') : '');
+      if (radioT > 0 && (radioT -= dt) <= 0) n.radio.className = 'na-radio';
+      // Start lamps: one red per second of the countdown, then all green.
+      const lit = race.time > 0.8 ? -1 : race.time >= 0 ? 4 : Math.max(0, Math.min(3, Math.floor(race.time + 4)));
+      if (last.lit !== lit) {
+        last.lit = lit; n.lamps.className = lit < 0 ? 'na-lamps' : 'na-lamps on';
+        [...n.lamps.children].forEach((l, i) => (l.className = lit === 4 ? 'green' : i < lit ? 'red' : ''));
+      }
       text('speed', String(Math.round(Math.abs(p.speed) * 3.6)));
       width('nitro', p.nitro);
       text('time', fmtTime(Math.max(0, race.time)));
@@ -53,6 +67,7 @@ export function createHud(root) {
       text('lap', race.type === 'knockout' ? `Last place out in ${Math.max(0, Math.ceil(race.knockIn))}s` : race.type === 'pursuit' ? `Escape ${Math.max(0, Math.ceil((race.laps * race.track.length - p.prog) / 100) / 10).toFixed(1)} km` : `Lap ${Math.min(laps, Math.max(1, Math.floor(p.prog / race.track.length) + 1))}/${laps}`);
       if (race.type === 'drift') text('pos', `${race.drift.score.toLocaleString('en')} / ${race.target.toLocaleString('en')}`);
       else if (race.type === 'pursuit') text('pos', 'PURSUIT');
+      else if (race.type === 'trial') text('pos', race.ghostTime ? 'Ghost ' + fmtTime(race.ghostTime) : 'Set a lap');
       else text('pos', `${position(race)} / ${race.rivals.length + 1}`);
       const integ = race.type === 'pursuit';
       if (last.integOn !== integ) { last.integOn = integ; n.integWrap.style.display = integ ? '' : 'none'; }

@@ -14,7 +14,8 @@ export function createHud(ctx, city) {
   const hintEl = h('div.sk-hint', { hidden: true })
   const bossName = h('div'), bossBar = bar('x'), boss = h('div.sk-boss', { hidden: true }, bossName, bossBar.el)
   const banner = h('div.sk-banner', { hidden: true })
-  const root = h('div.sk-hud', h('div.sk-bars', hp.el, flow.el, flowText), obj, map, mark, boss, talk, hintEl, banner)
+  const comboN = h('b'), comboW = h('span'), combo = h('div.sk-combo', { hidden: true }, comboN, comboW)
+  const root = h('div.sk-hud', h('div.sk-bars', hp.el, flow.el, flowText), obj, map, mark, boss, talk, hintEl, combo, banner)
   ctx.ui.append(root)
 
   // the street plan, drawn once: north up, 0.3 px per metre
@@ -47,6 +48,8 @@ export function createHud(ctx, city) {
         line += dt
         if (line > 2.2 + text.length * 0.045) { queue.shift(); line = 0; if (!queue.length) talk.hidden = true }
       } else talk.hidden = true
+      const n = state.streak || 0
+      put('combo', n >= 3 ? n : 0, x => { combo.hidden = !x; comboN.textContent = x + ' hits'; comboW.textContent = x >= 20 ? 'Unstoppable' : x >= 12 ? 'Brilliant' : x >= 7 ? 'Stylish' : 'Nice' })
       put('hp', Math.round(state.hp), x => hp.set(x / state.max))
       put('flow', Math.round(state.flow), x => { flow.set(x / 100); flow.el.classList.toggle('full', x >= 100) })
       const full = state.flow >= 100 ? (ctx.input.device === 'touch' ? 'Hold Strike: Pulse' : `Hold ${ctx.input.hint('strike')}: Pulse`) : ''

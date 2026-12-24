@@ -19,7 +19,7 @@ import * as THREE from 'three'
 const D = Math.PI / 180
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v
 const newCareer = () => ({ flights: 0, landings: 0, smooth: 0, bestLanding: 0, places: [], km: 0, gates: 0, tours: 0, lukla: 0, night: 0, topSpeed: 0, topAlt: 0, crashes: 0 })
-const newSave = () => ({ plane: 'finch', place: 'sf', time: 'morning', weather: 'fair', begin: 'runway', cam: 'chase', invert: false, auto: true, hints: 0, stars: {}, career: newCareer() })
+const newSave = () => ({ full: false, plane: 'finch', place: 'sf', time: 'morning', weather: 'fair', begin: 'runway', cam: 'chase', invert: false, auto: true, hints: 0, stars: {}, career: newCareer() })
 const totalStars = d => Object.values((d && d.stars) || {}).reduce((a, b) => a + (b || 0), 0)
 const WIND = [0.3, 0.8, 1.25].map(k => ({ k }))
 const RATES = [1, 2, 4, 8], WARP = [60, 240, 900, 3200, 12000]
@@ -37,6 +37,8 @@ const controls = {
         cam: { keys: ['KeyC'], pad: ['B'], label: 'Change the view' },
         ap: { keys: ['KeyZ'], pad: ['RB'], label: 'Autopilot: hold heading and height' },
         rate: { keys: ['KeyT'], pad: ['LB'], label: 'Make time run faster' },
+        yawLeft: { keys: ['KeyQ'], label: 'Rudder left' },
+        yawRight: { keys: ['KeyE'], label: 'Rudder right' },
       },
       axes: {
         roll: { neg: ['ArrowLeft'], pos: ['ArrowRight'], pad: 'LX', label: 'Bank left and right' },
@@ -46,7 +48,7 @@ const controls = {
       },
       touch: {
         left: { type: 'stick', x: 'roll', y: 'pitch' },
-        right: [{ action: 'powerUp', label: 'Power +', size: 'l' }, { action: 'powerDown', label: 'Power −', size: 'l' }, { action: 'brake', label: 'Brake' }],
+        right: [{ action: 'powerUp', label: 'Power +', size: 'l' }, { action: 'powerDown', label: 'Power −', size: 'l' }, { action: 'brake', label: 'Brake' }, { action: 'yawLeft', label: '◄ Yaw', size: 's' }, { action: 'yawRight', label: 'Yaw ►', size: 's' }],
         look: true,
       },
     },
@@ -71,6 +73,8 @@ async function create(ctx) {
   const view = new View(ctx)
   const sound = createSound(ctx.audio)
   const aid = { get level() { return ctx.difficulty.assist } }
+  // full control: the stick rolls and pitches as far as you like, with nothing levelling the wings for you
+  const flyAid = { get level() { return save.full ? Math.min(ctx.difficulty.assist, 0.44) : ctx.difficulty.assist } }
   const windy = ctx.difficulty.mix(WIND)
   const hash = new URLSearchParams(location.hash.slice(1))
 
@@ -122,7 +126,7 @@ async function create(ctx) {
     if (mode !== 'menu') { toMenu(); busy = true; try { await demo() } finally { busy = false } }
     if (name === 'title') return screens.title(save, totalStars(save), nextMission())
     if (name === 'missions') return screens.missions(save, openFor)
-    if (name === 'help') return screens.help(save.invert, () => { save.invert = !save.invert; ctx.save.commit(); go('help') })
+    if (name === 'help') return screens.help(save.invert, () => { save.invert = !save.invert; ctx.save.commit(); go('help') }, save.full, () => { save.full = !save.full; ctx.save.commit(); go('help') })
     if (name === 'hangar') return screens.hangar(save, totalStars(save), async id => { save.plane = id; ctx.save.commit(); busy = true; try { await demo(save.place, id) } finally { busy = false } go('hangar') })
     if (name === 'brief') {
       const m = missionById(arg), planes = unlocked().filter(p => fits(m, p))
@@ -148,14 +152,14 @@ async function create(ctx) {
       view.setSky(TIMES.find(t => t.id === o.time) || TIMES[1], WEATHER.find(t => t.id === o.weather) || WEATHER[1])
       view.setWorld(world); view.setPlane(P)
       const a = world.airports[0], wx = view.weather
-      flight = new Flight({ world, plane: P, aid, random: seeded((Date.now() ^ (save.career.flights * 7919)) >>> 0), auto: save.auto, wind: { from: (a.heading + 25 + save.career.flights * 37) % 360, speed: wx.wind * windy.k, gust: wx.gust * windy.k } })
+      flight = new Flight({ world, plane: P, aid: flyAid, random: seeded((Date.now() ^ (save.career.flights * 7919)) >>> 0), auto: save.auto, wind: { from: (a.heading + 25 + save.career.flights * 37) % 360, speed: wx.wind * windy.k, gust: wx.gust * windy.k } })
       if (o.begin === 'runway') flight.onRunway(a); else if (o.begin === 'final') flight.onFinal(a, def && def.dist ? def.dist : 6000)
       else flight.inAir({ x: a.x, z: a.z, alt: a.elev + 700, heading: a.rad, speed: flight.vs0 * 1.8 })
       mission = def ? new Mission(def, world, flight) : null
       if (def && o.begin === 'air') startAir(flight, mission, a)
       pilot = new Pilot(flight)
       power = flight.input.throttle; stick.x = stick.y = 0; ap = false; rate = 0; over = false; endIn = 0; cruise = null; lastStep = -1; lastGate = -1; landedFree = null
-      opt = o; mode = 'flight'
+      opt = o; mode = 'flight'; flight.autoAlways = save.full && save.auto
       view.mode = save.cam; view.orbit.yaw = view.orbit.pitch = 0; view.orbit.idle = 9; view.fwd.set(flight.f[0], 0, flight.f[2])
       save.career.flights++
       if (!save.career.places.includes(o.place)) save.career.places.push(o.place)
@@ -290,7 +294,7 @@ async function create(ctx) {
       if (rate && !f.onGround && f.agl < 60) { rate = 0; hud.note('Back to normal time near the ground', 2.5) }
       const n = f.crashed ? 1 : RATES[rate]
       for (let i = 0; i < n; i++) {
-        if (ap) { pilot.update(); power = f.input.throttle } else { f.input.roll = stick.x; f.input.pitch = stick.y; f.input.yaw = inp.axis('rudder'); f.input.throttle = power; f.input.brake = inp.value('brake') }
+        if (ap) { pilot.update(); power = f.input.throttle } else { f.input.roll = stick.x; f.input.pitch = stick.y; f.input.yaw = clamp(inp.axis('rudder') + inp.value('yawRight') - inp.value('yawLeft'), -1, 1); f.input.throttle = power; f.input.brake = inp.value('brake') }
         const gearWas = f.input.gear, flapWas = f.input.flaps
         f.step()
         if (f.input.gear !== gearWas) sound.gear(); if (f.input.flaps !== flapWas) sound.flaps()
@@ -366,6 +370,7 @@ async function create(ctx) {
       if (mode === 'menu' || over) return []
       const items = [{ label: 'Restart flight', run() { start({ ...opt, place: mission ? mission.def.place : opt.place }) } }]
       items.push({ label: save.invert ? 'Stick: push forward to climb' : 'Stick: pull back to climb', run() { save.invert = !save.invert } })
+      items.push({ label: save.full ? 'Controls: full (free roll, loops)' : 'Controls: assisted (wings level themselves)', run() { save.full = !save.full; if (flight) flight.autoAlways = save.full && save.auto } })
       items.push({ label: save.auto ? 'Wheels and flaps: automatic' : 'Wheels and flaps: by hand', run() { save.auto = !save.auto; if (flight) flight.auto = save.auto } })
       if (!mission && mode === 'flight' && flight && !flight.onGround) for (const p of PLACES) if (p.id !== world.place.id && items.length < 9) items.push({ label: `Fly to ${p.name}`, run() { beginCruise(p.id) } })
       items.push({ label: 'Leave flight', run() { go('title') } })

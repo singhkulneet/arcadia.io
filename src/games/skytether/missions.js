@@ -4,6 +4,7 @@ import { CHAPTERS, TRIALS } from './story.js'
 import { PITCH, HALF, SPIRE } from './city.js'
 import { Rig, pose } from './rig.js'
 import { rng, clamp } from './util.js'
+import { createEvents } from './events.js'
 
 const glowMat = (rgb, opacity = 1) => new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(...rgb, THREE.LinearSRGBColorSpace), transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide })
 
@@ -43,6 +44,7 @@ export function createDirector(api) {
     objective: { text: '', sub: '' }, marker: null, power: 1, targetPower: 1,
   }
   const civ = { rig: new Rig(), on: false, x: 0, y: 0, z: 0 }
+  const events = createEvents(api)
 
   /** Where a step happens. */
   function site(step) {
@@ -76,10 +78,12 @@ export function createDirector(api) {
   function beginStep() {
     const ch = CHAPTERS[D.chapter], st = ch.steps[D.step]
     D.stepData = st; D.wave = 0; D.waveWait = 1.2; D.time = 0; D.idx = 0; D.chase = null; D.failWait = 0; D.boss = null
-    combat.clear()
+    combat.clear(); events.clear()
+    if (st.type === 'rescue') { const f = events.fallSite(st.at[0], st.at[1]); D.fall = f; events.fall(f.x, f.z, f.y) }
+    if (st.type === 'van') events.startVan(st.at[0], st.at[1])
     if (st.power != null) D.targetPower = st.power
     else D.targetPower = ch.dark ? D.targetPower : 1
-    D.site = st.at ? site(st) : null
+    D.site = st.at && st.type !== 'rescue' && st.type !== 'van' ? site(st) : null
     if (st.say) api.say(st.say)
     if (st.hint) api.hint(st.hint)
     D.objective = { text: st.label, sub: '' }
@@ -93,10 +97,11 @@ export function createDirector(api) {
     const ch = CHAPTERS[D.chapter]
     for (let i = D.step; i >= 0; i--) {
       const st = ch.steps[i]
-      if (i < D.step && st.at) { const s0 = site(st); return { x: s0.x, y: s0.y, z: s0.z } }
+      if (i < D.step && st.at && st.type !== 'rescue' && st.type !== 'van') { const s0 = site(st); return { x: s0.x, y: s0.y, z: s0.z } }
       if (i === D.step && (st.type === 'fight' || st.type === 'boss') && typeof st.at === 'string') { const s0 = site(st); return { x: s0.x, y: s0.y, z: s0.z } }
     }
     const first = ch.steps[D.step]
+    if (first.type === 'rescue' || first.type === 'van') { const roof = city.roofNear(first.at[0] - 30, first.at[1], 16); return { x: roof.x, y: roof.y, z: roof.z } }
     if (first.type === 'fight' || first.type === 'boss') { const s0 = site(first); return { x: s0.home.x0 + 2, y: s0.y, z: s0.home.z0 + 2 } }
     return null
   }
@@ -108,11 +113,12 @@ export function createDirector(api) {
     D.trial = null; endCrime()
     persist()
     beginStep()
+    if (step === 0 && ch.intro) api.scene(ch.intro, { site: D.site })
   }
 
   function startRoam() {
     D.mode = 'roam'; D.chapter = -1; D.stepData = null; D.marker = null; D.targetPower = 1; D.chase = null
-    combat.clear(); D.trial = null; endCrime(); D.crimeWait = 14
+    combat.clear(); events.clear(); D.trial = null; endCrime(); D.crimeWait = 14
     persist()
   }
 
@@ -142,7 +148,7 @@ export function createDirector(api) {
     const next = D.chapter + 1
     d.ch = Math.max(d.ch, next < CHAPTERS.length ? next : D.chapter); d.step = 0
     if (next >= CHAPTERS.length) d.finished = true
-    D.mode = 'roam'; D.chapter = -1; D.stepData = null; D.marker = null; D.targetPower = 1; combat.clear()
+    D.mode = 'roam'; D.chapter = -1; D.stepData = null; D.marker = null; D.targetPower = 1; combat.clear(); events.clear()
     d.mode = 'roam'; D.crimeWait = 30
     api.checkpoint(); save.commit()
     api.complete(ch, pay, next < CHAPTERS.length ? next : null)
@@ -192,7 +198,10 @@ export function createDirector(api) {
         if (st.type === 'boss') {
           const home = where.home
           D.boss = combat.spawn(st.boss, (home.x0 + home.x1) / 2, where.y, (home.z0 + home.z1) / 2 - 3, home)
-        } else spawnGroup(st.waves[0], where)
+          combat.setBarrels(home, 3)
+          D.boss.cd = 2
+          if (st.scene) api.scene(st.scene, { boss: D.boss })
+        } else { spawnGroup(st.waves[0], where); if (where.home.x1 - where.home.x0 > 12 && where.home.z1 - where.home.z0 > 8) { combat.setBarrels(where.home, 3); api.hint('barrel') } }
         D.wave = 1; api.cue('fight')
         return
       }
@@ -210,6 +219,20 @@ export function createDirector(api) {
           else nextStep()
         }
       }
+    } else if (st.type === 'rescue') {
+      const r = events.stepFall(h, dt), f = events.falling
+      if (!f) return
+      D.marker = f.state === 'carried' ? null : { x: f.x, y: f.y, z: f.z }
+      D.objective.sub = f.state === 'carried' ? 'Land to set them down' : `${Math.max(0, f.y - city.floorAt(f.x, f.z, f.y)).toFixed(0)} m from the ground`
+      if (r === 'caught') { api.cue('catch', f); api.say([['O', "Got them! Now set them down somewhere solid."]]) }
+      else if (r === 'missed') api.say([['O', "Dispatch drone had them. It can't hold on long. Again!"]])
+      else if (r === 'saved') nextStep()
+    } else if (st.type === 'van') {
+      const r = events.stepVan(h, dt), c = events.van
+      D.marker = c.riding ? null : { x: c.x, y: 2, z: c.z }
+      D.objective.sub = c.riding ? `Engine ${c.hits}/${c.need}: Strike!` : 'Get on the roof'
+      if (r === 'board') api.cue('board')
+      if (c.stopped && (D.waveWait -= dt) < 0) nextStep()
     } else if (st.type === 'chase') {
       const c = D.chase, path = st.path
       const goal = path[(c.at + 1) % path.length]
@@ -233,8 +256,48 @@ export function createDirector(api) {
 
   // ---- free roam
   function endCrime() {
+    if (D.emergency) { D.emergency = null; events.clear() }
     if (!D.crime) return
     D.crime = null; civ.on = false; combat.clear()
+  }
+
+  function newEmergency(h, kind) {
+    const a = Math.random() * 6.28, d = 90 + Math.random() * 60
+    const x = clamp(h.x + Math.cos(a) * d, -HALF + 30, HALF - 30), z = clamp(h.z + Math.sin(a) * d, -HALF + 30, HALF - 30)
+    D.emergency = { kind, t: 0 }
+    if (kind === 'rescue') { const f = events.fallSite(x, z); events.fall(f.x, f.z, Math.max(f.y, 90)); api.say([['O', "Window washer's rig just gave way. Somebody's falling!"]]) }
+    else { events.startVan(x, z); api.say([['O', "Runaway van on your block. Land on it and break the engine."]]) }
+  }
+
+  function runEmergency(h, dt) {
+    const e = D.emergency
+    e.t += dt
+    let done = 0
+    if (e.kind === 'rescue') {
+      const r = events.stepFall(h, dt), f = events.falling
+      if (!f) { D.emergency = null; return }
+      D.objective = { text: 'Rescue', sub: f.state === 'carried' ? 'Land to set them down' : `${Math.max(0, f.y - city.floorAt(f.x, f.z, f.y)).toFixed(0)} m from the ground` }
+      D.marker = f.state === 'carried' ? null : { x: f.x, y: f.y, z: f.z }
+      if (r === 'caught') api.cue('catch', f)
+      else if (r === 'missed') { api.toast('A rescue drone got there first.'); events.clear(); D.emergency = null; D.crimeWait = 20; return }
+      else if (r === 'saved') done = 70
+    } else {
+      events.stepVan(h, dt)
+      const c = events.van
+      D.objective = { text: 'Runaway van', sub: c.riding ? `Engine ${c.hits}/${c.need}: Strike!` : `${Math.hypot(h.x - c.x, h.z - c.z).toFixed(0)} m away` }
+      D.marker = c.riding ? null : { x: c.x, y: 2, z: c.z }
+      if (c.stopped) done = 90
+      else if (e.t > 100 && !c.riding) { api.toast('The van got away.'); events.clear(); D.emergency = null; D.crimeWait = 25 }
+    }
+    if (done) {
+      const pay = Math.round(done * difficulty.reward)
+      save.data.credits += pay; save.data.crimes++
+      if (e.kind === 'rescue') save.data.rescues = (save.data.rescues || 0) + 1
+      api.checkpoint(); save.commit()
+      api.toast(`${e.kind === 'rescue' ? 'Saved them' : 'Van stopped'}. +${pay} credits`); api.cue('step')
+      D.emergency = null; D.crimeWait = 35
+      if (e.kind === 'van') events.van.t = 0
+    }
   }
 
   function newCrime(h) {
@@ -276,7 +339,7 @@ export function createDirector(api) {
     }
     for (let i = 0; i < TRIALS.length; i++) {
       const p = trialSpots[i]
-      if (!D.crime?.started && Math.hypot(h.x - p.x, h.z - p.z) < 3 && Math.abs(h.y - p.y) < 3) {
+      if (!D.crime?.started && !D.emergency && Math.hypot(h.x - p.x, h.z - p.z) < 3 && Math.abs(h.y - p.y) < 3) {
         if (D.armed === i) continue
         D.trial = { def: TRIALS[i], idx: 0, time: 0 }; D.armed = i; endCrime(); api.cue('fight')
         api.toast(`${TRIALS[i].name}: go!`)
@@ -284,7 +347,17 @@ export function createDirector(api) {
       } else if (D.armed === i && Math.hypot(h.x - p.x, h.z - p.z) > 12) D.armed = -1
     }
     D.crimeWait -= dt
-    if (!D.crime) { if (D.crimeWait <= 0) { newCrime(h); D.crimeWait = 8 } return }
+    if (D.emergency) return runEmergency(h, dt)
+    if (!D.crime) {
+      // a stopped van stays where it was for a while
+      if (events.van?.stopped) events.stepVan(h, dt)
+      if (D.crimeWait <= 0) {
+        const turn = (D.turn = (D.turn || 0) + 1) % 3
+        if (turn === 0) newCrime(h); else newEmergency(h, turn === 1 ? 'rescue' : 'van')
+        D.crimeWait = 8
+      }
+      return
+    }
     const c = D.crime
     c.t += dt
     const d = Math.hypot(h.x - c.x, h.z - c.z)
@@ -322,7 +395,8 @@ export function createDirector(api) {
     }
   }
 
-  function draw(h, t, dt) {
+  function draw(h, t, dt, quiet) {
+    events.draw(t, dt)
     const got = save.data.sparks
     for (let i = 0; i < places.length; i++) {
       const p = places[i], gone = got.includes(i)
@@ -333,7 +407,7 @@ export function createDirector(api) {
     const roam = D.mode === 'roam'
     trialBeams.forEach((m, i) => { m.visible = roam && !D.trial; m.position.set(trialSpots[i].x, trialSpots[i].y, trialSpots[i].z) })
     const m = D.marker
-    beam.visible = !!m && D.stepData?.type !== 'rings' && !D.trial && D.stepData?.type !== 'chase'
+    beam.visible = !quiet && !!m && D.stepData?.type !== 'rings' && !D.trial && D.stepData?.type !== 'chase' && D.stepData?.type !== 'rescue' && D.stepData?.type !== 'van' && !D.emergency
     if (beam.visible) beam.position.set(m.x, m.y - 1.5, m.z)
     if (!(D.trial || D.stepData?.type === 'rings')) hideRings()
     carrier.visible = !!D.chase
@@ -349,12 +423,13 @@ export function createDirector(api) {
   }
 
   return {
-    state: D, step, draw, startChapter, startRoam, beginStep, startPoint, trialSpots,
+    state: D, step, draw, startChapter, startRoam, beginStep, startPoint, trialSpots, events, newEmergency,
     retry() {
       if (D.mode === 'story') beginStep()
-      else { D.trial = null; hideRings(); endCrime(); D.crimeWait = 20 }
+      else { D.trial = null; hideRings(); endCrime(); events.clear(); D.crimeWait = 20 }
     },
     destroy() {
+      events.destroy()
       for (const o of [ringGeo, beamGeo, sparkMesh.geometry]) o.dispose()
       carrier.children.forEach(c => { c.geometry.dispose(); c.material.dispose() })
       ;[...ringMeshes, beam, ...trialBeams, sparkMesh].forEach(x => x.material.dispose())

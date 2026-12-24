@@ -33,6 +33,22 @@ export const CSS = `
 .na-screen button.go{background:linear-gradient(90deg,#c0185a,#6a22c8);border-color:#ff8ab5}
 .na-screen button.swatch{width:44px;padding:0}
 .na-cash{color:#ffd319;font-weight:700}
+.na-scene{display:flex;gap:14px;align-items:flex-start;background:rgba(10,14,32,.75);border-radius:12px;padding:12px}
+.na-scene svg{flex:none}
+.na-screen .na-scene h2{margin:0 0 4px}
+.na-screen .na-say{margin:0;font-size:clamp(14px,2.4vw,19px);line-height:1.4}
+.na-table{border-collapse:collapse;background:rgba(10,14,32,.75);font-size:14px;width:100%}
+.na-table td{padding:2px 10px}
+.na-table td:last-child{text-align:right}
+.na-table tr.me{color:#ffd319;font-weight:700}
+.na-radio{position:absolute;left:calc(10px + var(--sl,0px));top:34%;max-width:min(300px,40%);padding:5px 10px;border-left:3px solid var(--c,#0ff);background:rgba(8,10,22,.66);font-size:13px;display:none}
+.na-radio.on{display:block}
+.na-radio b{display:block;color:var(--c,#0ff);font-size:11px}
+.na-lamps{position:absolute;left:50%;top:24%;transform:translateX(-50%);display:none;gap:10px;padding:8px 12px;background:rgba(8,10,22,.8);border-radius:10px}
+.na-lamps.on{display:flex}
+.na-lamps i{width:18px;height:18px;border-radius:50%;background:#2a2f45}
+.na-lamps i.red{background:#ff3048;box-shadow:0 0 12px #ff3048}
+.na-lamps i.green{background:#3dff8a;box-shadow:0 0 12px #3dff8a}
 .na-grid{display:grid;gap:10px;grid-template-columns:1fr}
 @media (max-height:520px){
   .na-screen{gap:6px;padding-bottom:calc(6px + var(--sb,0px))}
