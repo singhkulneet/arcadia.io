@@ -22,9 +22,48 @@ function propGeometry(kind) {
   else if (kind === 'rock') { b.add(rock(0.55, 1, r, 0.2), '#8b8f95', { flat: true }); b.add(rock(0.3, 1, r), '#8fc16a', { p: [0, 0.35, 0], s: [1.3, 0.6, 1.2], flat: true }) }
   else if (kind === 'gear') { b.add(torus(0.26, 0.09, 6, 14), '#ffd45a', { glow: 0.35, flat: true }); for (let i = 0; i < 8; i++) b.add(box(0.13, 0.13, 0.13), '#ffd45a', { p: [Math.cos(i * PI / 4) * 0.38, Math.sin(i * PI / 4) * 0.38, 0], r: [0, 0, i * PI / 4], glow: 0.35 }) }
   else if (kind === 'flame') { b.add(sphere(0.34), '#fff0a8', { glow: 1 }); b.add(cone(0.34, 0.8, 10), '#ff9a3d', { p: [-0.42, 0, 0], r: [0, 0, PI / 2], glow: 1 }) }
+  else if (kind === 'ink') { b.add(sphere(0.4, 14, 10), '#6a2fb8', { glow: 0.5 }); for (let i = 0; i < 5; i++) b.add(sphere(0.14, 8, 6), '#c46bff', { p: [-0.34 - i * 0.04, Math.sin(i * 2.3) * 0.28, Math.cos(i * 2.3) * 0.28], glow: 0.9 }); b.add(sphere(0.13), '#ffd6ff', { p: [0.24, 0.16, 0.24], glow: 1 }) }
+  else if (kind === 'ingot') { b.add(box(0.95, 0.42, 0.55), '#ffb14d', { glow: 0.55 }); b.add(box(0.7, 0.14, 0.4), '#fff0a0', { p: [0, 0.26, 0], glow: 1 }) }
+  else if (kind === 'flare') { b.add(cyl(0.16, 0.16, 0.6, 10), '#ff5a5f', { r: [0, 0, PI / 2] }); b.add(sphere(0.22), '#fff2b0', { p: [0.36, 0, 0], glow: 1 }) }
+  else if (kind === 'dust') { b.add(new THREE.OctahedronGeometry(0.34), '#fff2ff', { glow: 1, flat: true }); for (let i = 0; i < 6; i++) b.add(sphere(0.09, 6, 4), '#c9b6ff', { p: [Math.cos(i) * 0.42, Math.sin(i) * 0.42, 0], glow: 0.9 }) }
   else if (kind === 'spark') { b.add(new THREE.OctahedronGeometry(0.3), '#dff6ff', { s: [1.8, 0.6, 0.6], glow: 1, flat: true }) }
   else b.add(sphere(0.4), '#bfe8ff', { glow: 0.75 }) // bubble
   return b.build()
+}
+
+/** Bright things bleed light: one extra copy at quarter size, blurred, laid back over the picture. */
+function createPost(renderer) {
+  const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)), flat = new THREE.Scene()
+  flat.add(quad); quad.frustumCulled = false
+  const size = new THREE.Vector2()
+  let full = null, a = null, b = null
+  const pass = (frag, uniforms) => new THREE.ShaderMaterial({ uniforms, depthTest: false, depthWrite: false, vertexShader: 'varying vec2 vU; void main() { vU = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: 'varying vec2 vU; uniform sampler2D uT; ' + frag })
+  const bright = pass('void main() { vec3 c = texture2D(uT, vU).rgb; float l = max(c.r, max(c.g, c.b)), s = l - min(c.r, min(c.g, c.b)); gl_FragColor = vec4(c * smoothstep(0.98, 1.3, l + s * 0.35) * s, 1.0); }', { uT: { value: null } })
+  const blur = pass('uniform vec2 uD; void main() { vec3 c = texture2D(uT, vU).rgb * 0.227; c += (texture2D(uT, vU + uD * 1.385).rgb + texture2D(uT, vU - uD * 1.385).rgb) * 0.316; c += (texture2D(uT, vU + uD * 3.23).rgb + texture2D(uT, vU - uD * 3.23).rgb) * 0.07; gl_FragColor = vec4(c, 1.0); }', { uT: { value: null }, uD: { value: new THREE.Vector2() } })
+  const mix = pass('uniform sampler2D uG; void main() { vec3 c = texture2D(uT, vU).rgb + texture2D(uG, vU).rgb * 0.6; float l = dot(c, vec3(0.3, 0.55, 0.15)); c = mix(vec3(l), c, 1.1); vec2 q = vU - 0.5; c *= 1.0 - dot(q, q) * 0.32; gl_FragColor = vec4(c, 1.0); }', { uT: { value: null }, uG: { value: null } })
+  const draw = (material, target) => { quad.material = material; renderer.setRenderTarget(target); renderer.render(flat, cam) }
+  const drop = () => { for (const t of [full, a, b]) if (t) t.dispose(); full = a = b = null }
+  return {
+    resize: drop,
+    render(scene, camera) {
+      if (!full) {
+        renderer.getDrawingBufferSize(size)
+        full = new THREE.WebGLRenderTarget(size.x, size.y, { samples: 4 })
+        const w = Math.max(1, size.x >> 2), h = Math.max(1, size.y >> 2)
+        a = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false }); b = a.clone()
+        blur.userData.px = [1 / w, 1 / h]
+      }
+      renderer.setRenderTarget(full); renderer.render(scene, camera)
+      bright.uniforms.uT.value = full.texture; draw(bright, a)
+      const [px, py] = blur.userData.px
+      for (const k of [1, 2]) {
+        blur.uniforms.uT.value = a.texture; blur.uniforms.uD.value.set(px * k, 0); draw(blur, b)
+        blur.uniforms.uT.value = b.texture; blur.uniforms.uD.value.set(0, py * k); draw(blur, a)
+      }
+      mix.uniforms.uT.value = full.texture; mix.uniforms.uG.value = a.texture; draw(mix, null)
+    },
+    dispose() { drop(); quad.geometry.dispose(); for (const m of [bright, blur, mix]) m.dispose() },
+  }
 }
 
 export function createView(ctx) {
@@ -48,7 +87,8 @@ export function createView(ctx) {
   let stage = null, actors = [], match = null, quality = ctx.quality
   const meshes = new Map() // shot or item object -> mesh
   const cam = { x: 0, y: 3, d: 30 }
-  let shake = 0, time = 0, showcase = null, punch = 0
+  let shake = 0, time = 0, showcase = null, punch = 0, spot = 0, spotOn = 0
+  const beams = []
   const tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3()
 
   function clearActors() {
@@ -119,6 +159,19 @@ export function createView(ctx) {
       else if (e.type === 'puff') fx.dust(e.x, e.y, 6, 3, '#d0c8d8')
       else if (e.type === 'ventwarn') { fx.column(e.x, 0, '#ff6a2d', 1, 2, 1.5); }
       else if (e.type === 'vent') { fx.column(e.x, -0.3, '#ff7a2d', 2.6, 7, 0.55, 0.4); shake = Math.max(shake, 0.25) }
+      else if (e.type === 'parry') { fx.ring(e.x, e.y, '#fff2a0', 3.4, 0.35); fx.flare(e.x, e.y, '#fff7c0', 1.4); fx.sparkle(e.x, e.y, '#fff2a0', 14, 0.8) }
+      else if (e.type === 'grab') fx.ring(f.x + f.facing, f.y + 1.1, '#ffffff', 1.2, 0.2)
+      else if (e.type === 'pummel') { fx.hit(e.x, e.y, 0, 6, '#ffe27a') }
+      else if (e.type === 'tech') { fx.ring(f.x, f.y + 0.3, '#9ff0ff', 2.6); fx.dust(f.x, f.y, 8, 5) }
+      else if (e.type === 'skid') fx.dust(e.x, e.y, 6, 4)
+      else if (e.type === 'jet') { fx.glow.spawn({ x: f.x, y: f.y + 0.6, life: 0.35, size: 0.6, color: '#b55cff' }); fx.solid.spawn({ x: f.x, y: f.y + 0.5, life: 0.5, size: 0.3, grow: 0.4, color: '#5a2a9a', a: 0.7, shape: 4 }) }
+      else if (e.type === 'tether') { const x0 = f.x, y0 = f.y + 1.2 * f.size; for (let i = 0; i <= 22; i++) { const k = i / 22; fx.glow.spawn({ x: x0 + (e.x - x0) * k, y: y0 + (e.y - y0) * k, life: 0.14 + k * 0.1, size: 0.15, color: i % 3 ? f.def.color : '#ffffff' }) } fx.flare(e.x, e.y, f.def.color, 0.8) }
+      else if (e.type === 'cleave') { fx.ring(e.x, e.y, f.def.color, 2.6, 0.22); fx.glow.spawn({ x: e.x, y: e.y, life: 0.2, size: 2.2, aspect: 0.12, rot: 0.6 * f.facing, color: '#ffffff' }); fx.sparkle(e.x, e.y, f.def.color, 8, 0.8) }
+      else if (e.type === 'super') { fx.ring(f.x, f.y + 1, color, 7, 0.7); fx.column(f.x, f.y - 1, color, 2.6, 14, 0.8); fx.sparkle(f.x, f.y + 1, '#ffffff', 30, 1.6); punch = 1; spot = 1.1; spotOn = e.f }
+      else if (e.type === 'beam') { beams.push({ t: e.life, f: e.f, dir: e.dir }); fx.beam(e.x, e.y, e.dir, color, e.life); shake = 0.45 }
+      else if (e.type === 'strike') { fx.column(e.x, e.y - 0.5, color, 1.5, 15, 0.25, 0.7); fx.flare(e.x, e.y + 1, color, 1.5) }
+      else if (e.type === 'quake') { for (let i = 0; i < 4; i++) fx.ring(e.x, e.y + 0.2, i % 2 ? '#ffffff' : color, 8 + i * 6, 0.45 + i * 0.12); for (const p of match.platforms) for (let x = -p.w / 2; x < p.w / 2; x += 1.6) { fx.dust(p.x + x, p.y, 3, 3); fx.column(p.x + x, p.y, color, 0.7, 2 + Math.random() * 3, 0.35) } shake = 0.9 }
+      else if (e.type === 'finisher') { spot = 0.6; spotOn = e.f; punch = 2; fx.ring(e.x, e.y, '#ffffff', 9, 0.5); for (let i = 0; i < 12; i++) fx.glow.spawn({ x: e.x, y: e.y, life: 0.4, size: 6, aspect: 0.025, rot: i * 0.52, color: '#ffffff' }) }
       else if (e.type === 'ledge') fx.sparkle(e.x, e.y, '#ffffff', 5, 0.3)
     }
   }
@@ -136,9 +189,14 @@ export function createView(ctx) {
         m.scale.setScalar(it.kind === 'mine' ? 1 : it.kind === 'bomb' ? 1 : it.size / 0.45)
         if (it.kind === 'kite' || it.kind === 'gear') m.rotation.z = time * 22
         else if (it.kind === 'rock' || it.kind === 'bomb') m.rotation.z = -time * 7 * Math.sign(it.vx || 1)
-        else if (it.kind === 'flame' || it.kind === 'spark') m.rotation.z = Math.atan2(it.vy, it.vx)
+        else if (it.kind === 'dust') m.rotation.z = time * 3
+        else if (it.kind === 'flame' || it.kind === 'spark' || it.kind === 'ink' || it.kind === 'flare') m.rotation.z = Math.atan2(it.vy, it.vx)
         if (it.kind === 'flame') fx.glow.spawn({ x: it.x, y: it.y, life: 0.25, size: 0.55, color: '#ff8a3d', vy: Math.random() - 0.3 })
         if (it.kind === 'spark') fx.glow.spawn({ x: it.x, y: it.y, life: 0.12, size: 0.6, color: '#7fd4ff' })
+        if (it.kind === 'ink') fx.solid.spawn({ x: it.x, y: it.y, life: 0.3, size: it.size * 0.6, color: '#7a3fc8', a: 0.7, shape: 4, vy: -1 })
+        if (it.kind === 'flare') { fx.glow.spawn({ x: it.x, y: it.y, life: 0.25, size: 0.45, color: '#ff7a4d' }); fx.solid.spawn({ x: it.x, y: it.y, life: 0.6, size: 0.14, grow: 0.3, color: '#ffd0c8', a: 0.5, shape: 4 }) }
+        if (it.kind === 'dust') fx.glow.spawn({ x: it.x + (Math.random() - 0.5) * 0.6, y: it.y + (Math.random() - 0.5) * 0.6, life: 0.4, size: 0.14, color: '#d9c8ff', shape: 2 })
+        if (it.kind === 'ingot') fx.glow.spawn({ x: it.x, y: it.y, life: 0.18, size: 0.6, color: '#ff9a3d' })
         if (it.kind === 'kite') fx.glow.spawn({ x: it.x, y: it.y, life: 0.16, size: 0.45, color: '#ffb08a' })
       }
     }
@@ -165,7 +223,9 @@ export function createView(ctx) {
     else if (f.buff === 'star') u.set(1, 0.85, 0.25, 0.3 + Math.sin(time * 12) * 0.2)
     else if (f.invuln > 0 && (f.invuln / 5 | 0) % 2) u.set(1, 1, 1, 0.45)
     else if (f.state === 'dizzy') u.set(0.6, 0.4, 1, 0.3)
+    else if (f.meter >= 100) u.set(1, 0.75, 0.2, 0.12 + Math.sin(time * 6) * 0.1)
     else u.set(1, 1, 1, 0)
+    if (!dead && f.meter >= 100 && Math.random() < 0.25) fx.glow.spawn({ x: x + (Math.random() - 0.5) * 1.2 * f.size, y: y + Math.random() * f.size, z: 0.6, vy: 2 + Math.random() * 2, life: 0.5, size: 0.12, color: '#ffd45a', shape: 2 })
     const gy = ground(x, y)
     a.blob.visible = !dead && gy > -900
     a.ring.visible = a.blob.visible && f.grounded && match.fighters.length > 1
@@ -194,7 +254,7 @@ export function createView(ctx) {
     let swinging = false
     const mv = f.move
     if (!dead && mv && f.t >= mv.start - 2 && f.t < mv.start + mv.active + 2 && quality.level > 0) {
-      const leg = /kick|sweep|slide|flip|stomp|air/.test(mv.anim)
+      const leg = mv.anim !== 'mallet' && /kick|sweep|slide|flip|stomp|air/.test(mv.anim)
       const limb = leg ? a.model.foot : a.model.hand, len = leg ? a.model.footLen : a.model.handLen
       a.model.root.updateMatrixWorld(true)
       limb.localToWorld(tmpA.set(0, -len * 0.3, 0)); limb.localToWorld(tmpB.set(0, -len * 1.35, 0))
@@ -227,13 +287,16 @@ export function createView(ctx) {
     const calm = ctx.settings.reducedMotion
     const s = calm ? 0 : shake
     punch = Math.max(0, punch - dt * 3)
-    camera.position.set(cam.x + (Math.random() - 0.5) * s, cam.y + cam.d * 0.13 + (Math.random() - 0.5) * s, cam.d * (1 - (calm ? 0 : punch * 0.03)))
+    spot = Math.max(0, spot - dt)
+    camera.position.set(cam.x + (Math.random() - 0.5) * s, cam.y + cam.d * 0.13 + (Math.random() - 0.5) * s, cam.d * (1 - (calm ? 0 : Math.min(2, punch) * 0.03)))
     camera.lookAt(cam.x, cam.y - cam.d * 0.012, 0)
     shake = Math.max(0, shake - dt * 1.8)
   }
 
+  const post = createPost(renderer)
   function resize() {
     applyView(renderer, camera, ctx.view)
+    post.resize()
     if (showcase) frameShowcase()
   }
 
@@ -279,8 +342,8 @@ export function createView(ctx) {
       model.apply(targetPose({ state: 'idle', t: 0, i: 0, def, vx: 0, vy: 0, kx: 0, ky: 0 }, 0), { state: 'idle', facing: 1, vx: 0, vy: 0, kx: 0, ky: 0 }, 1, 0)
       model.root.rotation.y = -0.95
       s.add(model.root)
-      const top = { tamsin: 1.62, gruff: 1.68, zibby: 1.36, ember: 1.72, marrow: 1.52, volt: 1.64 }[def.id]
-      c.position.set(0.15, top + 0.15, def.id === 'gruff' ? 4 : 3.3); c.lookAt(0.05, top - 0.08, 0)
+      const top = { juniper: 1.66, bulwark: 1.6, inkwell: 1.5, rook: 2.0, nim: 1.5, tamsin: 1.62, gruff: 1.68, zibby: 1.36, ember: 1.72, marrow: 1.52, volt: 1.64 }[def.id]
+      c.position.set(0.15, top + 0.15, def.id === 'gruff' || def.id === 'bulwark' ? 4.3 : def.id === 'rook' || def.id === 'inkwell' || def.id === 'nim' || def.id === 'juniper' ? 3.8 : 3.3); c.lookAt(0.05, top - 0.08, 0)
       renderer.setRenderTarget(target); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(s, c)
       renderer.readRenderTargetPixels(target, 0, 0, size, size, pixels)
       for (let y = 0; y < size; y++) img.data.set(pixels.subarray((size - 1 - y) * size * 4, (size - y) * size * 4), y * size * 4)
@@ -295,6 +358,8 @@ export function createView(ctx) {
   return {
     load, mark, events, resize, setQuality, setShowcase, portraits, fx,
     get camera() { return camera },
+    /** Who to darken the arena around, for a super move or a finishing blow. */
+    get spot() { return spot > 0 ? spotOn : null },
     render(alpha, dt, focus) {
       if (!match) return
       time += dt
@@ -305,7 +370,8 @@ export function createView(ctx) {
       updateProps()
       fx.update(dt, time)
       renderer.autoClear = true
-      renderer.render(scene, camera)
+      // Glow needs extra passes, so only when the device has room for them.
+      if (quality.bloom && quality.level >= 2) post.render(scene, camera); else renderer.render(scene, camera)
       if (showcase) {
         showcase.t += dt
         const f = showcase.fake
@@ -322,7 +388,7 @@ export function createView(ctx) {
     /** Where a world point lands on screen, in CSS pixels. */
     project(x, y) { tmpB.set(x, y, 0).project(camera); return { x: (tmpB.x + 1) / 2 * ctx.view.w, y: (1 - tmpB.y) / 2 * ctx.view.h, behind: tmpB.z > 1 } },
     destroy() {
-      clearActors(); setShowcase(null)
+      clearActors(); setShowcase(null); post.dispose()
       disposeTree(scene)
       for (const g of props.values()) g.dispose()
       for (const x of [propMat, blobMat, blobGeo, ringGeo]) x.dispose()

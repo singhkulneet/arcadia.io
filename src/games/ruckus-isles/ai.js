@@ -29,6 +29,22 @@ export function makeBrain(level, rand = Math.random) {
     const under = solids.find(p => Math.abs(f.x - p.x) < p.w / 2 - 0.1 && f.y >= p.y - 0.1)
     const offstage = !f.grounded && !under && !m.platforms.some(p => Math.abs(f.x - p.x) < p.w / 2 && f.y >= p.y)
 
+    if (f.state === 'grabbed') return inp
+    if (f.state === 'holding') {
+      if (f.t > 10 + s.reaction) { const r = rand(); if (r < 0.3) inp.y = -1; else inp.x = Math.abs(f.x) > 4 ? Math.sign(f.x) : f.facing } else if (rand() < s.aggro * 0.15) inp.attackP = inp.attack = true
+      return inp
+    }
+    // Charged specials: keep holding for a while, longer when nobody is close.
+    if (f.state === 'attack' && (f.move.kind === 'charge' || f.move.kind === 'cleave')) {
+      inp.special = f.charge < 15 + s.aggro * 30 && (!target || Math.abs(target.x - f.x) > (f.move.kind === 'charge' ? 5 : 2))
+      return inp
+    }
+    if (f.meter >= 100 && target && rand() < s.aggro * 0.08) {
+      const dx = target.x - f.x, kind = f.def.super
+      const good = kind === 'quake' ? target.grounded : kind === 'beam' ? Math.abs(target.y - f.y) < 1.5 : true
+      if (good) { if (kind === 'beam') f.facing = Math.sign(dx) || 1; inp.burstP = inp.burst = true; return inp }
+    }
+
     if (f.state === 'ledge') { if (f.t > 12 + s.reaction) { if (rand() < 0.5) inp.jumpP = inp.jump = true; else inp.x = f.facing } return inp }
 
     if (offstage) {
@@ -41,6 +57,7 @@ export function makeBrain(level, rand = Math.random) {
         else if (!f.usedUp && f.y < home.y - 0.5 && rand() < s.recover * 0.4) { inp.y = -1; inp.specialP = inp.special = true }
       }
       if (f.state === 'attack' && f.move.kind === 'teleport') inp.y = -1
+      if (f.state === 'attack' && f.move.kind === 'jet') { inp.y = f.y < home.y + 1.5 ? -1 : 0; inp.x = Math.sign(edge - f.x) * (inp.y ? 0.5 : 1) }
       if (f.y < home.y - 1) inp.jump = true
       return inp
     }
@@ -61,7 +78,7 @@ export function makeBrain(level, rand = Math.random) {
       const safe = !f.grounded || m.platforms.some(p => Math.abs(ahead - p.x) < p.w / 2 && p.y <= f.y + 0.2)
 
       const swinging = target && target.state === 'attack' && Math.abs(target.x - f.x) < 3 && Math.abs(target.y - f.y) < 2
-      if (swinging && rand() < s.guard) { if (f.grounded) hold.shield = 12 + rand() * 14; else tap.shield = true } else if (goal !== target) {
+      if (target && target.state === 'shield' && f.grounded && ax < 1.6 && Math.abs(dy) < 0.6 && rand() < s.aggro * 0.7) { hold.shield = 2; tap.attack = true } else if (swinging && rand() < s.guard) { if (f.grounded) hold.shield = 12 + rand() * 14; else tap.shield = true } else if (goal !== target) {
         plan.x = dir; if (dy > 1.2) tap.jump = true
       } else if (ax < reach && Math.abs(dy) < 1.6 && rand() < s.aggro) {
         const r = rand()

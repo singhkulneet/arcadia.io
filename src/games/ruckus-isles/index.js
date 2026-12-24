@@ -3,17 +3,18 @@ import { FIGHTERS, STAGES, TOUR, stageById, unlocked } from './data.js'
 import { makeMatch, step, noInput } from './sim.js'
 import { makeBrain } from './ai.js'
 import { createView } from './view.js'
-import { createSound, SONGS } from './sound.js'
+import { createSound } from './sound.js'
+import { createMusic, TRACKS } from './music.js'
 import { createHud, el } from './hud.js'
 import { createScreens } from './screens.js'
 import { CSS } from './style.js'
 
-const BUTTONS = ['attack', 'special', 'jump', 'shield']
+const BUTTONS = ['attack', 'special', 'jump', 'shield', 'burst']
 const act = (keys, pad, label, pad2) => ({ keys, pad, label, ...(pad2 ? { pad2 } : {}) })
 const axis = (neg, pos, pad, pad2) => ({ neg, pos, pad, ...(pad2 ? { pad2 } : {}) })
 const touch = {
   left: { type: 'stick', x: 'x', y: 'y' },
-  right: [{ action: 'attack', label: 'Attack', size: 'l' }, { action: 'jump', label: 'Jump' }, { action: 'special', label: 'Special' }, { action: 'shield', label: 'Shield', size: 's' }],
+  right: [{ action: 'attack', label: 'Attack', size: 'l' }, { action: 'jump', label: 'Jump' }, { action: 'special', label: 'Special' }, { action: 'shield', label: 'Shield', size: 's' }, { action: 'burst', label: 'Burst', size: 's' }],
 }
 const controls = {
   sets: {
@@ -21,6 +22,7 @@ const controls = {
       actions: {
         attack: act(['KeyJ', 'KeyZ'], ['A'], 'Attack'), special: act(['KeyK', 'KeyX'], ['B'], 'Special'),
         jump: act(['Space'], ['X', 'Y'], 'Jump'), shield: act(['KeyL', 'ShiftLeft', 'KeyC'], ['RT', 'LT', 'RB'], 'Shield'),
+        burst: act(['KeyI', 'KeyV'], ['LB'], 'Burst'),
       },
       axes: { x: axis(['ArrowLeft', 'KeyA'], ['ArrowRight', 'KeyD'], 'LX'), y: axis(['ArrowUp', 'KeyW'], ['ArrowDown', 'KeyS'], 'LY') },
       touch,
@@ -28,7 +30,8 @@ const controls = {
     duel: {
       actions: {
         attack: act(['KeyF'], ['A'], 'P1 attack'), special: act(['KeyG'], ['B'], 'P1 special'),
-        jump: act(['Space'], ['X', 'Y'], 'P1 jump'), shield: act(['KeyH'], ['RT', 'LT', 'RB'], 'P1 shield'),
+        jump: act(['Space'], ['X', 'Y'], 'P1 jump'), shield: act(['KeyH'], ['RT', 'LT', 'RB'], 'P1 shield'), burst: act(['KeyR'], ['LB'], 'P1 burst'),
+        p2burst: act(['Quote', 'Numpad4'], [], 'P2 burst', ['LB']),
         p2attack: act(['Comma', 'Numpad1'], [], 'P2 attack', ['A']), p2special: act(['Period', 'Numpad2'], [], 'P2 special', ['B']),
         p2jump: act(['ShiftRight', 'Numpad0'], [], 'P2 jump', ['X', 'Y']), p2shield: act(['Slash', 'Numpad3'], [], 'P2 shield', ['RT', 'LT', 'RB']),
       },
@@ -43,7 +46,7 @@ const controls = {
   start: 'menu',
 }
 
-const newSave = () => ({ tour: 0, best: [], wins: 0, fights: 0, kos: 0, fighter: 'tamsin', fighter2: 'gruff', stage: 'meadow', foes: 1, extra: 0, stocks: 3, items: true })
+const newSave = () => ({ tour: 0, best: [], wins: 0, fights: 0, kos: 0, fighter: 'tamsin', fighter2: 'gruff', stage: 'meadow', foes: 1, extra: 0, stocks: 3, items: true, picks: [], track: 'stage', music: 3 })
 
 async function create(ctx) {
   const save = ctx.save.data
@@ -55,8 +58,13 @@ async function create(ctx) {
   ctx.ui.append(style, root)
   const hud = createHud(root, portraits)
   const sound = createSound(ctx.audio)
+  const music = createMusic(ctx.audio)
+  music.volume(save.music)
+  const veil = el('div', 'ri-veil')
+  root.prepend(veil)
+  const any = list => list[Math.random() * list.length | 0]
 
-  let match = null, brains = [], mode = 'demo', config = null, phase = 'menu', clock = 0, slow = 0, skipped = false, held = 0
+  let match = null, brains = [], mode = 'demo', config = null, phase = 'menu', clock = 0, slow = 0, skipped = false, held = 0, veiled = null
 
   const level = () => ctx.difficulty.level
 
@@ -69,8 +77,8 @@ async function create(ctx) {
     for (let i = 0; i < 90; i++) step(match, match.fighters.map((f, n) => brains[n](match, f)))
     view.load(match)
     hud.hide()
-    ctx.audio.intensity(0.55)
-    ctx.audio.song(SONGS.menu)
+    ctx.audio.intensity(1)
+    music.play('menu')
   }
 
   function start(cfg) {
@@ -87,7 +95,7 @@ async function create(ctx) {
     ctx.setControls(mode === 'versus' ? 'duel' : 'fight')
     hud.show(match, names, ctx.input.device === 'touch')
     ctx.audio.intensity(1)
-    ctx.audio.song(SONGS[cfg.stage])
+    music.play(save.track === 'stage' ? cfg.round >= 9 ? 'royale' : cfg.stage : save.track === 'shuffle' ? any(TRACKS.filter(t => t.id !== music.current)).id : save.track)
     hud.announce(cfg.title || stageById(cfg.stage).name, 'Ready', 1.2)
     if (mode !== 'versus' && (save.fights < 3 || mode === 'training')) {
       const d = ctx.input.device
@@ -102,18 +110,23 @@ async function create(ctx) {
     const t = TOUR[i]
     start({
       mode: 'tour', round: i, title: t.name, stage: t.stage, stocks: t.stocks, items: i > 0,
-      players: [{ id: save.fighter, human: true, team: 0 }, ...t.foes.map(f => ({ id: f.id, cpu: cpuSkill(f.cpu), team: 1, giant: f.giant }))],
+      players: [{ id: chosen(save.fighter), human: true, team: 0 }, ...t.foes.map(f => ({ id: f.id, cpu: cpuSkill(f.cpu), team: 1, giant: f.giant }))],
     })
   }
 
+  const openFighters = () => FIGHTERS.filter(f => unlocked(f, save))
+  /** A saved choice, or a surprise. */
+  const chosen = (id, avoid = []) => id && id !== 'random' ? id : any(openFighters().filter(f => !avoid.includes(f.id))).id
+
   function startFree(kind) {
-    const pool = FIGHTERS.filter(f => unlocked(f, save) && f.id !== save.fighter).sort(() => Math.random() - 0.5)
-    const players = [{ id: save.fighter, human: true }]
-    if (kind === 'versus') players.push({ id: save.fighter2, human: true })
+    const players = [{ id: chosen(save.fighter), human: true }]
+    if (kind === 'versus') players.push({ id: chosen(save.fighter2), human: true })
     const cpus = kind === 'versus' ? save.extra : kind === 'training' ? 1 : save.foes
-    for (let i = 0; i < cpus; i++) players.push({ id: pool[i % pool.length].id, cpu: cpuSkill(0.5) })
+    for (let i = 0; i < cpus; i++) players.push({ id: chosen(save.picks[i], players.map(p => p.id)), cpu: cpuSkill(0.5) })
     players.forEach((p, i) => { p.team = i })
-    start({ mode: kind, stage: save.stage, stocks: kind === 'training' ? 1 : save.stocks, items: kind !== 'training' && save.items, players })
+    const stage = save.stage === 'random' ? any(STAGES).id : save.stage
+    // Playing again re-rolls anything that was left to chance.
+    start({ mode: kind, stage, stocks: kind === 'training' ? 1 : save.stocks, items: kind !== 'training' && save.items, players, again: () => startFree(kind) })
   }
 
   function finish() {
@@ -141,7 +154,7 @@ async function create(ctx) {
     const rows = match.fighters.map(f => ({ name: (mode === 'versus' && f.human ? `P${f.i + 1} ` : f.human ? 'You, ' : '') + f.def.name, kos: f.kos, falls: f.falls, dealt: f.dealt }))
     const cfg = config
     ctx.audio.intensity(0.7)
-    screens.results({ title, note, next, won, rows, again: () => start(cfg) })
+    screens.results({ title, note, next, won, rows, again: cfg.again || (() => start(cfg)) })
   }
 
   function read(prefix) {
@@ -174,6 +187,8 @@ async function create(ctx) {
     ctx, portraits,
     showcase: (def, palette) => view.setShowcase(def, palette),
     startTour, startFree,
+    preview: id => music.play(id === 'shuffle' ? any(TRACKS).id : id === 'stage' ? 'menu' : id),
+    volume: i => music.volume(i),
     toTitle() { demo(); screens.title() },
   })
 
@@ -204,12 +219,13 @@ async function create(ctx) {
           ctx.input.rumble(match.fighters[e.f].human ? 1 : 0.5, 220)
           if (!match.over) hud.announce('K.O.', '', 0.8)
         }
+        if (e.type === 'super' && phase === 'fight') { hud.announce(e.name, match.fighters[e.f].def.name, 1.1, 'burst'); ctx.input.rumble(0.8, 300) }
         if (e.type === 'hit' && phase === 'fight' && match.fighters[e.f].human) ctx.input.rumble(Math.min(1, e.speed / 25), 40 + e.speed * 3)
         if (e.type === 'over' && phase === 'fight') {
           phase = 'end'; clock = 0; slow = 0
           const w = match.fighters[match.winner]
           hud.announce('Game!', '', 1.8)
-          ctx.audio.song(null)
+          music.pause()
           ctx.audio.play(w && w.human ? 'win' : 'lose')
         }
       }
@@ -221,16 +237,25 @@ async function create(ctx) {
       if ((phase === 'menu' || phase === 'results') && ctx.quality.level < 3 && (skipped = !skipped)) { held = frameDt; return }
       const dt = frameDt + held; held = 0
       view.render(alpha, dt, phase === 'end' && match.winner != null && clock > 1.1 ? [match.winner] : null)
+      const spot = phase === 'fight' ? view.spot : null
+      if (spot !== veiled) {
+        veiled = spot
+        if (spot != null) { const f = match.fighters[spot], p = view.project(f.x, f.y + f.size); veil.style.setProperty('--x', p.x + 'px'); veil.style.setProperty('--y', p.y + 'px') }
+        veil.classList.toggle('on', spot != null && !ctx.settings.reducedMotion)
+      }
       if (phase !== 'menu') hud.update(match, view, ctx, frameDt)
     },
+    pause() { music.pause() },
+    resume() { if (phase !== 'end') music.resume() },
     resize() { view.resize() },
     setQuality(q) { view.setQuality(q) },
     pauseItems() {
       if (phase !== 'fight' && phase !== 'count') return []
       const cfg = config
-      return [{ label: 'Restart match', run: () => start(cfg) }, { label: 'Quit match', run: () => { ctx.setControls('menu'); demo(); screens.title() } }]
+      const vol = (save.music + 1) % 4
+      return [{ label: 'Next track', run: () => ctx.toast(music.skip()) }, { label: `Music: ${['Off', 'Low', 'Medium', 'Full'][save.music]} (tap to change)`, run: () => { save.music = vol; music.volume(vol); ctx.save.commit(); ctx.toast('Music: ' + ['Off', 'Low', 'Medium', 'Full'][vol]) } }, { label: 'Restart match', run: () => start(cfg) }, { label: 'Quit match', run: () => { ctx.setControls('menu'); demo(); screens.title() } }]
     },
-    destroy() { view.destroy(); root.remove(); style.remove() },
+    destroy() { music.stop(); view.destroy(); root.remove(); style.remove() },
     /** For the tests. */
     debug: { get match() { return match }, get phase() { return phase }, start, startTour, screens },
   }

@@ -16,10 +16,11 @@ export const CSS = `
 .ri h2 { margin: 0; font-size: clamp(20px, 4.4vmin, 32px); font-style: italic; text-shadow: 0 3px 0 #2a1760; }
 .ri-bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding-right: 56px; }
 .ri-bar .grow { flex: 1; }
-.ri-roster { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; width: min(52%, 430px); }
+.ri-roster { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; width: min(56%, 480px); }
 .ri-roster button { padding: 4px; display: grid; justify-items: center; font-size: 13px; }
-.ri-roster img { width: min(100%, 13vh, 92px); aspect-ratio: 1; }
-.ri-info { width: min(52%, 430px); font-size: 13px; line-height: 1.35; background: rgba(22,18,52,.78); border-radius: 12px; padding: 7px 11px; }
+.ri-roster img, .ri-q { width: min(100%, 13vh, 92px); aspect-ratio: 1; }
+.ri-q { display: grid; place-items: center; font-size: min(8vh, 46px); font-weight: 700; color: #ffd45a; }
+.ri-info { width: min(56%, 480px); font-size: 13px; line-height: 1.35; background: rgba(22,18,52,.78); border-radius: 12px; padding: 7px 11px; }
 .ri-info b { font-size: 17px; }
 .ri-moves { opacity: .85; margin-top: 3px; }
 .ri-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
@@ -37,18 +38,23 @@ export const CSS = `
 .ri-card.out { opacity: .4; }
 .ri-card.bump .pct { animation: ri-bump .22s; }
 .top .ri-card img { width: 36px; height: 36px; } .top .ri-card .pct { font-size: 23px; } .top .ri-card small { display: none; }
+.ri-card .meter { height: 5px; margin-top: 4px; min-width: 62px; border-radius: 3px; background: rgba(255,255,255,.2); overflow: hidden; } .ri-card .meter b { display: block; height: 100%; width: 0; background: #ffd45a; }
+.ri-card.full { box-shadow: 0 0 14px 2px #ffd45a; } .ri-card.full .meter b { background: #fff; }
+.ri-veil { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .18s; background: radial-gradient(circle at var(--x, 50%) var(--y, 50%), transparent 12vmin, rgba(8,4,28,.62) 48vmin); }
+.ri-veil.on { opacity: 1; }
 @keyframes ri-bump { 40% { transform: scale(1.35) rotate(-6deg); } }
 .ri-tag { position: absolute; left: 0; top: 0; translate: -50% -100%; font-size: 12px; font-weight: 700; padding: 0 7px; border-radius: 8px; background: var(--c); color: #16122f; white-space: nowrap; }
 .ri-off { position: absolute; left: 0; top: 0; width: 46px; height: 46px; margin: -23px; border-radius: 50%; border: 3px solid var(--c); background: rgba(22,18,52,.85) center / 92% no-repeat; }
 .ri-say { position: absolute; left: 0; right: 0; top: 34%; text-align: center; font-size: clamp(38px, 13vmin, 120px); font-weight: 700; font-style: italic; color: #ffd45a; text-shadow: 0 4px 0 #b8481c, 0 9px 0 #3a1760, 0 14px 30px rgba(0,0,0,.45); animation: ri-say .42s cubic-bezier(.2,1.7,.4,1) both; pointer-events: none; }
 .ri-say small { display: block; font-size: .3em; color: #fff; text-shadow: 0 3px 0 #3a1760; }
+.ri-say.burst { top: 15%; font-size: clamp(26px, 7.5vmin, 64px); }
 @keyframes ri-say { from { transform: scale(2.2); opacity: 0; } }
 .ri-result { margin: auto; display: grid; justify-items: center; gap: 10px; text-align: center; background: rgba(22,18,52,.9); border-radius: 22px; padding: 16px 26px; max-width: 560px; }
 .ri-result table { border-collapse: collapse; font-size: 14px; } .ri-result td, .ri-result th { padding: 2px 10px; }
 .ri-help { position: absolute; left: 50%; translate: -50% 0; top: calc(var(--st) + 64px); font-size: 13px; background: rgba(22,18,52,.8); padding: 6px 14px; border-radius: 12px; white-space: nowrap; max-width: 94%; overflow: hidden; }
 @media (max-height: 460px) {
   .ri-screen { gap: 6px; } .ri button { min-height: 38px; padding: 6px 12px; } .ri-menu { grid-template-columns: 1fr 1fr; width: min(460px, 100%); }
-  .ri-roster img { width: min(100%, 14vh); } .ri-info { font-size: 12px; } .ri-logo { font-size: 38px; }
+  .ri-roster img, .ri-roster .ri-q { width: min(100%, 10.5vh); } .ri-roster button { font-size: 11px; min-height: 0; } .ri-info { font-size: 12px; } .ri-logo { font-size: 38px; }
 }
 @media (prefers-reduced-motion: reduce) { .ri-say, .ri-card.bump .pct { animation: none; } }
 `
