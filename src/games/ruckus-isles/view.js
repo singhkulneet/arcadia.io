@@ -26,6 +26,12 @@ function propGeometry(kind) {
   else if (kind === 'ink') { b.add(sphere(0.4, 14, 10), '#6a2fb8', { glow: 0.5 }); for (let i = 0; i < 5; i++) b.add(sphere(0.14, 8, 6), '#c46bff', { p: [-0.34 - i * 0.04, Math.sin(i * 2.3) * 0.28, Math.cos(i * 2.3) * 0.28], glow: 0.9 }); b.add(sphere(0.13), '#ffd6ff', { p: [0.24, 0.16, 0.24], glow: 1 }) }
   else if (kind === 'ingot') { b.add(box(0.95, 0.42, 0.55), '#ffb14d', { glow: 0.55 }); b.add(box(0.7, 0.14, 0.4), '#fff0a0', { p: [0, 0.26, 0], glow: 1 }) }
   else if (kind === 'flare') { b.add(cyl(0.16, 0.16, 0.6, 10), '#ff5a5f', { r: [0, 0, PI / 2] }); b.add(sphere(0.22), '#fff2b0', { p: [0.36, 0, 0], glow: 1 }) }
+  else if (kind === 'shard') { b.add(new THREE.OctahedronGeometry(0.34), '#c8fbff', { s: [1.7, 0.42, 0.3], glow: 0.8, flat: true }) }
+  else if (kind === 'barrel') { b.add(cyl(0.34, 0.34, 0.66, 12), '#a5663f', { r: [PI / 2, 0, 0] }); for (const z of [-0.2, 0.2]) b.add(torus(0.35, 0.045, 6, 16), '#d7dee8', { p: [0, 0, z] }); b.add(box(0.5, 0.06, 0.06), '#6a3f2e', { p: [0, 0, 0.34] }) }
+  else if (kind === 'bee') { b.add(sphere(0.22), '#ffd23f', { s: [1.3, 1, 1], glow: 0.5 }); for (const x of [-0.08, 0.1]) b.add(torus(0.21, 0.04, 6, 14), '#2a1d20', { p: [x, 0, 0], r: [0, PI / 2, 0] }); for (const s of [-1, 1]) b.add(sphere(0.14), '#f4fbff', { p: [-0.02, 0.2, s * 0.12], s: [0.8, 1, 0.2], glow: 0.7 }) }
+  else if (kind === 'hive') { for (const [y, r] of [[-0.24, 0.24], [-0.08, 0.34], [0.1, 0.32], [0.26, 0.2]]) b.add(sphere(r), '#e0a030', { p: [0, y, 0], s: [1, 0.5, 1] }); b.add(sphere(0.09), '#2a1d20', { p: [0, -0.06, 0.32] }) }
+  else if (kind === 'cymbal') { b.add(cyl(0.5, 0.52, 0.04, 18), '#ffd45a', { r: [PI / 2, 0, 0], glow: 0.35 }); b.add(sphere(0.15), '#fff2b0', { s: [1, 1, 0.5], glow: 0.5 }); b.add(torus(0.34, 0.015, 5, 18), '#b8861a', { p: [0, 0, 0.03] }) }
+  else if (kind === 'snow') { b.add(new THREE.IcosahedronGeometry(0.4, 1), '#f4fbff', { glow: 0.3, flat: true }) }
   else if (kind === 'dust') { b.add(new THREE.OctahedronGeometry(0.34), '#fff2ff', { glow: 1, flat: true }); for (let i = 0; i < 6; i++) b.add(sphere(0.09, 6, 4), '#c9b6ff', { p: [Math.cos(i) * 0.42, Math.sin(i) * 0.42, 0], glow: 0.9 }) }
   else if (kind === 'spark') { b.add(new THREE.OctahedronGeometry(0.3), '#dff6ff', { s: [1.8, 0.6, 0.6], glow: 1, flat: true }) }
   else b.add(sphere(0.4), '#bfe8ff', { glow: 0.75 }) // bubble
@@ -192,15 +198,17 @@ export function createView(ctx) {
       if (isItem) { m.rotation.y = time * 2.2; m.visible = it.life > 120 || (time * 10 | 0) % 2 === 0; if (Math.random() < 0.06) fx.sparkle(it.x, it.y + 0.6, '#fff2a8', 1, 0.5) }
       else {
         m.scale.setScalar(it.kind === 'mine' ? 1 : it.kind === 'bomb' ? 1 : it.size / 0.45)
-        if (it.kind === 'kite' || it.kind === 'gear') m.rotation.z = time * 22
-        else if (it.kind === 'rock' || it.kind === 'bomb') m.rotation.z = -time * 7 * Math.sign(it.vx || 1)
+        if (it.kind === 'kite' || it.kind === 'gear' || it.kind === 'cymbal') m.rotation.z = time * 22
+        else if (it.kind === 'rock' || it.kind === 'bomb' || it.kind === 'barrel' || it.kind === 'snow') m.rotation.z = -time * 7 * Math.sign(it.vx || 1)
         else if (it.kind === 'dust') m.rotation.z = time * 3
-        else if (it.kind === 'flame' || it.kind === 'spark' || it.kind === 'ink' || it.kind === 'flare') m.rotation.z = Math.atan2(it.vy, it.vx)
+        else if (it.kind === 'flame' || it.kind === 'spark' || it.kind === 'ink' || it.kind === 'flare' || it.kind === 'shard') m.rotation.z = Math.atan2(it.vy, it.vx)
         if (it.kind === 'flame') fx.glow.spawn({ x: it.x, y: it.y, life: 0.25, size: 0.55, color: '#ff8a3d', vy: Math.random() - 0.3 })
         if (it.kind === 'spark') fx.glow.spawn({ x: it.x, y: it.y, life: 0.12, size: 0.6, color: '#7fd4ff' })
         if (it.kind === 'ink') fx.solid.spawn({ x: it.x, y: it.y, life: 0.3, size: it.size * 0.6, color: '#7a3fc8', a: 0.7, shape: 4, vy: -1 })
         if (it.kind === 'flare') { fx.glow.spawn({ x: it.x, y: it.y, life: 0.25, size: 0.45, color: '#ff7a4d' }); fx.solid.spawn({ x: it.x, y: it.y, life: 0.6, size: 0.14, grow: 0.3, color: '#ffd0c8', a: 0.5, shape: 4 }) }
         if (it.kind === 'dust') fx.glow.spawn({ x: it.x + (Math.random() - 0.5) * 0.6, y: it.y + (Math.random() - 0.5) * 0.6, life: 0.4, size: 0.14, color: '#d9c8ff', shape: 2 })
+        if (it.kind === 'shard') fx.glow.spawn({ x: it.x, y: it.y, life: 0.14, size: 0.4, color: '#8ff4ff' })
+        if (it.kind === 'bee') { m.position.y += Math.sin(time * 18 + it.age) * 0.14; fx.glow.spawn({ x: it.x, y: it.y, life: 0.18, size: 0.18, color: '#ffe58a', shape: 2 }) }
         if (it.kind === 'ingot') fx.glow.spawn({ x: it.x, y: it.y, life: 0.18, size: 0.6, color: '#ff9a3d' })
         if (it.kind === 'kite') fx.glow.spawn({ x: it.x, y: it.y, life: 0.16, size: 0.45, color: '#ffb08a' })
       }
@@ -380,8 +388,8 @@ export function createView(ctx) {
       model.apply(targetPose({ state: 'idle', t: 0, i: 0, def, vx: 0, vy: 0, kx: 0, ky: 0 }, 0), { state: 'idle', facing: 1, vx: 0, vy: 0, kx: 0, ky: 0 }, 1, 0)
       model.root.rotation.y = -0.95
       s.add(model.root)
-      const top = { juniper: 1.66, bulwark: 1.6, inkwell: 1.5, rook: 2.0, nim: 1.5, tamsin: 1.62, gruff: 1.68, zibby: 1.36, ember: 1.72, marrow: 1.52, volt: 1.64 }[def.id]
-      c.position.set(0.15, top + 0.15, def.id === 'gruff' || def.id === 'bulwark' ? 4.3 : def.id === 'rook' || def.id === 'inkwell' || def.id === 'nim' || def.id === 'juniper' ? 3.8 : 3.3); c.lookAt(0.05, top - 0.08, 0)
+      const top = { juniper: 1.66, bulwark: 1.6, inkwell: 1.5, rook: 2.0, nim: 1.5, tamsin: 1.62, gruff: 1.68, zibby: 1.36, ember: 1.72, marrow: 1.52, volt: 1.64, kestra: 1.66, hobb: 1.6, orla: 1.68, tock: 1.66, fennel: 1.72 }[def.id]
+      c.position.set(0.15, top + 0.15, def.id === 'gruff' || def.id === 'bulwark' || def.id === 'hobb' ? 4.3 : def.id === 'kestra' || def.id === 'orla' || def.id === 'tock' || def.id === 'fennel' || def.id === 'rook' || def.id === 'inkwell' || def.id === 'nim' || def.id === 'juniper' ? 3.8 : 3.3); c.lookAt(0.05, top - 0.08, 0)
       renderer.setRenderTarget(target); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(s, c)
       renderer.readRenderTargetPixels(target, 0, 0, size, size, pixels)
       for (let y = 0; y < size; y++) img.data.set(pixels.subarray((size - 1 - y) * size * 4, (size - y) * size * 4), y * size * 4)

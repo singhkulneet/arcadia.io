@@ -188,6 +188,7 @@ export function createScreens(root, app) {
           const cycle = (label, key, values, names = v => v) => btn(`${label}: ${names(save[key])}`, () => { save[key] = values[(values.indexOf(save[key]) + 1) % values.length]; app.ctx.audio.play('click'); draw() })
           opts.append(cycle('Lives', 'stocks', [1, 2, 3, 5]), cycle('Items', 'items', [true, false], v => v ? 'On' : 'Off'))
         }
+        opts.append(btn(`Hazards: ${save.hazards ? 'On' : 'Off'}`, () => { save.hazards = !save.hazards; app.ctx.audio.play('click'); draw() }))
         const picked = save.stage === 'random' ? 'Random isle' : stageById(save.stage).name
         const start = btn('Start match ›', () => { app.ctx.save.commit(); app.startFree(mode, rolls) }, 'go')
         show('dim', bar('Choose a stage', () => screens.pick(mode), el('span', 'ri-picked', picked), start), opts, cards)

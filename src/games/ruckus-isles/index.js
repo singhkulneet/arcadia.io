@@ -46,7 +46,7 @@ const controls = {
   start: 'menu',
 }
 
-const newSave = () => ({ tour: 0, best: [], wins: 0, fights: 0, kos: 0, fighter: 'tamsin', fighter2: 'gruff', stage: 'meadow', foes: 1, extra: 0, stocks: 3, items: true, picks: [], track: 'stage', music: 3 })
+const newSave = () => ({ tour: 0, best: [], wins: 0, fights: 0, kos: 0, fighter: 'tamsin', fighter2: 'gruff', stage: 'meadow', foes: 1, extra: 0, stocks: 3, items: true, hazards: true, picks: [], track: 'stage', music: 3 })
 
 async function create(ctx) {
   const save = ctx.save.data
@@ -92,14 +92,14 @@ async function create(ctx) {
     // Doubles of a fighter get the second colours.
     const seen = {}
     for (const p of cfg.players) { p.palette = seen[p.id] || 0; seen[p.id] = 1 }
-    match = makeMatch({ stage: cfg.stage, players: cfg.players, stocks: cfg.stocks, items: cfg.items, assist: ctx.difficulty.assist, endless: mode === 'training' })
+    match = makeMatch({ stage: cfg.stage, players: cfg.players, stocks: cfg.stocks, items: cfg.items, hazards: cfg.hazards, assist: ctx.difficulty.assist, endless: mode === 'training' })
     brains = match.fighters.map(f => f.human ? null : mode === 'training' ? null : makeBrain(f.cpu))
     view.load(match)
     const names = match.fighters.map((f, i) => mode === 'versus' && f.human ? `P${i + 1} ${f.def.name}` : (f.giant ? 'Giant ' : '') + f.def.name)
     ctx.setControls(mode === 'versus' ? 'duel' : 'fight')
     hud.show(match, names, ctx.input.device === 'touch')
     ctx.audio.intensity(1)
-    music.play(save.track === 'stage' ? cfg.round >= 9 ? 'royale' : { moon: 'duel', works: 'clock' }[cfg.stage] || cfg.stage : save.track === 'shuffle' ? any(TRACKS.filter(t => t.id !== music.current)).id : save.track)
+    music.play(save.track === 'stage' ? cfg.round >= 9 ? 'royale' : { moon: 'duel', works: 'clock', flat: 'sunrise', triad: 'frost', wings: 'duel' }[cfg.stage] || cfg.stage : save.track === 'shuffle' ? any(TRACKS.filter(t => t.id !== music.current)).id : save.track)
     hud.announce(cfg.title || stageById(cfg.stage).name, 'Ready', 1.2)
     if (mode !== 'versus' && (save.fights < 3 || mode === 'training')) {
       const d = ctx.input.device
@@ -130,7 +130,7 @@ async function create(ctx) {
     players.forEach((p, i) => { p.team = i })
     const stage = save.stage === 'random' ? any(STAGES).id : save.stage
     // The line-up you saw is the one you get. Playing again re-rolls anything left to chance.
-    start({ mode: kind, stage, stocks: kind === 'training' ? 1 : save.stocks, items: kind !== 'training' && save.items, players, again: () => startFree(kind) })
+    start({ mode: kind, stage, stocks: kind === 'training' ? 1 : save.stocks, items: kind !== 'training' && save.items, hazards: save.hazards, players, again: () => startFree(kind) })
   }
 
   function finish() {
