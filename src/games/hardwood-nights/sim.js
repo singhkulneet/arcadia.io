@@ -39,6 +39,9 @@ const makePlayer = (def, team) => ({
   stats: { pts: 0, reb: 0, ast: 0, stl: 0, blk: 0, tov: 0, fgm: 0, fga: 0, tpm: 0, tpa: 0, ftm: 0, fta: 0, sec: 0 },
 })
 
+/** Seconds a player stands where you left them before they help out by themselves. */
+const HANDS_ON = 4
+
 export class Sim {
   /** teams: [{ id, name, roster }], home first. human: the team a person controls, or null. */
   constructor({ teams, quarterSec = 120, difficulty = 0, tune = null, human = 0, random = Math.random, autoSub = true }) {
@@ -109,7 +112,7 @@ export class Sim {
     if (how) this.emit('grab', { p, how })
   }
 
-  control(p) { if (this.controlled !== p) { this.controlled = p; this.emit('control', { p }) } }
+  control(p) { if (this.controlled !== p) { this.controlled = p; this.hands = 0; this.emit('control', { p }) } }
   nearest(team, at, skip) {
     let best = null, d = 1e9
     for (const p of this.court[team]) { const k = dist(p, at); if (k < d && p !== skip) { d = k; best = p } }
@@ -280,8 +283,8 @@ export class Sim {
     const p = this.controlled, b = this.ball
     if (!p || !this.court[this.human].includes(p)) return this.control(this.nearest(this.human, b))
     const has = b.holder === p && b.state === 'held'
-    // Leave the stick alone off the ball and your player guards and chases like the others, so nobody is left standing.
-    this.hands = Math.hypot(input.x, input.z) > 0.2 ? 0.35 : Math.max(0, (this.hands || 0) - dt)
+    // Letting go of the stick stops your player. Leave it alone for a while off the ball and they guard and chase like the others.
+    this.hands = Math.hypot(input.x, input.z) > 0.2 ? HANDS_ON : Math.max(0, (this.hands || 0) - dt)
     if (has || this.hands > 0) p.want = { x: input.x, z: input.z, turbo: input.turbo }
     if (p.act === 'shoot' && has && !p.released) {
       // A quick tap is a pump fake; holding and letting go shoots.

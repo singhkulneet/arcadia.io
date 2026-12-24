@@ -107,3 +107,19 @@ test('a lob to a dunker cutting to the rim ends in an alley-oop', () => {
   assert.ok(seen.includes('alley'), seen.join(' '))
   assert.ok(seen.includes('shot'))
 })
+
+test('letting go of the stick on defence stops your player', () => {
+  const stick = x => ({ x, z: 0, turbo: false, shootDown: false, shootPressed: false, pass: false, passDown: false, move: false })
+  let tried = 0
+  for (let seed = 1; seed < 12; seed++) {
+    const sim = new Sim({ teams: [team(0), team(1)], quarterSec: 120, human: 0, random: seeded(seed) })
+    for (let n = 0; n < 4000 && !(sim.phase === 'live' && sim.ball.holder && sim.ball.holder.team === 1 && sim.clock < 110); n++) sim.step(1 / 60, stick(0))
+    for (let i = 0; i < 50; i++) sim.step(1 / 60, stick(1))
+    const p = sim.controlled
+    for (let i = 0; i < 20; i++) sim.step(1 / 60, stick(0)) // room to brake
+    const from = { x: p.x, z: p.z }
+    for (let i = 0; i < 90 && sim.phase === 'live' && sim.controlled === p && sim.possession === 1; i++) sim.step(1 / 60, stick(0))
+    assert.ok(Math.hypot(p.x - from.x, p.z - from.z) < 0.6, `seed ${seed}: drifted ${Math.hypot(p.x - from.x, p.z - from.z).toFixed(1)} m`); tried++
+  }
+  assert.ok(tried > 8)
+})
