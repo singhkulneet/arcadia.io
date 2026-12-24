@@ -1,5 +1,5 @@
 // The courier board: title, chapters, upgrades and the how-to.
-import { CHAPTERS, UPGRADES, TRIALS } from './story.js'
+import { CHAPTERS, UPGRADES, TRIALS, COATS } from './story.js'
 import { h } from '../../shell/dom.js'
 
 export function createScreens(ctx, app) {
@@ -33,6 +33,7 @@ export function createScreens(ctx, app) {
       btn('Free roam', 'Street crimes, courier trials and hidden sparks', () => { close(); app.roam() }, { primary: done }),
       fresh ? null : btn('Chapters', 'Replay any delivery you have reached', chapters),
       fresh ? null : btn('Workshop', `Upgrade your kit. ${d.credits} credits`, workshop),
+      btn('Suit and sky', 'Colours, evening, night or rain', style),
       btn('How to move', null, howto),
       btn('Leave Port Verity', 'Back to the Arcadia menu', () => ctx.exit(), { sound: 'back' }),
     ])
@@ -53,6 +54,15 @@ export function createScreens(ctx, app) {
       }, { off: cost === undefined || d.credits < cost })
     })), h('p', 'Credits come from chapters, street crimes, courier trials and sparks.')])
   }
+  function style() {
+    const d = app.save.data, set = (key, val) => { d[key] = val; app.save.commit(); app.restyle(); style() }
+    const on = v => v ? 'Wearing' : null
+    show([h('h2', 'Suit and sky'), back(),
+      h('div.sk-grid', COATS.map(c => btn(c.name, c.need(d) ? on((d.coat || 'teal') === c.id) || 'Put it on' : c.how, () => set('coat', c.id), { off: !c.need(d) }))),
+      h('div.sk-grid', [['auto', 'Follow the story', 'The hour each chapter calls for'], ['evening', 'Evening', 'Always golden hour'], ['night', 'Night', 'Lit windows and stars'], ['rain', 'Rain', 'Wet streets and lightning']].map(([id, name, sub]) => btn(name, (d.sky || 'auto') === id ? 'Chosen' : sub, () => set('sky', id)))),
+      d.best ? h('p', `Best combo: ${d.best} hits. People rescued: ${d.rescues || 0}.`) : null,
+    ])
+  }
   function howto() {
     const dev = ctx.input.device
     const k = dev === 'touch' ? { move: 'the left stick', swing: 'hold Swing', jump: 'Jump', strike: 'Strike', dodge: 'Dodge', tether: 'Tether', look: 'drag on the right side' }
@@ -64,6 +74,8 @@ export function createScreens(ctx, app) {
       h('p', `Walls: push into one to run up it. ${k.tether}: zip to a ledge you are looking at, then ${k.jump} to fling off.`),
       h('p', `Slingshot: hold ${k.jump} on the ground, then release. Dive: hold ${k.dodge} in the air.`),
       h('p', `Fights: ${k.strike} lunges and hits. ${k.dodge} when the warning ring closes. ${k.tether} yanks an enemy, and ties up a dazed one.`),
+      h('p', `From high up, ${k.strike} slams down. ${k.tether} a glowing canister to hurl it.`),
+      h('p', `Tap ${k.dodge} in open air for a trick. Catch falling people, or ride a runaway van and break its engine.`),
       h('p', `Full teal Flow bar: hold ${k.strike} to release a Pulse.`),
     ])
   }

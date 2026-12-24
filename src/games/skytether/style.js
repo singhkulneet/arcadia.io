@@ -50,4 +50,19 @@ export const CSS = `
   .sk-hint, [data-input=touch] .sk-hint { top: auto; bottom: calc(var(--sb) + 8px); width: 33vw; font-size: 11px; border-radius: 10px; padding: 5px 10px; }
   .sk-banner { top: 44%; font-size: 26px; }
 }
+
+.sk-cine { position: absolute; inset: 0; pointer-events: auto; animation: sk-fade .35s ease-out; }
+.sk-bar-top, .sk-bar-bottom { position: absolute; left: 0; right: 0; background: #07050f; }
+.sk-bar-top { top: 0; height: calc(var(--st) + 7vh); }
+.sk-bar-bottom { bottom: 0; min-height: calc(var(--sb) + 19vh); display: flex; gap: 14px; align-items: center; justify-content: space-between; padding: 10px calc(var(--sr) + 18px) calc(var(--sb) + 10px) calc(var(--sl) + 18px); }
+.sk-line { flex: 1 1 0; min-width: 0; max-width: 64ch; }
+.sk-line b { color: #37e2d5; font-size: 12px; } .sk-cine.bad .sk-line b { color: #ff8fa0; }
+.sk-line p { font-size: 15px; line-height: 1.35; }
+.sk-cinebtns { display: flex; gap: 8px; flex: none; }
+.sk-cinebtns button { pointer-events: auto; min-width: 72px; }
+@keyframes sk-fade { from { opacity: 0; } }
+@media (orientation: portrait) { .sk-bar-bottom { flex-direction: column; align-items: stretch; } .sk-cinebtns { justify-content: flex-end; } }
+.sk-combo { position: absolute; right: calc(var(--sr) + 14px); top: 46%; text-align: right; font-weight: 700; transform: skewX(-8deg); }
+.sk-combo b { display: block; font-size: 34px; line-height: 1; color: #ffc05c; } .sk-combo span { font-size: 12px; color: #9ff5ee; }
+[data-input=touch] .sk-combo { top: auto; right: auto; left: calc(var(--sl) + 16px); top: calc(var(--st) + 50px); text-align: left; }
 `

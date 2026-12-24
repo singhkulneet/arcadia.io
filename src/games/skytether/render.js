@@ -2,7 +2,7 @@
 import * as THREE from 'three'
 import { createRenderer } from '../../core/gfx.js'
 import { makeMaterials, uniforms } from './shaders.js'
-import { SHADOW_SIZE, HALF, PITCH, SHORE, N } from './city.js'
+import { SHADOW_SIZE, HALF, PITCH, STREET, BLOCK, SHORE, N } from './city.js'
 import { tube, block, merge } from './rig.js'
 import { rng } from './util.js'
 
@@ -147,9 +147,36 @@ class Decals {
   }
 }
 
+// ---------------------------------------------------------------- rain
+
+function makeRain(scene, max = 1400) {
+  const seed = new Float32Array(max * 6), r = rng(5)
+  for (let i = 0; i < max; i++) { const a = r(), b = r(), c = r(); seed.set([a, b, c, a, b, c], i * 6) }
+  const tail = new Float32Array(max * 2); for (let i = 0; i < max; i++) tail[i * 2 + 1] = 1
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.BufferAttribute(seed, 3)); g.setAttribute('tail', new THREE.BufferAttribute(tail, 1))
+  const mat = new THREE.ShaderMaterial({
+    vertexShader: `attribute float tail; uniform float uTime; varying float vA;
+      void main(){ vec3 box = vec3(56.0, 30.0, 56.0);
+        vec3 p = mod(position*box + vec3(uTime*4.0, -uTime*38.0, uTime*1.5) - cameraPosition, box) - box*0.5 + cameraPosition;
+        p += vec3(-0.11, 1.05, -0.04)*tail; vA = (1.0-tail)*0.55; gl_Position = projectionMatrix*viewMatrix*vec4(p,1.0); }`,
+    fragmentShader: 'uniform float uRain; varying float vA; void main(){ gl_FragColor = vec4(0.65,0.75,0.95, vA*uRain); }',
+    uniforms: { uTime: { value: 0 }, uRain: { value: 0 } }, transparent: true, depthWrite: false,
+  })
+  const lines = new THREE.LineSegments(g, mat); lines.frustumCulled = false; lines.renderOrder = 6; lines.visible = false
+  scene.add(lines)
+  return {
+    update(t, amount, density) {
+      lines.visible = amount > 0.02
+      mat.uniforms.uTime.value = t % 600; mat.uniforms.uRain.value = amount
+      g.setDrawRange(0, Math.floor(max * density) * 2)
+    },
+  }
+}
+
 // ---------------------------------------------------------------- street life
 
-function carGeometry() {
+export function carGeometry() {
   return merge([
     block(0, 0.55, 0, 1.9, 0.55, 4.3, [1, 1, 1], 0, 0.95),
     block(0, 1.05, -0.3, 1.7, 0.55, 2.2, [0.25, 0.3, 0.45], 0, 0.75),
@@ -160,16 +187,89 @@ function carGeometry() {
   ])
 }
 
+/** One shape placed many times, each with its own tint. */
+function placeMany(scene, geo, material, list) {
+  const mesh = new THREE.InstancedMesh(geo, material, list.length)
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), sc = new THREE.Vector3(), col = new THREE.Color()
+  list.forEach((o, i) => {
+    q.setFromAxisAngle(up, o.yaw || 0)
+    mesh.setMatrixAt(i, m.compose(p.set(o.x, o.y || 0, o.z), q, sc.setScalar(o.s || 1)))
+    mesh.setColorAt(i, col.setRGB(...(o.tint || [1, 1, 1]), THREE.LinearSRGBColorSpace))
+  })
+  mesh.frustumCulled = false; scene.add(mesh)
+  return mesh
+}
+
+const PAINTS = [[0.9, 0.3, 0.25], [0.95, 0.72, 0.2], [0.2, 0.55, 0.65], [0.85, 0.85, 0.88], [0.18, 0.2, 0.3], [0.45, 0.3, 0.6]]
+
+/** Things that line the streets and never move: parked cars, trees, traffic lights. */
+function furniture(scene, materials) {
+  const r = rng(91), parked = [], trees = [], lights = []
+  const edge = STREET / 2 - 1.4
+  for (let i = 0; i <= N; i++) for (let j = 0; j < N; j++) {
+    const line = -HALF + PITCH * i, from = -HALF + PITCH * j + STREET / 2 + 5
+    for (const axis of [0, 1]) for (const side of [-1, 1]) {
+      if (Math.abs(line + side * edge) > HALF + 12) continue
+      for (let at = from; at < from + BLOCK - 8; at += 6.2) if (r() < 0.16) parked.push({ x: axis ? at : line + side * edge, z: axis ? line + side * edge : at, yaw: axis ? (side > 0 ? Math.PI / 2 : -Math.PI / 2) : (side > 0 ? Math.PI : 0), tint: PAINTS[Math.floor(r() * 6)] })
+      for (let at = from + 4; at < from + BLOCK - 10; at += 13) if (r() < 0.3) { const off = line + side * (STREET / 2 + 0.9); if (Math.abs(off) < HALF + 6) trees.push({ x: axis ? at : off, z: axis ? off : at, s: 0.8 + r() * 0.45, yaw: r() * 6, tint: r() < 0.25 ? [1.5, 0.85, 0.4] : [0.85 + r() * 0.3, 1, 0.9] }) }
+    }
+    if (j > 0 && i > 0 && i < N) lights.push({ x: line + STREET / 2 - 0.4, z: -HALF + PITCH * j + STREET / 2 - 0.4, yaw: Math.PI }, { x: line - STREET / 2 + 0.4, z: -HALF + PITCH * j - STREET / 2 + 0.4 })
+  }
+  const tree = merge([tube([[0, 0.16, 0.16], [2.4, 0.1, 0.1]], [0.3, 0.2, 0.15], 0, 6), tube([[1.9, 0.3, 0.3], [2.6, 1.35, 1.35], [3.5, 1.15, 1.15], [4.4, 0.25, 0.25]], [0.24, 0.46, 0.3], 0, 8)])
+  const light = merge([tube([[0, 0.09, 0.09], [4.8, 0.07, 0.07]], [0.2, 0.21, 0.25], 0, 6), block(0, 4.75, 1.3, 0.1, 0.1, 2.6, [0.2, 0.21, 0.25]), block(0, 4.5, 2.5, 0.34, 0.95, 0.3, [0.14, 0.14, 0.17]),
+    block(0, 4.8, 2.67, 0.18, 0.18, 0.05, [1, 0.2, 0.18], 1), block(0, 4.5, 2.67, 0.18, 0.18, 0.05, [0.4, 0.3, 0.08]), block(0, 4.2, 2.67, 0.18, 0.18, 0.05, [0.08, 0.35, 0.2])])
+  return [placeMany(scene, carGeometry(), materials.body(), parked), placeMany(scene, tree, materials.body(), trees), placeMany(scene, light, materials.body(), lights)]
+}
+
+/** The harbor and the sky: boats, an advertising blimp and a searchlight helicopter. */
+function overhead(scene, materials) {
+  const hull = merge([block(0, 0.3, 0, 4.4, 1.5, 15, [0.5, 0.2, 0.18], 0, 1), block(0, 1.6, -2.5, 3.2, 1.6, 5, [0.85, 0.84, 0.8], 0, 0.85), block(0, 1.9, -0.02, 3.3, 0.4, 0.06, [1, 0.85, 0.5], 1), block(0, 3, -3, 0.2, 2.4, 0.2, [0.3, 0.3, 0.34]), block(0, 4.3, -3, 0.3, 0.3, 0.3, [1, 0.3, 0.2], 1)])
+  const boats = new THREE.InstancedMesh(hull, materials.body(), 6); boats.frustumCulled = false; scene.add(boats)
+  const blimp = new THREE.Mesh(merge([
+    tube([[-13, 0.4, 0.4], [-9, 3.6, 3.6], [-2, 5.2, 5.2], [6, 4.8, 4.8], [11, 2.8, 2.8], [13, 0.4, 0.4]], [0.75, 0.74, 0.8], 0, 14).rotateX(Math.PI / 2),
+    block(0, -5.6, 0, 2, 1.4, 5, [0.3, 0.3, 0.36]), block(0, 0, -11.5, 0.25, 8.5, 3.4, [0.2, 0.55, 0.65]), block(0, 0, -11.5, 8.5, 0.25, 3.4, [0.2, 0.55, 0.65]),
+    ...[-5.19, 5.19].flatMap(x => [block(x, 0.6, 0.4, 0.1, 1.5, 9, [0.2, 1, 0.9], 1), block(x * 0.99, -1.3, 0.4, 0.1, 0.5, 7, [1, 0.7, 0.3], 1)]),
+  ]), materials.body())
+  scene.add(blimp)
+  const chopper = new THREE.Group()
+  chopper.add(new THREE.Mesh(merge([tube([[-1, 0.5, 0.5], [-0.3, 1.3, 1.3], [0.6, 1.2, 1.2], [1.1, 0.5, 0.5]], [0.2, 0.24, 0.36], 0, 10), block(0, 0.2, -3, 0.35, 0.35, 3.6, [0.2, 0.24, 0.36]), block(0, 0.9, -4.7, 0.12, 1.4, 0.6, [0.9, 0.85, 0.8]), block(0, -0.2, 1.15, 1.4, 0.8, 0.3, [0.45, 0.6, 0.8]), block(0.9, -1.55, 0, 0.12, 0.12, 2.8, [0.15, 0.15, 0.18]), block(-0.9, -1.55, 0, 0.12, 0.12, 2.8, [0.15, 0.15, 0.18]), block(0, -1.2, 1.0, 0.4, 0.4, 0.4, [1, 0.96, 0.85], 1)]), materials.body()))
+  const rotor = new THREE.Mesh(merge([block(0, 1.6, 0, 9, 0.06, 0.28, [0.25, 0.26, 0.3]), block(0, 1.6, 0, 0.28, 0.06, 9, [0.25, 0.26, 0.3])]), materials.body()); chopper.add(rotor)
+  const beamMat = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(0.75, 0.85, 1, THREE.LinearSRGBColorSpace), transparent: true, opacity: 0.09, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide })
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 8, 70, 18, 1, true).translate(0, -35, 0), beamMat); beam.position.set(0, -1.2, 1); chopper.add(beam)
+  scene.add(chopper)
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1)
+  return {
+    update(t, quality, dark) {
+      for (let i = 0; i < 6; i++) {
+        const side = i % 2 ? 1 : -1, z = ((t * (2.5 + i * 0.4) + i * 190) % 1000 - 500) * side
+        p.set(side * (SHORE + 30 + i * 17), -1.4 + Math.sin(t * 1.1 + i) * 0.18, z); q.setFromAxisAngle(up, side > 0 ? 0 : Math.PI)
+        boats.setMatrixAt(i, m.compose(p, q, one))
+      }
+      boats.instanceMatrix.needsUpdate = true
+      const a = t * 0.025
+      blimp.position.set(Math.cos(a) * 250, 200 + Math.sin(t * 0.2) * 3, Math.sin(a) * 250); blimp.rotation.y = -a
+      chopper.visible = quality.level >= 1
+      const b = -t * 0.11
+      chopper.position.set(Math.cos(b) * 150 + Math.sin(t * 0.05) * 60, 165, Math.sin(b) * 150); chopper.rotation.set(0.08, -b + Math.PI, 0)
+      rotor.rotation.y = t * 23
+      beam.visible = dark > 0.3; beamMat.opacity = 0.11 * dark
+      beam.rotation.set(Math.sin(t * 0.43) * 0.45, 0, Math.sin(t * 0.31) * 0.45)
+    },
+  }
+}
+
 function streetLife(scene, materials) {
-  const r = rng(77), cars = [], carMesh = new THREE.InstancedMesh(carGeometry(), materials.body(), 90)
-  const paints = [[0.9, 0.3, 0.25], [0.95, 0.72, 0.2], [0.2, 0.55, 0.65], [0.85, 0.85, 0.88], [0.18, 0.2, 0.3], [0.45, 0.3, 0.6]]
-  const color = new THREE.Color(), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), pos = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1)
-  for (let i = 0; i < 90; i++) {
-    const axis = r() < 0.5 ? 0 : 1, line = -HALF + PITCH * Math.floor(r() * (N + 1)), dir = r() < 0.5 ? 1 : -1
-    cars.push({ axis, line: line + dir * (axis ? -1 : 1) * (2.6 + (r() < 0.5 ? 0 : 3.6)), dir, at: r() * HALF * 2, speed: 7 + r() * 7 })
-    carMesh.setColorAt(i, color.setRGB(...paints[Math.floor(r() * paints.length)], THREE.LinearSRGBColorSpace))
+  const COUNT = 220
+  const r = rng(77), cars = [], carMesh = new THREE.InstancedMesh(carGeometry(), materials.body(), COUNT)
+  const color = new THREE.Color(), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), pos = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), big = new THREE.Vector3(1.15, 1.7, 1.45)
+  for (let i = 0; i < COUNT; i++) {
+    const axis = i % 2, line = -HALF + PITCH * Math.floor(r() * (N + 1)), dir = r() < 0.5 ? 1 : -1, inner = r() < 0.5
+    const bus = r() < 0.07
+    cars.push({ axis, line: line + dir * (axis ? -1 : 1) * (inner ? 2.4 : 6.6), dir, at: r() * HALF * 2, speed: inner ? 12 : 8.5, bus })
+    carMesh.setColorAt(i, color.setRGB(...(bus ? [0.95, 0.6, 0.15] : PAINTS[Math.floor(r() * PAINTS.length)]), THREE.LinearSRGBColorSpace))
   }
   carMesh.frustumCulled = false; scene.add(carMesh)
+  const still = furniture(scene, materials), air = overhead(scene, materials)
   // the elevated tram along the west quay
   const rail = []
   for (let z = -HALF; z <= HALF; z += 19) rail.push(block(-SHORE + 5, 4.5, z, 0.8, 9, 0.8, [0.35, 0.34, 0.4]))
@@ -192,15 +292,17 @@ function streetLife(scene, materials) {
   const flap = new THREE.Vector3()
   return {
     cars,
-    update(t, dt, quality) {
-      carMesh.count = quality.level >= 2 ? 90 : quality.level === 1 ? 50 : 24
+    update(t, dt, quality, dark = 0) {
+      carMesh.count = quality.level >= 3 ? COUNT : quality.level === 2 ? 160 : quality.level === 1 ? 80 : 36
+      still.forEach(mesh => { mesh.visible = quality.level >= 1 })
+      air.update(t, quality, dark)
       for (let i = 0; i < carMesh.count; i++) {
         const c = cars[i]
         c.at = (c.at + c.speed * dt) % (HALF * 2)
         const s = (c.at - HALF) * c.dir
         pos.set(c.axis ? s : c.line, 0, c.axis ? c.line : s)
         q.setFromAxisAngle(up, c.axis ? (c.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : (c.dir > 0 ? 0 : Math.PI))
-        carMesh.setMatrixAt(i, m.compose(pos, q, one))
+        carMesh.setMatrixAt(i, m.compose(pos, q, c.bus ? big : one))
       }
       carMesh.instanceMatrix.needsUpdate = true
       tram.position.z = ((t * 16) % (HALF * 2 + 60)) - HALF - 50
@@ -271,6 +373,8 @@ export function createView(ctx, city) {
   water.position.y = -1.6; scene.add(water)
 
   const life = streetLife(scene, materials)
+  const rain = makeRain(scene)
+  const sky_ = { night: 0, rain: 0, bolt: 0, next: 6 }
   const particles = new Particles(scene)
   const shadows = new Decals(scene, 70, false), rings = new Decals(scene, 60, true)
 
@@ -314,7 +418,14 @@ export function createView(ctx, city) {
     draw(time, dt, look) {
       shared.uTime.value = time % 3600
       shared.uPower.value = look.power
-      life.update(time, dt, quality)
+      // the weather changes over a second or two, never in one frame
+      const ease = Math.min(1, dt * 1.2)
+      sky_.night += ((look.night || 0) - sky_.night) * (look.snap ? 1 : ease); sky_.rain += ((look.storm || 0) - sky_.rain) * (look.snap ? 1 : ease)
+      sky_.bolt = Math.max(0, sky_.bolt - dt * 3.5)
+      if (sky_.rain > 0.5 && !look.calm && (sky_.next -= dt) <= 0) { sky_.bolt = 1; sky_.next = 5 + Math.random() * 11; look.thunder?.() }
+      shared.uNight.value = sky_.night; shared.uRain.value = sky_.rain; shared.uBolt.value = sky_.bolt * (sky_.bolt > 0.6 || sky_.bolt < 0.4 ? 1 : 0.2)
+      rain.update(time, sky_.rain, quality.level >= 2 ? 1 : quality.level === 1 ? 0.45 : 0.2)
+      life.update(time, dt, quality, Math.max(sky_.night, sky_.rain, 1 - look.power))
       particles.update(dt)
       const u = final.uniforms
       u.uRush.value = quality.level >= 1 ? look.rush : 0; u.uHurt.value = look.hurt; u.uSlow.value = look.slow
