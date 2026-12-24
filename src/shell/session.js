@@ -100,7 +100,7 @@ export class Session {
   resume() {
     this.applyDifficulty()
     this.running = true
-    this.input.clear(); this.input.active = true
+    this.touch.release(); this.input.clear(); this.input.active = true
     audio.resume()
     if (this.instance.resume) this.instance.resume()
     if (!this.held) this.startLoop()
@@ -147,7 +147,7 @@ export class Session {
     if (!this.running) return
     this.running = false
     this.stopLoop()
-    this.input.active = false; this.input.clear()
+    this.input.active = false; this.touch.release(); this.input.clear()
     if (this.instance.pause) this.instance.pause()
     this.save()
     audio.suspend()
@@ -195,6 +195,7 @@ export class Session {
     this.dead = true
     this.running = false
     this.stopLoop()
+    if (this.touch) this.touch.destroy()
     this.input.active = false; this.input.use(null)
     audio.song(null)
     window.removeEventListener('resize', this.onResize)

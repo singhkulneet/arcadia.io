@@ -36,6 +36,8 @@ export class Input {
     })
     window.addEventListener('pointermove', e => { const t = this.touches.find(t => t.id === e.pointerId && !t.up); if (t) { t.x = e.clientX; t.y = e.clientY } })
     for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, e => { const t = this.touches.find(t => t.id === e.pointerId && !t.up); if (t) t.up = true })
+    // No finger left on the glass: whatever still counts as down has lifted unseen.
+    for (const type of ['touchend', 'touchcancel']) window.addEventListener(type, e => { if (!e.touches.length) for (const t of this.touches) t.up = true })
     window.addEventListener('mousemove', e => { if (this.locked && this.set) this.addLook(this.set.mouse, e.movementX, e.movementY) })
     window.addEventListener('mousedown', e => {
       if (!this.active || !this.set || !this.set.mouse || !e.target || e.target.tagName !== 'CANVAS') return
