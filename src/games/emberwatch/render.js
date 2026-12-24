@@ -122,10 +122,30 @@ export function drawFoe(g, e, time) {
   g.restore()
 }
 
+// Cinder, drawn facing right. Level adds tails.
+export function drawFox(g, fox, level, time) {
+  const run = fox.moving ? Math.sin(time * 16) : 0, hover = Math.sin(time * 3) * 0.02 - (fox.moving ? Math.abs(run) * 0.08 : 0)
+  oval(g, 0, 0.26, 0.3, 0.1, 'rgba(0,0,0,.35)')
+  g.save(); g.translate(0, hover); g.scale(fox.face < 0 ? -1 : 1, 1); g.translate((fox.kick || 0) * 0.14, 0)
+  const tails = level >= 5 ? 3 : level >= 3 ? 2 : 1
+  for (let i = 0; i < tails; i++) {
+    const sway = Math.sin(time * 4 + i * 1.7) * 0.07, lift = -0.06 - i * 0.14
+    g.fillStyle = i ? '#ff8a2a' : '#ff6d24'; g.beginPath(); g.moveTo(-0.16, 0.04); g.quadraticCurveTo(-0.42, 0.12 + lift, -0.5, lift - 0.08 + sway); g.quadraticCurveTo(-0.3, lift - 0.16, -0.1, -0.03); g.fill()
+    oval(g, -0.45, lift - 0.07 + sway, 0.07, 0.05, '#fff0b8')
+  }
+  for (const [x, k] of [[-0.12, 1], [0.12, -1]]) { oval(g, x + run * 0.06 * k, 0.19, 0.055, 0.07, '#b9461c') }
+  oval(g, -0.02, 0.05, 0.23, 0.15, '#ff8433'); oval(g, 0.02, 0.1, 0.15, 0.07, '#ffd9a8')
+  poly(g, [[0.07, -0.2], [0.09, -0.4], [0.2, -0.24]], '#ff8433'); poly(g, [[0.21, -0.23], [0.34, -0.38], [0.33, -0.17]], '#ff8433'); poly(g, [[0.1, -0.24], [0.11, -0.33], [0.16, -0.25]], '#5a2010')
+  ball(g, 0.2, -0.11, 0.15, '#ff9440'); poly(g, [[0.24, -0.1], [0.43, -0.05], [0.24, 0.02]], '#ffd9a8'); ball(g, 0.43, -0.052, 0.025, '#2a0f08')
+  ball(g, 0.25, -0.14, 0.028, '#2a0f08'); ball(g, 0.26, -0.15, 0.01, '#fff')
+  g.restore()
+}
+
 export function createRenderer(canvas) {
   const g = canvas.getContext('2d', { alpha: false })
   let view = { w: 1, h: 1, dpr: 1 }, quality = { level: 2, particles: 0.8 }, box = { x: 0, y: 0, s: 40 }
-  let back = null, watch = null, shake = 0, still = false
+  let back = null, watch = null, shake = 0, still = false, frost = 0, rim = null
+  const shards = []
   const parts = [], fx = [], floats = [], snow = []
 
   function layout() {
@@ -156,6 +176,26 @@ export function createRenderer(canvas) {
       const [a, c] = cell.split(',').map(Number)
       for (let i = 0; i < 9; i++) ball(b, a + 0.2 + r() * 0.6, c + 0.2 + r() * 0.6, 0.015 + r() * 0.035, r() < 0.5 ? 'rgba(0,0,0,.3)' : 'rgba(255,235,210,.22)')
     }
+    // frozen water: dark ice with a pale bank, joined where cells touch
+    const water = map.water || []
+    for (const [w, c] of [[1.04, '#7fa6c8'], [0.9, '#17405f'], [0.62, '#1d537a']]) {
+      b.strokeStyle = c; b.lineWidth = w
+      for (const [a, c2] of water) {
+        b.beginPath(); b.moveTo(a + 0.5, c2 + 0.5); b.lineTo(a + 0.5, c2 + 0.501); b.stroke()
+        for (const [n, m] of water) if (Math.abs(n - a) + Math.abs(m - c2) === 1) { b.beginPath(); b.moveTo(a + 0.5, c2 + 0.5); b.lineTo(n + 0.5, m + 0.5); b.stroke() }
+      }
+    }
+    // where the trail crosses the ice, lay planks over it
+    for (const [a, c] of water) for (const [dx, dy] of [[1, 0], [0, 1]]) if (watch.road.has((a + dx) + ',' + (c + dy)) && watch.road.has((a - dx) + ',' + (c - dy))) for (let i = 0; i < 6; i++) { b.fillStyle = i % 2 ? '#6a4a33' : '#7b573b'; dx ? b.fillRect(a - 0.05 + i * 0.185, c + 0.12, 0.16, 0.76) : b.fillRect(a + 0.12, c - 0.05 + i * 0.185, 0.76, 0.16) }
+    for (const [a, c] of water) for (let i = 0; i < 3; i++) { b.strokeStyle = 'rgba(200,235,255,.3)'; b.lineWidth = 0.02; const px = a + 0.2 + r() * 0.5, py = c + 0.2 + r() * 0.6; b.beginPath(); b.moveTo(px, py); b.lineTo(px + 0.1 + r() * 0.2, py - 0.05 + r() * 0.1); b.stroke() }
+    // drifts, frosted tufts and glowing caps on open ground
+    for (let i = 0; i < 70; i++) {
+      const px = r() * COLS, py = r() * ROWS, cell = Math.floor(px) + ',' + Math.floor(py)
+      if (watch.road.has(cell) || watch.rocks.has(cell)) continue
+      if (i % 3 === 0) { oval(b, px, py, 0.16 + r() * 0.2, 0.06 + r() * 0.05, 'rgba(190,215,250,.13)'); oval(b, px - 0.04, py - 0.02, 0.11, 0.035, 'rgba(225,240,255,.14)') }
+      else if (i % 3 === 1) for (let k = -2; k <= 2; k++) { b.strokeStyle = 'rgba(150,215,200,.4)'; b.lineWidth = 0.022; b.beginPath(); b.moveTo(px + k * 0.03, py); b.lineTo(px + k * 0.065, py - 0.11 + Math.abs(k) * 0.025); b.stroke() }
+      else if (i % 9 === 2) for (const [ox, k] of [[0, 1], [0.11, 0.65]]) { ball(b, px + ox, py - 0.06 * k, 0.09 * k, 'rgba(110,240,220,.14)'); b.fillStyle = '#c9d8e8'; b.fillRect(px + ox - 0.012, py - 0.05 * k, 0.024, 0.06 * k); oval(b, px + ox, py - 0.06 * k, 0.055 * k, 0.032 * k, '#59d9c4') }
+    }
     // boulders where the map says, pines around the rim and in quiet corners
     const pine = (px, py, k) => {
       oval(b, px + 0.08, py + 0.28 * k, 0.34 * k, 0.11 * k, 'rgba(0,0,0,.4)')
@@ -180,6 +220,8 @@ export function createRenderer(canvas) {
     b.restore()
     const v = b.createRadialGradient(view.w / 2, view.h / 2, view.h * 0.35, view.w / 2, view.h / 2, view.w * 0.72)
     v.addColorStop(0, 'rgba(3,6,18,0)'); v.addColorStop(1, 'rgba(3,6,18,.62)'); b.fillStyle = v; b.fillRect(0, 0, view.w, view.h)
+    const [fc, f] = sheet(view.w / 4, view.h / 4), fr = f.createRadialGradient(fc.width / 2, fc.height / 2, fc.height * 0.3, fc.width / 2, fc.height / 2, fc.width * 0.62)
+    fr.addColorStop(0, 'rgba(120,190,255,0)'); fr.addColorStop(1, 'rgba(170,220,255,.9)'); f.fillStyle = fr; f.fillRect(0, 0, fc.width, fc.height); rim = fc
   }
 
   function spawnParts(x, y, n, color, speed, life, size, rise = 0) {
@@ -196,13 +238,20 @@ export function createRenderer(canvas) {
       fx.push({ k: 'ring', x: e.x, y: e.y, r: e.size * (e.boss ? 5 : 2), t: 0, life: e.boss ? 0.8 : 0.3, color: e.color, soft: !e.boss })
       floats.push({ x: e.x, y: e.y - 0.3, text: '+' + e.pay, color: '#ffd27a', t: 0.8 })
       if (e.boss) shake = 0.5
+      for (let i = 0, n = Math.round((e.boss ? 18 : 3) * quality.particles); i < n && shards.length < 90; i++) shards.push({ x: e.x, y: e.y, vx: (Math.random() - 0.5) * (e.boss ? 5 : 2.6), vy: -1 - Math.random() * 1.8, a: Math.random() * TAU, spin: (Math.random() - 0.5) * 14, floor: e.y + 0.15 + Math.random() * 0.3, size: e.size * (0.25 + Math.random() * 0.3), color: e.color, t: 1 })
     } else if (e.k === 'boom') { spawnParts(e.x, e.y, 16, '#ffb45c', 2.6, 0.5, 0.08); spawnParts(e.x, e.y, 8, '#6a5a58', 0.9, 0.9, 0.13, 0.4); fx.push({ k: 'flash', x: e.x, y: e.y, r: e.r * 1.8, t: 0, life: 0.3, color: '#ff9a3d' }, { k: 'ring', x: e.x, y: e.y, r: e.r, t: 0, life: 0.35, color: '#ffd9a0' }) }
     else if (e.k === 'spark') spawnParts(e.x, e.y, 3, '#ffb03d', 1.2, 0.3, 0.05)
     else if (e.k === 'toll') fx.push({ k: 'ring', x: e.x, y: e.y, r: e.r, t: 0, life: 0.55, color: e.freeze ? '#ffffff' : '#9fdcff', fill: true })
     else if (e.k === 'zap') { const pts = []; for (let i = 1; i < e.pts.length; i++) { const [ax, ay] = e.pts[i - 1], [bx, by] = e.pts[i]; for (let j = 0; j < 4; j++) { const k = j / 4, w = j ? (Math.random() - 0.5) * 0.3 : 0; pts.push([ax + (bx - ax) * k + w, ay + (by - ay) * k + w]) } } pts.push(e.pts[e.pts.length - 1]); fx.push({ k: 'zap', pts, t: 0, life: 0.18, w: e.over ? 2 : 1 }) }
     else if (e.k === 'beam') fx.push({ k: 'beam', a: e.a, b: e.b, t: 0, life: 0.25, w: e.big ? 1.6 : 1 }, { k: 'flash', x: e.b[0], y: e.b[1], r: 0.7, t: 0, life: 0.25, color: '#ffe27a' })
     else if (e.k === 'flare') { fx.push({ k: 'flash', x: e.x, y: e.y, r: e.r * 2.2, t: 0, life: 0.7, color: '#ffb347' }, { k: 'ring', x: e.x, y: e.y, r: e.r, t: 0, life: 0.5, color: '#ffe2a8', fill: true }); spawnParts(e.x, e.y, 50, '#ffb347', 3.2, 0.9, 0.09, 0.5); shake = 0.25 }
-    else if (e.k === 'leak') { fx.push({ k: 'flash', x: e.x, y: e.y, r: 2, t: 0, life: 0.5, color: '#4aa8ff' }); spawnParts(e.x, e.y, 14, '#bfe9ff', 2, 0.6, 0.07); shake = 0.3 }
+    else if (e.k === 'chip') spawnParts(e.x, e.y, 4, '#c8fbff', 1.4, 0.3, 0.05)
+    else if (e.k === 'crack') { spawnParts(e.x, e.y, 14, '#c8fbff', 2.2, 0.5, 0.07); fx.push({ k: 'ring', x: e.x, y: e.y, r: 0.6, t: 0, life: 0.3, color: '#c8fbff' }) }
+    else if (e.k === 'swipe') fx.push({ k: 'claw', x: e.x, y: e.y, a: Math.random() * TAU, t: 0, life: 0.2 })
+    else if (e.k === 'send') fx.push({ k: 'ring', x: e.x, y: e.y, r: 0.55, t: 0, life: 0.5, color: '#ffb45c' })
+    else if (e.k === 'level') { spawnParts(e.x, e.y, 30, '#ffc14d', 2, 0.9, 0.08, 1); floats.push({ x: e.x, y: e.y - 0.5, text: 'Cinder level ' + e.n, color: '#ffc14d', t: 1.8 }) }
+    else if (e.k === 'clear') { fx.push({ k: 'ring', x: watch.hearth.x, y: watch.hearth.y, r: 3.5, t: 0, life: 0.9, color: '#ffc27a', fill: true }); spawnParts(watch.hearth.x, watch.hearth.y - 0.4, 34, '#ffb347', 1.6, 1.4, 0.07, 1.4) }
+    else if (e.k === 'leak') { frost = 1; fx.push({ k: 'flash', x: e.x, y: e.y, r: 2, t: 0, life: 0.5, color: '#4aa8ff' }); spawnParts(e.x, e.y, 14, '#bfe9ff', 2, 0.6, 0.07); shake = 0.3 }
     else if (e.k === 'build' || e.k === 'upgrade') { spawnParts(e.x, e.y + 0.2, 14, e.color, 1.4, 0.6, 0.06, 0.8); fx.push({ k: 'ring', x: e.x, y: e.y, r: 0.8, t: 0, life: 0.4, color: e.color }) }
     else if (e.k === 'sell') spawnParts(e.x, e.y, 10, '#ffd27a', 1.4, 0.5, 0.06, 0.6)
     else if (e.k === 'honey') floats.push({ x: e.x, y: e.y - 0.4, text: '+' + e.n, color: '#ffe27a', t: 1.4 })
@@ -225,7 +274,7 @@ export function createRenderer(canvas) {
 
   return {
     get box() { return box },
-    attach(w) { watch = w; parts.length = fx.length = floats.length = 0; layout(); paintBackdrop() },
+    attach(w) { watch = w; parts.length = fx.length = floats.length = shards.length = 0; frost = 0; layout(); paintBackdrop() },
     resize(v) { view = v; canvas.width = Math.round(v.w * v.dpr); canvas.height = Math.round(v.h * v.dpr); layout(); paintBackdrop() },
     setQuality(q) { quality = q },
     calm(v) { still = v },
@@ -243,6 +292,25 @@ export function createRenderer(canvas) {
       const { x, y, s } = box
       g.setTransform(s * d, 0, 0, s * d, (x + sx) * d, (y + sy) * d)
 
+      // the night wears on towards morning as waves are held
+      const dawn = Math.min(1, watch.cleared / watch.total)
+      if (dawn > 0) { g.globalCompositeOperation = 'lighter'; g.fillStyle = `rgba(${Math.round(70 + 60 * dawn)},${Math.round(38 + 22 * dawn)},40,${(dawn * dawn * 0.32).toFixed(3)})`; g.fillRect(-x / s - 1, -y / s - 1, view.w / s + 2, view.h / s + 2); g.globalCompositeOperation = 'source-over' }
+      if (watch.map.aurora && quality.level > 1) {
+        g.globalCompositeOperation = 'lighter'
+        const wide = view.w / s + 2, left = -x / s - 1
+        for (let k = 0; k < 3; k++) {
+          const t = still ? k : time * (0.12 + k * 0.05) + k * 2.1, base = -y / s + 0.5 + k * 0.75
+          g.fillStyle = ['rgba(70,255,170,.055)', 'rgba(90,170,255,.05)', 'rgba(190,110,255,.04)'][k]
+          g.beginPath()
+          for (let i = 0; i <= 16; i++) { const px = left + wide * i / 16, py = base + Math.sin(i * 0.55 + t * 2) * 0.45; i ? g.lineTo(px, py) : g.moveTo(px, py) }
+          for (let i = 16; i >= 0; i--) g.lineTo(left + wide * i / 16, base + 1.3 + Math.sin(i * 0.4 + t * 3) * 0.55)
+          g.fill()
+        }
+        g.globalCompositeOperation = 'source-over'
+      }
+      if (quality.level > 0) for (const [a, c] of watch.map.water || []) { const k = (time * 0.35 + a * 0.37 + c * 0.61) % 1; if (!watch.road.has(a + ',' + c)) { g.globalAlpha = Math.sin(k * Math.PI) * 0.6; g.fillStyle = '#d8f4ff'; g.fillRect(a + 0.2 + k * 0.4, c + 0.3 + ((a * 7 + c * 3) % 5) * 0.09, 0.18, 0.025) } }
+      g.globalAlpha = 1
+
       // build marks and reach of whatever is picked
       if (ui.sel) {
         const { cx, cy } = ui.sel
@@ -257,9 +325,13 @@ export function createRenderer(canvas) {
       for (const t of watch.towers) drawn.push({ y: t.cy, t })
       for (const e of watch.foes) { const ex = e.px + (e.x - e.px) * alpha, ey = e.py + (e.y - e.py) * alpha; if (Math.abs(e.x - e.px) > 0.001) e.face = e.x > e.px ? 1 : -1; drawn.push({ y: ey, x: ex, e }) }
       drawn.push({ y: watch.hearth.y, h: true })
+      const fox = watch.fox, fx0 = fox.px + (fox.x - fox.px) * alpha, fy0 = fox.py + (fox.y - fox.py) * alpha
+      drawn.push({ y: fy0 + 0.05, x: fx0, fox })
+      if (ui.fox) { g.strokeStyle = 'rgba(255,180,90,.85)'; g.lineWidth = 0.05; g.setLineDash([0.15, 0.1]); g.beginPath(); g.arc(fx0, fy0, 0.55, 0, TAU); g.stroke(); g.setLineDash([]) }
       drawn.sort((a, b) => a.y - b.y)
       for (const o of drawn) {
         if (o.h) hearth(time)
+        else if (o.fox) { g.save(); g.translate(o.x, o.y); drawFox(g, o.fox, watch.foxLevel, time); g.restore() }
         else if (o.t) {
           g.save(); g.translate(o.t.cx, o.t.cy)
           const pop = 1 + (o.t.born || 0) * 0.25; g.scale(pop, pop)
@@ -270,6 +342,7 @@ export function createRenderer(canvas) {
           drawFoe(g, e, time)
           if (e.stun > 0) { g.globalAlpha = 0.55; poly(g, [[0, -e.f.size * 1.2], [e.f.size, 0], [0, e.f.size], [-e.f.size, 0]], '#dff6ff') }
           g.globalAlpha = 1
+          if (e.shield > 0 && seen) { const sr = e.f.size * 1.3; g.globalAlpha = 0.25 + 0.06 * e.shield; g.strokeStyle = '#c8fbff'; g.lineWidth = 0.05; g.beginPath(); for (let i = 0; i <= 6; i++) { const a = i * TAU / 6 + time; i ? g.lineTo(Math.cos(a) * sr, Math.sin(a) * sr) : g.moveTo(Math.cos(a) * sr, Math.sin(a) * sr) } g.stroke(); g.globalAlpha = 0.14; g.fillStyle = '#c8fbff'; g.fill(); g.globalAlpha = 1 }
           if (e.burnFor > 0) for (let i = 0; i < 2; i++) { const a = (time * 3 + i * 0.5 + e.phase) % 1; ball(g, Math.sin(e.phase + i * 3) * e.f.size * 0.6, e.f.size * 0.4 - a * 0.5, 0.06 * (1 - a), '#ff9a3d') }
           if (e.slow && seen) { g.strokeStyle = 'rgba(120,200,255,.8)'; g.lineWidth = 0.035; g.beginPath(); g.ellipse(0, e.f.size * 0.85, e.f.size * 0.9, e.f.size * 0.3, 0, 0, TAU); g.stroke() }
           if (e.hp < e.max && seen) { const w = e.f.boss ? 1.3 : 0.56, top = -e.f.size - (e.f.boss ? 0.55 : e.f.fly ? 0.45 : 0.2); g.fillStyle = 'rgba(0,0,0,.6)'; g.fillRect(-w / 2 - 0.02, top - 0.02, w + 0.04, 0.11); g.fillStyle = e.hp > e.max * 0.5 ? '#7ee787' : e.hp > e.max * 0.25 ? '#ffd35c' : '#ff6b6b'; g.fillRect(-w / 2, top, w * Math.max(0, e.hp / e.max), 0.07) }
@@ -287,6 +360,7 @@ export function createRenderer(canvas) {
       // ---- light
       g.globalCompositeOperation = 'lighter'
       const flick = 1 + Math.sin(time * 13) * 0.04 + Math.sin(time * 7.3) * 0.03
+      light(fox.x, fox.y, 0.9 + fox.kick * 0.4, '#ff8a2a', 0.38)
       light(watch.hearth.x, watch.hearth.y - 0.2, 2.9 * flick * (0.6 + 0.4 * watch.warmth / watch.maxWarmth), '#ff8c32', 0.62)
       if (quality.level > 0) {
         for (const t of watch.towers) light(t.cx, t.cy - 0.2, t.type === 'brazier' ? 1.15 * flick : 0.8 + t.kick * 0.5, TOWERS[t.type].color, t.type === 'brazier' ? 0.42 : 0.2 + t.kick * 0.25)
@@ -300,6 +374,7 @@ export function createRenderer(canvas) {
         if (k >= 1) { fx.splice(i, 1); continue }
         if (f.k === 'ring') { const rr = f.r * (0.25 + 0.75 * Math.sqrt(k)); g.globalAlpha = (1 - k) * (f.soft ? 0.4 : 0.85); g.strokeStyle = f.color; g.lineWidth = (f.soft ? 0.04 : 0.07) * (1 - k) + 0.01; g.beginPath(); g.arc(f.x, f.y, rr, 0, TAU); g.stroke(); if (f.fill) { g.globalAlpha = (1 - k) * 0.12; ball(g, f.x, f.y, rr, f.color) } }
         else if (f.k === 'flash') light(f.x, f.y, f.r * (0.6 + 0.4 * k), f.color, (1 - k) * (still ? 0.3 : 1))
+        else if (f.k === 'claw') { g.globalAlpha = 1 - k; g.strokeStyle = '#ffd08a'; g.lineWidth = 0.05; const c = Math.cos(f.a), sn = Math.sin(f.a); for (const off of [-0.1, 0, 0.1]) { g.beginPath(); g.moveTo(f.x - c * 0.22 - sn * off, f.y - sn * 0.22 + c * off); g.lineTo(f.x - c * 0.22 + c * 0.44 * Math.min(1, k * 2) - sn * off, f.y - sn * 0.22 + sn * 0.44 * Math.min(1, k * 2) + c * off); g.stroke() } }
         else if (f.k === 'zap') { for (const [w, c] of [[0.22, 'rgba(150,100,255,.45)'], [0.055, '#f2eaff']]) { g.globalAlpha = 1 - k; g.strokeStyle = c; g.lineWidth = w * f.w; g.beginPath(); f.pts.forEach((p, j) => j ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.stroke() } }
         else { for (const [w, c] of [[0.26, 'rgba(255,200,80,.4)'], [0.07, '#fffbe0']]) { g.globalAlpha = 1 - k; g.strokeStyle = c; g.lineWidth = w * f.w; g.beginPath(); g.moveTo(f.a[0], f.a[1]); g.lineTo(f.b[0], f.b[1]); g.stroke() } }
       }
@@ -309,6 +384,15 @@ export function createRenderer(canvas) {
         p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 0.96; p.vy = p.vy * 0.96 + p.grav * dt
         g.globalAlpha = Math.min(1, p.t / p.max * 1.6); g.fillStyle = p.color; const z = p.size * (0.4 + p.t / p.max * 0.6); g.fillRect(p.x - z / 2, p.y - z / 2, z, z)
       }
+      g.globalCompositeOperation = 'source-over'
+      for (let i = shards.length - 1; i >= 0; i--) {
+        const p = shards[i]; p.t -= dt
+        if (p.t <= 0) { shards.splice(i, 1); continue }
+        if (p.y < p.floor || p.vy < 0) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 7 * dt; p.a += p.spin * dt }
+        const c = Math.cos(p.a) * p.size, sn = Math.sin(p.a) * p.size
+        g.globalAlpha = Math.min(1, p.t * 2.5); poly(g, [[p.x + c, p.y + sn], [p.x - sn * 0.6, p.y + c * 0.6], [p.x - c * 0.7, p.y - sn * 0.7]], p.color)
+      }
+      g.globalAlpha = 1; g.globalCompositeOperation = 'lighter'
       // embers rising from the hearth
       if (Math.random() < dt * 14 * quality.particles) parts.push({ x: watch.hearth.x + (Math.random() - 0.5) * 0.4, y: watch.hearth.y - 0.4, vx: (Math.random() - 0.5) * 0.5, vy: -0.5 - Math.random() * 0.6, t: 1.4, max: 1.4, color: '#ffb347', size: 0.05, grav: -0.1 })
       g.globalCompositeOperation = 'source-over'
@@ -319,6 +403,7 @@ export function createRenderer(canvas) {
       snow.length = want
       g.setTransform(d, 0, 0, d, 0, 0); g.globalAlpha = 0.5; g.fillStyle = '#dcecff'
       for (const f of snow) { f.y = (f.y + f.v * dt) % 1; f.x = (f.x + Math.sin(f.y * 20 + f.r) * 0.01 * dt + 0.008 * dt) % 1; g.fillRect(f.x * view.w, f.y * view.h, f.r, f.r) }
+      if (frost > 0) { frost = Math.max(0, frost - dt * 1.4); g.globalAlpha = frost * (still ? 0.35 : 0.75); g.drawImage(rim, 0, 0, view.w, view.h); g.globalAlpha = 1 }
       g.font = `700 ${Math.max(11, s * 0.3)}px system-ui, sans-serif`; g.textAlign = 'center'
       for (let i = floats.length - 1; i >= 0; i--) {
         const f = floats[i]; f.t -= dt
@@ -327,12 +412,18 @@ export function createRenderer(canvas) {
       }
       g.globalAlpha = 1
     },
+    foeIcon(type, f) {
+      const [c, i] = sheet(56, 56), k = f.boss ? 30 : type === 'moth' ? 36 : 66
+      i.translate(28, type === 'moth' ? 40 : 30); i.scale(k, k)
+      drawFoe(i, { type, f, phase: 1, face: 1, hp: 1, max: 1, armor: f.armor || 0 }, 0)
+      return c.toDataURL()
+    },
     /** A tower on its own, for the build cards. */
     icon(type, level = 1, spec = null) {
       const [c, i] = sheet(96, 96); i.translate(48, 56); i.scale(88, 88)
       drawTower(i, { type, level, spec, x: 0, kick: 0, angle: -0.6 }, 1.3)
       return c.toDataURL()
     },
-    destroy() { back = null; watch = null; parts.length = fx.length = floats.length = snow.length = 0; glows.clear() },
+    destroy() { back = null; rim = null; watch = null; parts.length = fx.length = floats.length = snow.length = shards.length = 0; glows.clear() },
   }
 }

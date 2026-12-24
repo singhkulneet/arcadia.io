@@ -1,5 +1,5 @@
 // The rules of a watch: foes, towers, shots, money. No DOM or sound; it reports events for the view to show.
-import { COLS, ROWS, TOWERS, FOES, RULES, MAPS, towerStats, makeWave, hpScale } from './data.js'
+import { COLS, ROWS, TOWERS, FOES, RULES, MAPS, towerStats, makeWave, hpScale, FOX_LEVELS, foxStats } from './data.js'
 
 function buildPath(points) {
   const segs = []; let length = 0
@@ -37,14 +37,17 @@ export class Watch {
     const end = this.map.paths[0][this.map.paths[0].length - 1]
     this.hearth = { x: end[0] + 0.5, y: end[1] + 0.5 }
     this.road = pathCells(this.map)
-    this.rocks = new Set(this.map.rocks.map(r => r.join(',')))
+    this.rocks = new Set([...this.map.rocks, ...(this.map.water || [])].map(r => r.join(',')))
     this.maxWarmth = this.rule.warmth + 3 * (perks.stones || 0)
     this.warmth = run.warmth ?? this.maxWarmth
     this.embers = run.embers ?? this.rule.embers + 40 * (perks.kindling || 0)
     this.wave = run.wave || 0         // waves started
     this.endless = !!run.endless
     this.towers = []
-    for (const [type, x, y, level, spec, mode, spent] of run.towers || []) if (TOWERS[type]) this.towers.push(this.newTower(type, x, y, level, spec, mode, spent))
+    for (const [type, x, y, level, spec, mode, spent, kills] of run.towers || []) if (TOWERS[type]) { const t = this.newTower(type, x, y, level, spec, mode, spent); t.kills = kills || 0; this.towers.push(t) }
+    const f = run.fox || [this.hearth.x - 1, this.hearth.y, FOX_LEVELS[Math.min(4, perks.den || 0)]]
+    this.fox = { x: f[0], y: f[1], px: f[0], py: f[1], tx: f[0], ty: f[1], xp: f[2], wait: 0, kick: 0, face: -1, moving: false }
+    this.felled = run.felled || 0
     this.foes = []; this.shots = []; this.queue = []; this.events = []
     this.clock = 0; this.waveClock = 0; this.countdown = null // a new or resumed watch waits for you
     this.flareWait = run.flareWait || 0
@@ -58,12 +61,13 @@ export class Watch {
   get busy() { return this.queue.length > 0 || this.foes.length > 0 }
 
   checkpoint() {
-    return { map: this.map.id, d: this.d, warmth: this.warmth, embers: Math.floor(this.embers), wave: this.cleared, endless: this.endless, flareWait: Math.round(this.flareWait), seen: [...this.seen],
-      towers: this.towers.map(t => [t.type, t.x, t.y, t.level, t.spec, t.mode, t.spent]) }
+    return { map: this.map.id, d: this.d, warmth: this.warmth, embers: Math.floor(this.embers), wave: this.cleared, endless: this.endless, flareWait: Math.round(this.flareWait), seen: [...this.seen], felled: this.felled,
+      fox: [+this.fox.tx.toFixed(2), +this.fox.ty.toFixed(2), this.fox.xp],
+      towers: this.towers.map(t => [t.type, t.x, t.y, t.level, t.spec, t.mode, t.spent, t.kills]) }
   }
 
   newTower(type, x, y, level = 1, spec = null, mode = 0, spent = TOWERS[type].cost) {
-    return { id: 0, type, x, y, cx: x + 0.5, cy: y + 0.5, level, spec, mode, spent, s: towerStats(type, level, spec), wait: 0.2, count: 0, angle: -Math.PI / 2, kick: 0, born: 0 }
+    return { id: 0, type, x, y, cx: x + 0.5, cy: y + 0.5, level, spec, mode, spent, s: towerStats(type, level, spec), wait: 0.2, count: 0, angle: -Math.PI / 2, kick: 0, born: 0, kills: 0 }
   }
   towerAt(x, y) { return this.towers.find(t => t.x === x && t.y === y) }
   canBuild(x, y) { return x >= 0 && y >= 0 && x < COLS && y < ROWS && !this.road.has(x + ',' + y) && !this.rocks.has(x + ',' + y) && !this.towerAt(x, y) }
@@ -117,7 +121,7 @@ export class Watch {
   spawn(type, path, d = 0) {
     const f = FOES[type]
     const hp = f.hp * hpScale(this.wave) * this.rule.hp * this.map.hp * (f.boss ? 1 + this.wave / 30 : 1)
-    const e = { id: this.nextId++, type, f, path, d, hp, max: hp, x: 0, y: 0, px: 0, py: 0, slow: 0, slowFor: 0, stun: 0, burn: 0, burnFor: 0, expose: 1, exposeFor: 0, armor: f.armor || 0, seenFor: 0, flash: 0, spawnT: 0, spawned: 0, dead: false, phase: this.nextId * 1.7 }
+    const e = { id: this.nextId++, type, f, path, d, hp, max: hp, x: 0, y: 0, px: 0, py: 0, slow: 0, slowFor: 0, stun: 0, burn: 0, burnFor: 0, expose: 1, exposeFor: 0, armor: f.armor || 0, shield: f.shield || 0, seenFor: 0, flash: 0, spawnT: 0, spawned: 0, dead: false, phase: this.nextId * 1.7 }
     if (f.fly) { // straight from where its path enters to the hearth
       const s = this.paths[path].segs[0]
       e.sx = Math.max(-0.5, Math.min(COLS + 0.5, s.ax)); e.sy = Math.max(-0.5, Math.min(ROWS + 0.5, s.ay))
@@ -135,19 +139,68 @@ export class Watch {
 
   visible(e) { return !e.f.hidden || e.seenFor > 0 }
 
-  hurt(e, dmg, { pierce = false, quiet = false } = {}) {
+  hurt(e, dmg, { pierce = false, quiet = false, by = null, crack = 1 } = {}) {
     if (e.dead) return
+    if (e.shield > 0) { // the ice shell takes whole hits, however big; burning does nothing to it
+      if (quiet) return
+      e.shield = Math.max(0, e.shield - crack); e.flash = 0.1
+      this.events.push({ k: e.shield ? 'chip' : 'crack', x: e.x, y: e.y })
+      return
+    }
     if (!pierce && e.armor) dmg = Math.max(dmg * 0.2, dmg - e.armor)
     e.hp -= dmg * e.expose
     if (!quiet) e.flash = 0.1
+    if (by) e.lastBy = by
     if (e.hp <= 0) this.kill(e)
   }
   kill(e) {
     e.dead = true
-    const pay = Math.round(e.f.pay * this.rule.pay)
-    this.embers += pay
+    const pay = Math.round(e.f.pay * this.rule.pay), fox = this.fox
+    this.embers += pay; this.felled++
+    if (e.lastBy && e.lastBy !== fox) e.lastBy.kills++
+    // Cinder learns from anything that falls to it or beside it.
+    if (e.lastBy === fox || Math.hypot(e.x - fox.x, e.y - fox.y) < 1.6) {
+      const before = this.foxLevel; fox.xp += e.f.boss ? 10 : 1
+      if (this.foxLevel > before) this.events.push({ k: 'level', x: fox.x, y: fox.y, n: this.foxLevel })
+    }
     this.events.push({ k: 'die', x: e.x, y: e.y, color: e.f.color, size: e.f.size, pay, boss: !!e.f.boss })
     if (e.f.split) for (let i = 0; i < e.f.split; i++) { const m = this.spawn('mote', e.path, Math.max(0, e.d - i * 0.22)); m.hp = m.max = m.max * 0.7 }
+  }
+
+  get foxLevel() { let n = 1; while (n < FOX_LEVELS.length && this.fox.xp >= FOX_LEVELS[n]) n++; return n }
+  sendFox(x, y) {
+    if (this.over) return false
+    this.fox.tx = Math.max(0.3, Math.min(COLS - 0.3, x)); this.fox.ty = Math.max(0.3, Math.min(ROWS - 0.3, y))
+    this.events.push({ k: 'send', x: this.fox.tx, y: this.fox.ty })
+    return true
+  }
+  stepFox(dt) {
+    const o = this.fox
+    o.px = o.x; o.py = o.y
+    if (o.kick > 0) o.kick = Math.max(0, o.kick - dt * 4)
+    const dx = o.tx - o.x, dy = o.ty - o.y, d = Math.hypot(dx, dy), go = 4.2 * dt
+    o.moving = d > 0.02
+    if (d <= go) { o.x = o.tx; o.y = o.ty } else { o.x += dx / d * go; o.y += dy / d * go; if (Math.abs(dx) > 0.05) o.face = Math.sign(dx) }
+    if (o.wait > 0) { o.wait -= dt; return }
+    if (o.moving) return
+    const s = foxStats(this.foxLevel)
+    const near = this.foes.filter(e => !e.dead && Math.hypot(e.x - o.x, e.y - o.y) <= s.range + e.f.size * 0.5).sort((a, b) => b.d / b.len - a.d / a.len).slice(0, s.bites)
+    if (!near.length) return
+    o.wait = s.cd; o.kick = 1; o.face = near[0].x >= o.x ? 1 : -1
+    for (const e of near) {
+      e.seenFor = Math.max(e.seenFor, 1)
+      this.events.push({ k: 'swipe', x: e.x, y: e.y })
+      this.hurt(e, s.dmg * (1 + this.wave * 0.07), { by: o, crack: 2 })
+    }
+    this.foes = this.foes.filter(e => !e.dead)
+  }
+
+  /** What the next wave brings: [[type, count]]. Null once there are no more. */
+  preview() {
+    if (this.wave >= this.total && !this.endless) return null
+    const n = {}
+    for (const q of makeWave(this.wave + 1, this.map, this.rule)) n[q.type] = (n[q.type] || 0) + 1
+    return Object.entries(n)
   }
 
   flarePower() { const l = this.perks.flare || 0; return { radius: 1.6 + 0.15 * l, dmg: (60 + 30 * l) * (1 + this.wave * 0.12), wait: 34 - 4 * l } }
@@ -156,7 +209,7 @@ export class Watch {
     const p = this.flarePower()
     this.flareWait = p.wait
     this.events.push({ k: 'flare', x, y, r: p.radius })
-    for (const e of [...this.foes]) if (Math.hypot(e.x - x, e.y - y) < p.radius + e.f.size) { e.seenFor = 4; e.stun = e.f.boss ? 0.3 : 0.8; this.hurt(e, p.dmg, { pierce: true }) }
+    for (const e of [...this.foes]) if (Math.hypot(e.x - x, e.y - y) < p.radius + e.f.size) { e.seenFor = 4; e.stun = e.f.boss ? 0.3 : 0.8; e.shield = 0; this.hurt(e, p.dmg, { pierce: true }) }
     this.foes = this.foes.filter(e => !e.dead)
     return true
   }
@@ -171,6 +224,7 @@ export class Watch {
     }
     this.moveFoes(dt)
     if (this.over) return
+    this.stepFox(dt)
     this.aim(dt)
     this.fly(dt)
     this.foes = this.foes.filter(e => !e.dead)
@@ -233,19 +287,19 @@ export class Watch {
           e.seenFor = s.cd + 0.4; e.slow = Math.max(e.slow, s.slow); e.slowFor = s.cd + 0.1
           if (freeze) e.stun = Math.max(e.stun, e.f.boss ? 0.25 : 1)
           if (s.expose) { e.expose = s.expose; e.exposeFor = s.cd + 0.1 }
-          this.hurt(e, s.dmg, { pierce: true })
+          this.hurt(e, s.dmg, { pierce: true, by: t })
         }
         continue
       }
       const targets = this.pick(t, near, s.shots || 1), first = targets[0]
       t.angle = Math.atan2(first.y - t.cy, first.x - t.cx)
-      if (t.type === 'brazier') for (const e of targets) this.shots.push({ k: 'bolt', x: t.cx, y: t.cy - 0.25, px: t.cx, py: t.cy - 0.25, target: e, tx: e.x, ty: e.y, v: 9, s })
+      if (t.type === 'brazier') for (const e of targets) this.shots.push({ k: 'bolt', x: t.cx, y: t.cy - 0.25, px: t.cx, py: t.cy - 0.25, target: e, tx: e.x, ty: e.y, v: 9, s, by: t })
       else if (t.type === 'kiln') {
         const dist = Math.hypot(first.x - t.cx, first.y - t.cy), time = 0.35 + dist * 0.11
         // lead the target so shells land where it will be
         let tx = first.x, ty = first.y
         if (!first.f.fly && first.stun <= 0) { const p = pathAt(this.paths[first.path], first.d + first.f.speed * this.rule.speed * (1 - first.slow) * time); tx = p.x; ty = p.y }
-        this.shots.push({ k: 'shell', x: t.cx, y: t.cy, px: t.cx, py: t.cy, sx: t.cx, sy: t.cy, tx, ty, t: 0, time, s })
+        this.shots.push({ k: 'shell', x: t.cx, y: t.cy, px: t.cx, py: t.cy, sx: t.cx, sy: t.cy, tx, ty, t: 0, time, s, by: t })
       } else if (t.type === 'coil') {
         const over = s.over && t.count % s.over === 0, chain = [first]
         while (chain.length < s.chain) {
@@ -256,11 +310,11 @@ export class Watch {
           chain.push(best)
         }
         this.events.push({ k: 'zap', pts: [[t.cx, t.cy - 0.4], ...chain.map(e => [e.x, e.y])], over })
-        chain.forEach((e, i) => { if (over) e.stun = Math.max(e.stun, e.f.boss ? 0.15 : 0.6); this.hurt(e, s.dmg * (over ? 3 : 1) * Math.pow(0.85, i)) })
+        chain.forEach((e, i) => { if (over) e.stun = Math.max(e.stun, e.f.boss ? 0.15 : 0.6); this.hurt(e, s.dmg * (over ? 3 : 1) * Math.pow(0.85, i), { by: t }) })
       } else if (t.type === 'lens') for (const e of targets) {
         this.events.push({ k: 'beam', a: [t.cx, t.cy - 0.3], b: [e.x, e.y], big: !!s.titan })
-        this.hurt(e, s.dmg * (e.f.boss && s.titan ? s.titan : 1), { pierce: true })
-      } else if (t.type === 'hive') this.shots.push({ k: 'bee', x: t.cx, y: t.cy, px: t.cx, py: t.cy, target: first, tx: first.x, ty: first.y, v: 7, s })
+        this.hurt(e, s.dmg * (e.f.boss && s.titan ? s.titan : 1), { pierce: true, by: t, crack: 3 })
+      } else if (t.type === 'hive') this.shots.push({ k: 'bee', x: t.cx, y: t.cy, px: t.cx, py: t.cy, target: first, tx: first.x, ty: first.y, v: 7, s, by: t })
     }
   }
 
@@ -278,7 +332,7 @@ export class Watch {
             if (p.s.strip) e.armor = 0
             if (p.s.stun) e.stun = Math.max(e.stun, e.f.boss ? 0.15 : p.s.stun)
             e.seenFor = Math.max(e.seenFor, 0.5)
-            this.hurt(e, p.s.dmg, { pierce: true })
+            this.hurt(e, p.s.dmg, { pierce: true, by: p.by, crack: 4 })
           }
         }
         continue
@@ -294,7 +348,7 @@ export class Watch {
           if (p.s.spread) for (const o of this.foes) if (o !== e && Math.hypot(o.x - e.x, o.y - e.y) < 0.9) { o.burn = Math.max(o.burnFor > 0 ? o.burn : 0, p.s.burn * 0.6); o.burnFor = 2.5 }
           this.events.push({ k: 'spark', x: e.x, y: e.y })
         }
-        this.hurt(e, p.s.dmg)
+        this.hurt(e, p.s.dmg, { by: p.by })
       } else { p.x += dx / d * go; p.y += dy / d * go }
     }
     this.shots = this.shots.filter(p => !p.done)

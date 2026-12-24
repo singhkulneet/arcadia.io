@@ -1,5 +1,5 @@
 // Emberwatch: keep the hearth alight in a mountain pass while the Rime drifts down.
-import { COLS, ROWS, TOWERS, ORDER, MAPS, RULES, PERKS, perkCost, towerStats } from './data.js'
+import { COLS, ROWS, TOWERS, ORDER, MAPS, RULES, PERKS, FOES, FOX_LEVELS, foxStats, perkCost, towerStats } from './data.js'
 import { Watch, TARGETS } from './sim.js'
 import { createRenderer } from './render.js'
 import { createSound } from './sound.js'
@@ -13,7 +13,7 @@ const key = (keys, pad) => ({ keys, pad: pad ? [pad] : undefined })
 export default {
   id: 'emberwatch',
   saveVersion: 1,
-  newSave: () => ({ run: null, stars: {}, best: {}, perks: {} }),
+  newSave: () => ({ run: null, stars: {}, best: {}, perks: {}, fox: 1, speed: 1 }),
   describe(d) {
     const map = d.run && MAPS.find(m => m.id === d.run.map)
     return `${starsIn(d)} stars` + (map ? `, ${map.name} wave ${d.run.wave}` : '')
@@ -25,7 +25,7 @@ export default {
           up: key(['ArrowUp', 'KeyW'], 'UP'), down: key(['ArrowDown', 'KeyS'], 'DOWN'), left: key(['ArrowLeft', 'KeyA'], 'LEFT'), right: key(['ArrowRight', 'KeyD'], 'RIGHT'),
           select: { ...key(['Space', 'Enter'], 'A'), label: 'Build or choose' }, back: { ...key(['Backspace', 'KeyB'], 'B'), label: 'Close' },
           upgrade: { ...key(['KeyU'], 'X'), label: 'Upgrade' }, sell: { ...key(['KeyX'], 'LB'), label: 'Sell' }, target: { ...key(['KeyT'], 'R3'), label: 'Change aim' },
-          flare: { ...key(['KeyF'], 'RB'), label: 'Flare' }, next: { ...key(['KeyN'], 'Y'), label: 'Next wave' }, speed: { ...key(['KeyQ'], 'BACK'), label: 'Speed' },
+          flare: { ...key(['KeyF'], 'RB'), label: 'Flare' }, fox: { ...key(['KeyG'], 'L3'), label: 'Send Cinder' }, next: { ...key(['KeyN'], 'Y'), label: 'Next wave' }, speed: { ...key(['KeyQ'], 'BACK'), label: 'Speed' },
           b1: key(['Digit1']), b2: key(['Digit2']), b3: key(['Digit3']), b4: key(['Digit4']), b5: key(['Digit5']), b6: key(['Digit6']),
         },
       },
@@ -44,8 +44,10 @@ export default {
     el('style', '', ctx.ui, CSS)
     const icons = {}
     for (const t of ORDER) icons[t] = view3.icon(t)
+    const foeIcons = {}
+    for (const t in FOES) foeIcons[t] = view3.foeIcon(t, FOES[t])
 
-    let watch = null, screen = null, hud = null, panel = null, panelKey = null, ui = { sel: null, range: 0, flaring: false, browsing: false }
+    let nextKey = '', watch = null, screen = null, hud = null, panel = null, panelKey = null, ui = { sel: null, range: 0, flaring: false, browsing: false, fox: false }
     let cursor = { x: 1, y: 2 }, choice = null, speed = 1, time = 0, hudKey = '', endIn = 0, held = 0
     view3.setQuality(ctx.quality); view3.resize(ctx.view); view3.calm(ctx.settings.reducedMotion)
 
@@ -115,8 +117,8 @@ export default {
       show(s => {
         el('h1', '', s, 'HOW TO PLAY')
         el('p', '', s, 'Tap an empty patch to build. Tap a tower to upgrade or sell it. Everything that reaches the hearth costs warmth, and at zero the fire goes out.')
-        el('p', '', s, 'Upgrade a tower twice and it can take one of two final forms. The Flare button, then a tap, burns a whole group. Calling a wave early pays extra embers.')
-        el('p', '', s, 'Keyboard: arrows move, Space builds, 1 to 6 pick a tower, U upgrades, X sells, T changes aim, F flare, N next wave, Q speed, Esc pause.')
+        el('p', '', s, 'Upgrade a tower twice and it can take one of two final forms. Flare, then a tap, burns a whole group. Fox, then a tap, sends Cinder to fight there; it grows as things fall nearby. Calling a wave early pays extra embers.')
+        el('p', '', s, 'Keyboard: arrows move, Space builds, 1 to 6 pick a tower, U upgrades, X sells, T changes aim, F flare, G send Cinder, N next wave, Q speed, Esc pause.')
         el('p', '', s, 'Kilns cannot hit moths. A Frost Bell reveals Veiled Wisps. Kilns and Sun Lenses ignore armour.')
         menuBtn(el('div', 'row', s), 'Back', home, 'go')
       })
@@ -127,7 +129,7 @@ export default {
         const free = starsIn(data) - starsSpent(data)
         el('h1', '', s, 'KEEPSAKES')
         el('p', '', s, `Stars won on the maps buy lasting help. You have <b>${free}</b> to spend.`)
-        const grid = el('div', 'ew-maps', s)
+        const grid = el('div', 'ew-maps ew-perks', s)
         for (const p of PERKS) {
           const l = perkLevel(p.id), cost = perkCost(l)
           menuBtn(grid, `${p.name}<small>${p.blurb}</small><b>${'●'.repeat(l)}${'○'.repeat(p.max - l)}</b><small>${l >= p.max ? 'Complete' : cost + (cost > 1 ? ' stars' : ' star')}</small>`, () => { data.perks[p.id] = l + 1; commit(); keepsakes() }).disabled = l >= p.max || free < cost
@@ -157,6 +159,8 @@ export default {
         el('h1', '', s, won ? 'THE HEARTH HOLDS' : 'THE FIRE IS OUT')
         el('p', '', s, won ? `${map.name} held through ${final.cleared} waves with ${final.warmth} of ${final.maxWarmth} warmth left.` : `The Rime broke through on wave ${final.wave} of ${final.endless ? 'the endless night' : final.total}. ${tipFor(final)}`)
         if (won) el('p', '', s, `<b style="font-size:30px;color:#ffd27a">${starText(stars)}</b>`)
+        const top = [...final.towers].sort((a, b) => b.kills - a.kills)[0]
+        el('p', '', s, `${final.felled} spirits felled${top?.kills ? ` · best tower: ${TOWERS[top.type].name}, ${top.kills}` : ''} · Cinder level ${final.foxLevel}`)
         const row = el('div', 'row', s)
         if (won) {
           menuBtn(row, 'Next map<small>Choose your next watch</small>', () => { data.run = null; commit(); home() }, 'go')
@@ -172,7 +176,7 @@ export default {
       screen?.remove(); screen = null
       watch = new Watch({ ...run, d: Math.min(run.d || 0, ctx.difficulty.level), rule: ctx.difficulty.mix(RULES) }, data.perks); view3.attach(watch)
       data.run = watch.checkpoint(); commit()
-      speed = 1; endIn = 0; hudKey = ''; ui = { sel: null, range: 0, flaring: false, browsing: false }
+      speed = data.speed || 1; endIn = 0; hudKey = ''; nextKey = ''; ui = { sel: null, range: 0, flaring: false, browsing: false, fox: false }
       openHud()
       ctx.setControls('play')
       sound.calm()
@@ -189,6 +193,11 @@ export default {
       catcher.onclick = e => {
         const c = view3.toCell(e.clientX, e.clientY)
         if (ui.flaring) return cast(c.x, c.y)
+        // Tapping Cinder picks it up; tapping it again gets at the ground underneath.
+        const onFox = Math.hypot(c.x - watch.fox.x, c.y - watch.fox.y) < 0.5
+        if (ui.fox && !onFox) return sendFox(c.x, c.y)
+        if (!ui.fox && onFox && !watch.towerAt(Math.floor(c.x), Math.floor(c.y))) return armFox()
+        ui.fox = false
         const x = Math.floor(c.x), y = Math.floor(c.y)
         if (x < 0 || y < 0 || x >= COLS || y >= ROWS) return select(null)
         if (ui.sel && ui.sel.cx === x && ui.sel.cy === y) return select(null)
@@ -198,23 +207,34 @@ export default {
       hud = { catcher, top, warm: el('div', 'ew-chip warm', top), gold: el('div', 'ew-chip gold', top), wave: el('div', 'ew-chip', top) }
       el('div', 'ew-gap', top)
       hud.speed = btn(top, '1×', () => cycleSpeed(), 'hit')
+      hud.fox = btn(top, 'Fox', () => armFox(), 'hit')
       hud.flare = btn(top, 'Flare', () => armFlare(), 'hit')
+      hud.coming = el('div', 'ew-coming', ctx.ui)
+      hud.banner = el('div', 'ew-banner', ctx.ui)
       hud.next = btn(top, 'Start wave', () => callWave(), 'hit ew-next')
       hud.tip = el('div', 'ew-tip', ctx.ui)
       hud.tip.hidden = true
     }
     function closeHud() {
-      hud?.catcher.remove(); hud?.top.remove(); hud?.tip.remove(); hud = null
+      hud?.catcher.remove(); hud?.top.remove(); hud?.tip.remove(); hud?.coming.remove(); hud?.banner.remove(); hud = null
       panel?.remove(); panel = null; panelKey = null
-      ui.sel = null; ui.range = 0; ui.flaring = false; choice = null
+      ui.sel = null; ui.range = 0; ui.flaring = false; ui.fox = false; choice = null
       tips = []; tipLeft = 0
     }
 
-    const cycleSpeed = () => { speed = speed % 3 + 1 }
+    const cycleSpeed = () => { data.speed = speed = speed % 3 + 1 }
+    // Cinder goes where you point: arm with the button (or tap the fox), then tap the spot.
+    function armFox() {
+      if (ui.fox) { ui.fox = false; return }
+      select(null); ui.fox = true
+      const lv = watch.foxLevel
+      tip(`Cinder, level ${lv}${lv < 5 ? ` (${watch.fox.xp}/${FOX_LEVELS[lv]} to grow)` : ''}. ${ctx.input.device === 'touch' ? 'Tap' : 'Click, or move and press Space,'} where to go.`)
+    }
+    function sendFox(x, y) { if (watch.sendFox(x, y)) { ui.fox = false; keep(); tips = []; tipLeft = 0 } }
     const callWave = () => { if (watch.callWave()) keep() }
     function armFlare() {
       if (watch.flareWait > 0) return
-      ui.flaring = !ui.flaring; select(null, undefined, true)
+      ui.flaring = !ui.flaring; ui.fox = false; select(null, undefined, true)
       if (ui.flaring) tip(ctx.input.device === 'touch' ? 'Tap where the Flare should land' : 'Click, or move and press Space, to land the Flare')
     }
     function cast(x, y) { if (watch.flare(x, y)) { select(null); ctx.input.rumble(0.8, 90) } }
@@ -222,8 +242,8 @@ export default {
     function select(x, y, leaveFlare) {
       choice = null; ui.browsing = false
       if (x === null) ui.sel = null
-      else { ui.sel = { cx: x, cy: y }; cursor = { x, y }; ui.flaring = false }
-      if (!leaveFlare && x === null) ui.flaring = false
+      else { ui.sel = { cx: x, cy: y }; cursor = { x, y }; ui.flaring = false; ui.fox = false }
+      if (!leaveFlare && x === null) ui.flaring = ui.fox = false
       panelKey = null
       renderPanel()
     }
@@ -266,7 +286,7 @@ export default {
       }
       const T = TOWERS[t.type], spec = t.spec && T.specs.find(p => p.id === t.spec)
       const stat = t.s.income ? `Pays ${Math.round(t.s.income * (1 + 0.12 * perkLevel('honey')))} a wave` : ''
-      el('div', 'ew-text', panel, `<b>${spec ? spec.name : T.name}</b> · ${spec ? 'final form' : 'level ' + t.level}${stat ? ' · ' + stat : ''}<br>${next?.specs ? 'Choose its final form.' : spec ? spec.blurb : T.blurb}`)
+      el('div', 'ew-text', panel, `<b>${spec ? spec.name : T.name}</b> · ${spec ? 'final form' : 'level ' + t.level}${stat ? ' · ' + stat : ''}${t.kills ? ' · ' + t.kills + ' felled' : ''}<br>${next?.specs ? 'Choose its final form.' : spec ? spec.blurb : T.blurb}`)
       const row = el('div', 'ew-row', panel)
       if (next?.specs) next.specs.forEach((p, i) => btn(row, `${p.name}<small>${p.blurb}</small><small>${p.cost} embers</small>`, () => doUpgrade(t, i), 'go' + (watch.embers < p.cost ? ' poor' : '')).style.maxWidth = '190px')
       else if (next) btn(row, `Upgrade<small>${next.cost} embers</small>`, () => doUpgrade(t), 'go' + (watch.embers < next.cost ? ' poor' : ''))
@@ -278,7 +298,7 @@ export default {
     function refreshHud() {
       const w = watch, early = w.countdown > 0 ? Math.round(w.countdown * 2) : 0
       const last = !w.endless && w.wave >= w.total
-      const k = `${w.warmth},${Math.floor(w.embers)},${w.wave},${speed},${Math.ceil(w.flareWait)},${ui.flaring},${w.queue.length > 0},${early},${last}`
+      const k = `${w.warmth},${Math.floor(w.embers)},${w.wave},${speed},${Math.ceil(w.flareWait)},${ui.flaring},${ui.fox},${w.foxLevel},${w.queue.length > 0},${early},${last}`
       if (k === hudKey) return
       hudKey = k
       hud.warm.textContent = `♥ ${w.warmth}`
@@ -288,8 +308,26 @@ export default {
       hud.flare.textContent = w.flareWait > 0 ? `Flare ${Math.ceil(w.flareWait)}` : 'Flare'
       hud.flare.disabled = w.flareWait > 0
       hud.flare.classList.toggle('on', ui.flaring)
+      hud.fox.classList.toggle('on', ui.fox)
+      hud.fox.textContent = `Fox ${w.foxLevel}`
       hud.next.disabled = w.queue.length > 0 || last
       hud.next.textContent = !w.wave ? 'Start wave' : early ? `Next +${early} · ${Math.ceil(w.countdown)}s` : 'Next wave'
+    }
+
+    // What is on its way, shown between waves.
+    function showComing() {
+      const calm = !watch.busy && !ui.sel
+      const k = calm ? watch.wave + ',' + watch.endless + ',' + ctx.difficulty.step : ''
+      if (k === nextKey) return
+      nextKey = k
+      const list = k && watch.preview()
+      hud.coming.hidden = !list
+      if (list) hud.coming.innerHTML = 'Coming: ' + list.map(([t, n]) => `<span><img src="${foeIcons[t]}" alt="${FOES[t].name}">${n}</span>`).join('')
+    }
+    function banner(text, big) {
+      const b = hud.banner
+      b.textContent = text; b.className = 'ew-banner' + (ctx.settings.reducedMotion ? ' calm' : '') + (big ? ' big' : '')
+      void b.offsetWidth; b.classList.add('show')
     }
 
     function input() {
@@ -303,6 +341,7 @@ export default {
         const flaring = ui.flaring
         ui.sel = { cx: cursor.x, cy: cursor.y }; choice = null; panelKey = null; ui.flaring = flaring
         if (flaring) ui.range = watch.flarePower().radius
+        else if (ui.fox) ui.range = foxStats(watch.foxLevel).range
         else { // show the cursor and any reach, without opening the build cards until asked
           panel?.remove(); panel = null; ui.range = watch.towerAt(cursor.x, cursor.y)?.s.range || 0; ui.browsing = true
           if (watch.towerAt(cursor.x, cursor.y)) { ui.browsing = false; renderPanel() }
@@ -310,6 +349,7 @@ export default {
       }
       if (i.pressed('select')) {
         if (ui.flaring) cast(cursor.x + 0.5, cursor.y + 0.5)
+        else if (ui.fox) { sendFox(cursor.x + 0.5, cursor.y + 0.5); select(null) }
         else if (!ui.sel || ui.browsing) { ui.browsing = false; select(cursor.x, cursor.y) }
         else {
           const t = watch.towerAt(ui.sel.cx, ui.sel.cy)
@@ -327,6 +367,7 @@ export default {
       if (i.pressed('back')) select(null)
       if (i.pressed('flare')) { if (ui.flaring) cast(cursor.x + 0.5, cursor.y + 0.5); else { armFlare(); if (ui.flaring) { ui.sel = { cx: cursor.x, cy: cursor.y }; ui.range = watch.flarePower().radius } } }
       if (i.pressed('next')) callWave()
+      if (i.pressed('fox')) { if (ui.fox) { sendFox(cursor.x + 0.5, cursor.y + 0.5); select(null) } else { armFox(); ui.sel = { cx: cursor.x, cy: cursor.y }; ui.browsing = true; ui.range = foxStats(watch.foxLevel).range } }
       if (i.pressed('speed')) cycleSpeed()
     }
 
@@ -340,6 +381,8 @@ export default {
         for (let n = 0; n < speed && !watch.over; n++) watch.step(dt)
         for (const e of watch.events.splice(0)) {
           view3.react(e); sound.event(e)
+          if (e.k === 'wave') banner(e.boss ? 'RIME TITAN' : `WAVE ${e.n}`, e.boss)
+          else if (e.k === 'level') data.fox = Math.max(data.fox || 1, e.n)
           if (e.k === 'tip') tips.push(e.text)
           else if (e.k === 'wave') { sound.fight(e.boss); }
           else if (e.k === 'clear') { sound.calm(); const best = data.best[watch.map.id] || (data.best[watch.map.id] = [0, 0, 0]); best[watch.d] = Math.max(best[watch.d] || 0, e.n); checkpoint() }
@@ -348,6 +391,7 @@ export default {
         }
         if (watch.over) { if ((endIn -= dt) <= 0) { const won = watch.over === 'won'; finish(won) } return }
         if (!ui.browsing) renderPanel()
+        showComing()
         refreshHud()
         showTips(dt)
       },

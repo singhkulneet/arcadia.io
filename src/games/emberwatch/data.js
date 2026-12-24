@@ -46,6 +46,7 @@ export const FOES = {
   moth: { name: 'Frost Moth', hp: 48, speed: 1.15, pay: 9, warmth: 1, size: 0.28, color: '#e9f4ff', fly: true, tip: 'Frost Moths fly straight for the hearth. Kilns cannot reach them.' },
   veil: { name: 'Veiled Wisp', hp: 62, speed: 1.15, pay: 9, warmth: 1, size: 0.27, color: '#8d8cff', hidden: true, tip: 'Veiled Wisps only show up close. A Frost Bell reveals them.' },
   mender: { name: 'Snow Mender', hp: 95, speed: 0.85, pay: 13, warmth: 2, size: 0.32, color: '#8effa9', heal: 0.05, tip: 'Snow Menders heal those around them. Bring them down first.' },
+  shell: { name: 'Rime Shell', hp: 85, speed: 0.8, pay: 13, warmth: 2, size: 0.34, color: '#8ff0ff', shield: 7, tip: 'Rime Shells shrug off the first hits. Fast towers, Kilns and Cinder crack them.' },
   titan: { name: 'Rime Titan', hp: 1000, speed: 0.45, pay: 160, warmth: 8, size: 0.62, color: '#cfe0ff', armor: 4, boss: true, tip: 'A Rime Titan is coming.' },
 }
 
@@ -70,22 +71,34 @@ export const MAPS = [
   { id: 'summit', name: 'Summit Shrine', blurb: 'The Rime comes from both sides.', ground: ['#203548', '#101a2e'], path: '#514a52', tree: '#1c4652', hp: 0.85,
     paths: [[[-1, 1], [3, 1], [3, 6], [6, 6], [6, 3], [8, 3]], [[16, 6], [12, 6], [12, 1], [10, 1], [10, 4], [8, 4], [8, 3]]],
     rocks: [[1, 4], [14, 3], [8, 0], [8, 7], [5, 1], [11, 7]] },
+  { id: 'falls', name: 'Frozen Falls', blurb: 'Ice water cuts the ground in two.', ground: ['#14384a', '#0a2030'], path: '#46525c', tree: '#15494c', hp: 0.95, aurora: true,
+    paths: [[[-1, 2], [3, 2], [3, 5], [7, 5], [7, 1], [11, 1], [11, 4], [13, 4], [13, 6], [15, 6]]],
+    water: [[5, 0], [5, 1], [5, 2], [5, 3], [9, 3], [9, 4], [9, 5], [9, 6], [9, 7]],
+    rocks: [[1, 4], [1, 0], [13, 1], [15, 2], [2, 7]] },
+  { id: 'aurora', name: 'Aurora Ridge', blurb: 'Two long trails under the northern lights.', ground: ['#1d2250', '#0b0f2a'], path: '#4c4660', tree: '#1b3a5c', hp: 0.85, aurora: true,
+    paths: [[[-1, 0], [2, 0], [2, 3], [7, 3], [7, 1], [12, 1], [12, 4], [15, 4]], [[-1, 7], [4, 7], [4, 5], [9, 5], [9, 6], [12, 6], [12, 4], [15, 4]]],
+    rocks: [[0, 3], [0, 4], [5, 1], [14, 1], [14, 7], [7, 7], [10, 3]] },
 ]
 
 export const PERKS = [
   { id: 'kindling', name: 'Kindling', blurb: '+40 starting embers each level', max: 3 },
   { id: 'stones', name: 'Hearthstones', blurb: '+3 warmth each level', max: 3 },
   { id: 'flare', name: 'Bright Flare', blurb: 'Flare hits harder and returns sooner', max: 3 },
+  { id: 'den', name: 'Fox Den', blurb: 'Cinder starts each watch a level higher', max: 3 },
   { id: 'honey', name: 'Wildflowers', blurb: 'Hives pay 12% more each level', max: 3 },
 ]
 export const perkCost = level => level + 1 // stars
+
+// Cinder, the hearth's fox: kills needed for each level, and what a level is worth.
+export const FOX_LEVELS = [0, 12, 35, 75, 140]
+export const foxStats = level => ({ dmg: 7 + 4 * (level - 1), cd: 0.62 - 0.03 * level, range: 1.05 + 0.08 * level, bites: level >= 4 ? 3 : level >= 2 ? 2 : 1 })
 
 const rand = seed => () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648
 
 /** The same wave number always brings the same company: [{ type, at, path }]. */
 export function makeWave(n, map, rule) {
   const r = rand(n * 977 + MAPS.indexOf(map) * 131 + 7), out = [], paths = map.paths.length
-  const pool = [['mote', 1], ['skitter', 3], ['husk', 5], ['cluster', 7], ['moth', 8], ['veil', 11], ['mender', 13]].filter(p => n >= p[1])
+  const pool = [['mote', 1], ['skitter', 3], ['husk', 5], ['cluster', 7], ['moth', 8], ['veil', 11], ['mender', 13], ['shell', 16]].filter(p => n >= p[1])
   const newest = pool.find(p => p[1] === n)
   const titan = n % 10 === 0 || n === rule.waves
   let budget = (60 + n * 26 + n * n * 2.2) * (titan ? 0.55 : 1), at = 0

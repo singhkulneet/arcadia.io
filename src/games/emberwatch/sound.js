@@ -29,6 +29,11 @@ export function createSound(audio) {
       else if (e.k === 'beam') say('beam', 150, [{ type: 'square', from: 1700, to: 500, time: 0.18, volume: 0.06 }])
       else if (e.k === 'flare') { audio.play('whoosh'); audio.play('explode', { volume: 0.7 }) }
       else if (e.k === 'leak') say('leak', 200, [{ type: 'sine', from: 330, to: 110, time: 0.4, volume: 0.4 }, { noise: 1, time: 0.4, volume: 0.22, filter: [3000, 300] }])
+      else if (e.k === 'swipe') say('swipe', 150, [{ noise: 1, time: 0.1, volume: 0.14, filter: [3000, 900], q: 1.5 }])
+      else if (e.k === 'chip') say('chip', 80, [{ type: 'triangle', from: 2100, to: 1400, time: 0.06, volume: 0.07 }])
+      else if (e.k === 'crack') say('crack', 100, [{ noise: 1, time: 0.18, volume: 0.2, filter: 5000, filterType: 'highpass' }, { type: 'triangle', from: 1500, to: 300, time: 0.2, volume: 0.1 }])
+      else if (e.k === 'send') say('send', 100, [{ type: 'square', from: 520, to: 880, time: 0.09, volume: 0.07 }, { type: 'square', from: 700, to: 1100, time: 0.08, volume: 0.06, delay: 0.09 }])
+      else if (e.k === 'level') audio.play('power')
       else if (e.k === 'build') audio.play('land')
       else if (e.k === 'upgrade') audio.play('power', { volume: 0.7 })
       else if (e.k === 'sell') audio.play('coin')
