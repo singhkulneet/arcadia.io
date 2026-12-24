@@ -1,13 +1,13 @@
 // What the arcade's records, achievements and daily challenges read from the save.
 const s = key => d => (d && d.stats && d.stats[key]) || 0
 const stars = d => Object.values((d && d.stars) || {}).reduce((a, b) => a + (b || 0), 0)
-const level = d => { let xp = (d && d.xp) || 0, l = 1; while (l < 50 && xp >= 500 + l * 250) { xp -= 500 + l * 250; l++ } return l }
+const level = d => { let xp = (d && d.xp) || 0, l = 1;  if (!xp) return 0; while (l < 50 && xp >= 500 + l * 250) { xp -= 500 + l * 250; l++ } return l }
 
 export default {
   stars: { max: 36, of: stars, text: 'Three for each map in Deathmatch and in Capture the Flag (win on Fun, Hard and Brutal), and three in Deadwake (reach wave 5, 10 and 15)' },
   scores: [
     { id: 'wave', label: 'Deadwake: best wave', of: s('bestWave') },
-    { id: 'kills', label: 'Most kills in a match', of: s('bestKills') },
+    { id: 'best-kills', label: 'Most kills in a match', of: s('bestKills') },
     { id: 'streak', label: 'Longest run without falling', of: s('bestStreak') },
     { id: 'longest', label: 'Longest kill, metres', of: s('longest') },
     { id: 'rank', label: 'Rank', of: level },

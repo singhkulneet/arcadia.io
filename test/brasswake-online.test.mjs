@@ -72,7 +72,8 @@ for (const [name, rough, slack] of [['a clean line', null, 1.2], ['a slow, lossy
       t.tx = t.x = spot.x; t.tz = t.z = spot.z; t.ty = t.y = spot.y; t.hp = t.maxHp
       return t.i
     })
-    await guest.waitForTimeout(500)
+    const spot = await who(host, target)
+    await guest.waitForFunction(([i, x, z]) => { const t = __shell.session.instance.peek().m.players[i]; return Math.hypot(t.x - x, t.z - z) < 0.3 }, [target, spot.x, spot.z], { timeout: 8000 })
     await dbg(guest, i => { const k = __shell.session.instance.peek(), t = k.m.players[i], me = k.me; me.yaw = Math.atan2(-(t.x - me.x), -(t.z - me.z)); me.pitch = 0 }, target)
     const fire = await guest.locator('.bw-pad > *', { hasText: 'FIRE' }).boundingBox()
     await touch('touchStart', [[fire.x + fire.width / 2, fire.y + fire.height / 2, 2]])
