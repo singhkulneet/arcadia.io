@@ -1,4 +1,5 @@
 import { h, openLayer, ask, toast, ago, played } from './dom.js'
+import { openInstall, canInstall } from './install.js'
 import * as S from '../core/saves.js'
 import { settings, setSetting, device, renameDevice, reducedMotion, DIFFICULTIES } from '../core/settings.js'
 import { audio } from '../core/audio.js'
@@ -137,8 +138,6 @@ const QUALITY_NOTE = {
   balanced: 'Up to 60 frames a second. Lowers detail by itself if this device struggles.',
   max: 'Full detail and resolution. Uses the most battery.',
 }
-// On <owner>.github.io the player is most likely that owner, so their repo name can be filled in.
-const owner = (/^([\w-]+)\.github\.io$/.exec(location.hostname) || [])[1]
 export const NEW_REPO = 'https://github.com/new?name=arcadia-saves&visibility=private'
 export const NEW_KEY = 'https://github.com/settings/personal-access-tokens/new?name=Arcadia%20saves&contents=write&expires_in=366'
 const link = (href, text) => h('a', { href, target: '_blank', rel: 'noopener noreferrer' }, text)
@@ -190,6 +189,7 @@ export function openOffline(games) {
           busy = false; await draw()
           toast(!ok || found === 'failed' ? 'The download didn’t finish. Check your connection and try again.' : 'Every game is downloaded')
         } }, away ? 'You’re offline' : missing.length ? 'Download every game' : 'Download again')),
+        canInstall ? h('div.row', h('button', { onclick: openInstall }, 'How to install Arcadia')) : '',
         h('h3', `Storage used: ${size(code + saves)}`), room,
         h('table', h('tr', h('th', 'Game'), h('th', 'Offline'), h('th', 'Game size'), h('th', 'Saves'), h('th')),
           games.map(g => { const ok = g.id in stored; return h('tr', h('td', g.title), h('td' + (ok ? '.good' : '.wait'), ok ? 'Ready' : busy ? 'Downloading' : 'Not yet'), h('td', ok ? size(stored[g.id]) : ''), h('td', size(bytesUsed(`save:${g.id}/`))),
@@ -236,11 +236,12 @@ function syncSection(sync, onSynced) {
       return
     }
     if (box.querySelector('form')) return // keep what's being typed
-    const repo = h('input', { type: 'text', value: owner ? `${owner}/arcadia-saves` : '', placeholder: 'yourname/arcadia-saves', autocomplete: 'off', autocapitalize: 'off', spellcheck: false })
+    const repo = h('input', { type: 'text', placeholder: 'yourname/arcadia-saves', autocomplete: 'off', autocapitalize: 'off', spellcheck: false })
     const key = h('input', { type: 'password', autocomplete: 'off', placeholder: 'github_pat_…' })
     const error = h('p.error', { role: 'alert' }), go = h('button.primary', { type: 'submit' }, 'Connect')
     box.replaceChildren(h('p.lead', 'Sync is off'),
-      h('p', 'Games autosave at every checkpoint. Connect a GitHub repo and each of those saves goes there too, so you can pick up on another device. Do this once on each device.'),
+      h('p', 'You don’t need this to play. Every game already saves on this device by itself.'),
+      h('p', 'It’s for carrying on from one device to another, and it needs a free GitHub account of your own. Connect a repo once on each device, and every checkpoint goes there too.'),
       h('ol', h('li', link(NEW_REPO, 'Create a repo for saves'), ', once for all devices. Private is best: in a public one, anyone can see your saves.'),
         h('li', link(NEW_KEY, 'Create an access key'), '. Under Repository access choose “Only select repositories” and pick that repo. Contents should already say “Read and write”.'),
         h('li', 'Paste both here.')),

@@ -4,6 +4,8 @@ import { versionLine, versionText, version } from './shell/version.js'
 import { Session } from './shell/session.js'
 import { openSaves, openSettings, openSync, openChanges, openOffline, syncText, resolveConflicts, saveLine } from './shell/panels.js'
 import { offline, initOffline, onOffline, offlineText, fetchUpdate } from './shell/offline.js'
+import { android, handleBack, holdScreen, releaseScreen } from './shell/android.js'
+import { openInstall, canInstall, welcome } from './shell/install.js'
 import * as S from './core/saves.js'
 import { Sync } from './core/sync.js'
 import { Input } from './core/input.js'
@@ -107,7 +109,7 @@ function buildMenu() {
   return h('main.menu',
     h('header.top', h('h1', 'Arcadia'), signs, h('button', { onclick: settingsPanel }, 'Settings'),
       document.fullscreenEnabled && !offline.installed ? h('button.wide', { onclick: toggleFullscreen }, 'Full screen') : null, chips),
-    windows, info, h('p.version', h('button', { onclick: openChanges, 'aria-label': `${versionText}. See what changed` }, versionText)))
+    windows, info, h('p.version', h('button', { onclick: openChanges, 'aria-label': `${versionText}. See what changed` }, versionText), canInstall ? h('button', { onclick: openInstall }, 'Install') : null))
 }
 
 const refresh = () => { if (menu) { menu.drawWindows(); menu.drawInfo(); menu.drawSigns() } }
@@ -179,6 +181,7 @@ async function start(id, save) {
   starting = true
   askForProtectedStorage()
   audio.unlock(); audio.resume(); audio.play('confirm')
+  holdScreen(infoOf(id).orientation || 'landscape', () => session || starting)
   if (save) setDifficulty(id, save.difficulty)
   const loading = openLayer(() => h('div.loading', h('h2', titleOf(id)), h('p', 'Loading…')), { onBack: null, className: 'solid' })
   document.documentElement.dataset.playing = id
@@ -233,6 +236,7 @@ function leave() {
   if (pauseLayer) { pauseLayer.close(); pauseLayer = null }
   if (session) { session.destroy(); session = null }
   sync.activeGame = null
+  releaseScreen()
   delete document.documentElement.dataset.playing
 }
 
@@ -279,6 +283,9 @@ document.addEventListener('visibilitychange', () => {
   else if (!session && sync.config) sync.run().then(afterSync)
 })
 window.addEventListener('pagehide', goingAway)
+// On Android, Back leaves full screen before anything else.
+document.addEventListener('fullscreenchange', () => { if (android && !document.fullscreenElement && session && session.running) pause() })
+handleBack(() => session || starting || topLayer() !== baseLayer, pause)
 window.addEventListener('online', () => { if (sync.config) sync.run().then(afterSync) })
 window.addEventListener('resize', () => { if (!session && !topLayer().el.querySelector('.sheet')) menu.drawWindows() })
 window.addEventListener('contextmenu', e => { if (session) e.preventDefault() })
@@ -294,7 +301,7 @@ function showSaved() { // one sign, however many checkpoints pass
 sync.onChange(() => { if (menu) menu.drawSigns() })
 onOffline(refresh)
 
-openLayer(buildMenu, { onBack: null, className: 'base', focus: false })
+const baseLayer = openLayer(buildMenu, { onBack: null, className: 'base', focus: false })
 menu.drawWindows() // again, now that the category row has a width
 const chosen = document.querySelector('.window[aria-pressed=true]')
 if (chosen) chosen.scrollIntoView({ block: 'nearest' })
@@ -302,6 +309,7 @@ initOffline()
 if (read('updated')) { remove('updated'); toast(`Updated to the newest version, ${version.number}`) }
 if (sync.config) sync.run().then(afterSync)
 else askConflicts()
+welcome(gameIds)
 
 if (__DEV__) {
   window.__shell = {

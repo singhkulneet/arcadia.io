@@ -114,9 +114,9 @@ details { margin-top: 6px; } summary { cursor: pointer; padding: 6px 0; } table 
 .tstick.slider::before { height: calc(62px * var(--ts)); width: calc(168px * var(--ts)); border-radius: 99px; }
 .tstick i { position: absolute; width: calc(56px * var(--ts)); height: calc(56px * var(--ts)); margin: calc(-28px * var(--ts)); border-radius: 50%; background: #fff; }
 .tbtn { position: absolute; width: calc(var(--d) * var(--ts)); height: calc(var(--d) * var(--ts)); border-radius: 50%; border: 2px solid #fff; background: rgba(10, 14, 22, .45); display: grid; place-items: center; font-size: calc(14px * var(--ts)); font-weight: 700; pointer-events: auto; touch-action: none; } .tbtn.on { background: #fff; color: #10151e; }
-.pausebtn { position: absolute; top: calc(var(--st) + 8px); right: calc(var(--sr) + 10px); width: 48px; height: 48px; padding: 0; display: flex; gap: 5px; align-items: center; justify-content: center; background: rgba(10, 14, 22, .45); border: 0; border-radius: 50%; } .pausebtn i { width: 5px; height: 17px; background: #fff; border-radius: 1px; }
+.pausebtn { z-index: 4; position: absolute; top: calc(var(--st) + 8px); right: calc(var(--sr) + 10px); width: 48px; height: 48px; padding: 0; display: flex; gap: 5px; align-items: center; justify-content: center; background: rgba(10, 14, 22, .45); border: 0; border-radius: 50%; } .pausebtn i { width: 5px; height: 17px; background: #fff; border-radius: 1px; }
 .fps { position: absolute; left: 50%; translate: -50%; bottom: calc(var(--sb) + 4px); font-size: 11px; background: rgba(0, 0, 0, .6); padding: 2px 8px; border-radius: 4px; }
-html[data-turn]::after { content: attr(data-turn); position: fixed; inset: 0; background: var(--cabin-lo); display: grid; place-items: center; font-size: 19px; padding: 40px; text-align: center; z-index: 3; }
+#stage[data-turn]::after { content: attr(data-turn); position: fixed; inset: 0; background: var(--cabin-lo); display: grid; place-items: center; font-size: 19px; padding: 40px; text-align: center; z-index: 3; }
 
 /* A phone held sideways, or a very short browser window. */
 @media (max-height: 480px) {

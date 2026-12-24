@@ -5,7 +5,7 @@ import http from 'node:http'
 import { readFile, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve, extname } from 'node:path'
-import { chromium } from 'playwright'
+import { chromium, devices } from 'playwright'
 import { FakeGitHub } from './fake-github.mjs'
 
 const FILE = 'file://' + resolve('dist/dev.html')
@@ -21,7 +21,8 @@ before(async () => {
 after(async () => { await browser.close(); server.close() })
 
 async function open(url, opts = {}, hub) {
-  const ctx = await browser.newContext({ viewport: { width: 1200, height: 700 }, ...opts })
+  const { firstVisit, ...rest } = opts
+  const ctx = await browser.newContext({ viewport: { width: 1200, height: 700 }, ...rest })
   const errors = [], outside = []
   if (hub) await ctx.route('https://api.github.com/**', async r => {
     const q = r.request(), cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }
@@ -32,6 +33,7 @@ async function open(url, opts = {}, hub) {
   page.on('pageerror', e => errors.push(e.message))
   page.on('request', q => { if (/^https?:/.test(q.url()) && !q.url().startsWith(site) && !hub) outside.push(q.url()) })
   await page.goto(url)
+  if (!firstVisit && url === site) await page.click('text=Play here for now')
   return { ctx, page, errors, outside }
 }
 const pick = page => page.click('.window:last-child[aria-pressed=false]', { timeout: 1500 }).catch(() => {}) // pressing the selected window would start it
@@ -40,7 +42,7 @@ async function playSandbox(page) { await pick(page); await page.click('.big'); a
 
 test('the file opens from disk with no network, plays, autosaves and continues after a restart', async () => {
   const { ctx, page, errors, outside } = await open(FILE, { offline: true })
-  await page.waitForSelector('text=Ready for airplane mode')
+  await page.waitForSelector('.sign >> text=Ready for airplane mode')
   await playSandbox(page)
   await page.keyboard.down('ArrowRight'); await page.waitForTimeout(900); await page.keyboard.up('ArrowRight')
   assert.ok(await page.evaluate(() => __shell.session.ctx.save.data.dots) >= 1, 'keyboard moves the player')
@@ -60,7 +62,7 @@ test('the file opens from disk with no network, plays, autosaves and continues a
 
 test('the web version opens again with the internet off', async () => {
   const { ctx, page, errors } = await open(site)
-  await page.waitForSelector('text=Ready for airplane mode')
+  await page.waitForSelector('.sign >> text=Ready for airplane mode')
   await ctx.setOffline(true); server.closeAllConnections()
   const again = await ctx.newPage()
   await again.goto(site + '?from=icon')
@@ -73,12 +75,12 @@ test('every game starts after the app is closed and opened again with no interne
   const dir = await mkdtemp(tmpdir() + '/arcadia-'), size = { viewport: { width: 1200, height: 700 } }
   const own = http.createServer((q, r) => server.emit('request', q, r)).listen(0), url = `http://localhost:${own.address().port}/`
   let app = await chromium.launchPersistentContext(dir, size), page = app.pages()[0]
-  await page.goto(url); await page.waitForSelector('text=Ready for airplane mode')
+  await page.goto(url); await page.waitForSelector('.sign >> text=Ready for airplane mode')
   await app.close(); own.closeAllConnections(); await new Promise(done => own.close(done)) // the website is gone from here on
   for (let visit = 0; visit < 2; visit++) {
     app = await chromium.launchPersistentContext(dir, size); page = app.pages()[0]
     const errors = []; page.on('pageerror', e => errors.push(e.message))
-    await page.goto(url); await page.waitForSelector('text=Ready for airplane mode')
+    await page.goto(url); await page.waitForSelector('.sign >> text=Ready for airplane mode')
     const n = await page.locator('.window:not(.soon)').count()
     await page.click('.sign'); await page.waitForSelector(`text=All ${n} games are on this device`)
     assert.equal(await page.locator('.sheet td.good').count(), n); await page.keyboard.press('Escape')
@@ -96,18 +98,18 @@ test('every game starts after the app is closed and opened again with no interne
 
 test('a damaged offline copy is noticed, and the airplane button downloads it again', async () => {
   const { ctx, page, errors } = await open(site)
-  await page.waitForSelector('text=Ready for airplane mode')
+  await page.waitForSelector('.sign >> text=Ready for airplane mode')
   const cut = () => page.evaluate(async () => { const c = await caches.open((await caches.keys())[0]), t = await (await c.match('./')).text(); await c.put('./', new Response(t.slice(0, t.length / 2), { headers: { 'content-type': 'text/html' } })) })
   await cut()
   await page.click('.sign'); await page.waitForSelector('text=/^0 of \\d+ games are on this device/')
   await page.click('text=Download every game'); await page.waitForSelector('text=/^All \\d+ games are on this device/')
-  await ctx.setOffline(true); await page.reload(); await page.waitForSelector('text=Ready for airplane mode')
+  await ctx.setOffline(true); await page.reload(); await page.waitForSelector('.sign >> text=Ready for airplane mode')
   assert.deepEqual(errors, []); await ctx.close()
 })
 
 test('Refresh loads a newly published version, and says so when there is none', async () => {
   const { ctx, page, errors } = await open(site)
-  await page.waitForSelector('text=Ready for airplane mode')
+  await page.waitForSelector('.sign >> text=Ready for airplane mode')
   await page.click('.refresh'); await page.waitForSelector('text=You have the newest version')
   release = 'v2'
   await page.click('.refresh'); await page.waitForSelector('text=Updated to the newest version')
@@ -252,4 +254,37 @@ test('a save can be exported and imported on another device', async () => {
   await b.page.click('.small >> text=/^Slot 2$/')
   await b.page.waitForSelector('.slot:nth-child(3) >> text=42 dots')
   await a.ctx.close(); await b.ctx.close()
+})
+
+test('on Android, Back closes one thing at a time and the game turns the screen', async () => {
+  const { ctx, page, errors } = await open(site, { ...devices['Pixel 7'], viewport: { width: 412, height: 839 } })
+  await page.evaluate(() => { window.locks = []; ScreenOrientation.prototype.lock = async o => { locks.push(o) }; ScreenOrientation.prototype.unlock = () => { locks.push('free') } })
+  const back = async () => { await page.evaluate(() => history.back()); await page.waitForTimeout(250) }
+  await page.waitForSelector('.sign'); await page.tap('text=Settings'); await page.waitForSelector('[aria-label=Settings]')
+  await page.tap('text=Offline and storage'); await page.waitForSelector('[aria-label="Offline and storage"]')
+  await back(); assert.equal(await page.locator('.sheet').count(), 1, 'the top panel closes')
+  await back(); assert.equal(await page.locator('.sheet').count(), 0, 'then the one under it')
+  await page.waitForTimeout(200); assert.equal(await page.evaluate(() => history.state), null, 'Back in the menu leaves Arcadia')
+  await page.locator('.big').tap(); await page.waitForFunction(() => window.__shell.session && window.__shell.session.running, null, { timeout: 60000 })
+  await page.waitForTimeout(300)
+  assert.deepEqual(await page.evaluate(() => [locks[0], !!document.fullscreenElement]), ['landscape', true])
+  await back(); await page.waitForSelector('text=Paused')
+  await page.tap('text=Back to menu'); await page.waitForTimeout(400)
+  assert.deepEqual(await page.evaluate(() => [locks.at(-1), !!document.fullscreenElement, history.state, !!__shell.session]), ['free', false, null, false])
+  assert.deepEqual(errors, []); await ctx.close()
+})
+
+test('a first visit shows how to install on that device, once, and the menu keeps the steps', async () => {
+  const inside = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 300.0'
+  for (const [device, words] of [[devices['Pixel 7'], /Chrome’s menu/], [devices['iPhone 14'], /Add to Home Screen/], [{ ...devices['iPhone 14'], userAgent: inside }, /Copy the link/], [{}, /On your computer/]]) {
+    const { ctx, page, errors } = await open(site, { ...device, firstVisit: true })
+    const guide = page.locator('[aria-label="Install Arcadia"]')
+    assert.match(await guide.innerText(), words)
+    await page.evaluate(() => { const e = new Event('beforeinstallprompt'); e.prompt = () => { window.asked = true }; e.userChoice = Promise.resolve({}); window.dispatchEvent(e) })
+    if (words.source.includes('Chrome’s')) { await page.click('button:text-is("Install") >> nth=-1'); assert.equal(await page.evaluate(() => window.asked), true) }
+    await page.click('text=Play here for now'); await page.reload(); await page.waitForSelector('.sign')
+    assert.equal(await guide.count(), 0, 'only the first time')
+    await page.click('.menu > .version >> text=Install'); assert.equal(await guide.count(), 1)
+    assert.deepEqual(errors, []); await ctx.close()
+  }
 })

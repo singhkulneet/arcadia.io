@@ -89,7 +89,7 @@ export async function initOffline() {
 export const offlineText = () => ({
   checking: ['Storing the games…', 'Stay online for a moment while the games are stored on this device.'],
   ready: ['Ready for airplane mode', onDisk ? 'This file has everything in it. It never needs the internet.' : 'Everything is stored on this device. You can turn the internet off.'],
-  'needs-icon': ['Add to Home Screen to play offline', 'Tap Share, then “Add to Home Screen”. Open the new icon once while you’re still online, and wait for “Ready for airplane mode”. The icon starts with its own saves. To bring your progress over, connect sync in both places, or export a save here and import it there.'],
+  'needs-icon': ['Add to Home Screen to play offline', 'Tap Share, then “Add to Home Screen”. Open the new icon once while you’re still online, and wait for the plane to turn gold. The icon starts with its own saves. To bring your progress over, connect sync in both places, or export a save here and import it there.'],
   unsupported: ['Needs internet to open', 'This browser can’t store the games. Use the games.html file on a computer, or open this page in Chrome.'],
   failed: ['Not stored yet', 'The games could not be stored on this device. Check your connection, then tap Download every game.'],
 }[offline.state])
