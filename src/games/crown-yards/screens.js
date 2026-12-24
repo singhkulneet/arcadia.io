@@ -1,6 +1,6 @@
 // Menus, the playbook and the scorebug. DOM only, built with text nodes.
 import { h } from '../../shell/dom.js'
-import { TEAMS, teamOf, PLAYS, DEFENSES, QUARTERS, OFFENSE } from './data.js'
+import { TEAMS, teamOf, PLAYS, DEFENSES, GROUPS, DEF_GROUPS, QUARTERS, OFFENSE } from './data.js'
 import { standings, myGame, downName, fgDistance, yardName } from './rules.js'
 
 const SVG = 'http://www.w3.org/2000/svg'
@@ -22,9 +22,9 @@ function diagram(play, flip, defense) {
   }
   if (defense) {
     const front = play.box ? [[-13, 1], [-5, 1], [-1.6, 1], [1.6, 1], [5, 1], [13, 1], [0, 3.4]] : [[-4.4, 1], [-1.4, 1], [1.4, 1], [4.4, 1], [-6, 5], [0, 5.4], [6, 5]]
-    const backs = play.deep === 3 ? [[-19, 8], [19, 8], [-8, 18], [8, 18]] : play.man ? [[-19, 2], [19, 2], [-7, 8], [0, 17]] : [[-19, 5], [19, 5], [-9, 14], [9, 14]]
+    const backs = play.short ? [[-17, 3], [17, 3], [-9, 14], [9, 14]] : play.press ? [[-19, 1], [19, 1], [-7, 8], [0, 17]] : play.deep === 3 ? [[-19, 8], [19, 8], [-8, 18], [8, 18]] : play.man ? [[-19, 2], [19, 2], [-7, 8], [0, 17]] : [[-19, 5], [19, 5], [-9, 14], [9, 14]]
     front.concat(backs).forEach(([x, y], i) => {
-      const rushes = i < 4 || play.rush && (i === 4 || i === 5)
+      const rushes = i < 4 || (play.send || []).includes(i)
       if (rushes) path([[X(x), Y(y)], [X(x * 0.6), Y(-3)]], '#ff7a66')
       else if (play.man && i > 3) path([[X(x), Y(y)], [X(x * 0.9), Y(y - 2.6)]], '#8fd0ff')
       else if (!play.man && i > 3) out.append(s('ellipse', { cx: X(x), cy: Y(y), rx: 9, ry: 5.5, fill: '#8fd0ff22', stroke: '#8fd0ff66' }))
@@ -40,8 +40,9 @@ function diagram(play, flip, defense) {
     out.append(s('circle', { cx: px, cy: py, r: 2.6, fill: role === 'QB' ? '#fff' : '#c9d4e4' }))
   })
   if (play.type === 'run') {
-    const hole = play.hole * f
-    path([[X(1.6 * f), Y(-5.6)], [X(hole * 0.7), Y(-2.5)], [X(hole), Y(2)], [X(hole), Y(9)]], '#ffd45c')
+    const hole = play.hole * f, from = play.keeper ? [0, -4.5] : [1.6 * f, -5.6]
+    const step = play.feint ? [[X(play.feint * f), Y(-4.5)]] : play.wait ? [[X(0), Y(-7)]] : []
+    path([[X(from[0]), Y(from[1])], ...step, [X(hole * 0.7), Y(-2.5)], [X(hole), Y(2)], [X(hole), Y(9)]], '#ffd45c')
   }
   return out
 }
@@ -115,9 +116,10 @@ export function finalScreen({ match, title, note, onNext, nextLabel, onExit }) {
 }
 
 /** The play picker. side: 'off', 'def' or 'try'. */
-export function playbook({ match, side, flip, canTimeout, onPlay, onFlip, onKick, onTimeout }) {
+export function playbook({ match, side, flip, tab, canTimeout, onPlay, onTab, onFlip, onKick, onTimeout }) {
   const fg = fgDistance(match.ball)
-  const card = (play, def) => h('button.cy-play' + (def ? '.def' : ''), { 'data-first': play === PLAYS[2] || play === DEFENSES[0], onclick: () => onPlay(play) },
+  const def = side === 'def', groups = def ? DEF_GROUPS : GROUPS, list = def ? DEFENSES : PLAYS
+  const card = (play, i) => h('button.cy-play' + (def ? '.def' : ''), { 'data-first': i === 0, onclick: () => onPlay(play) },
     diagram(play, flip, def), h('b', play.name), h('small', play.note))
   const head = side === 'try' ? 'Extra point: kick it, or run one play for two'
     : `${downName(match)} on ${yardName(match.ball)}`
@@ -130,7 +132,8 @@ export function playbook({ match, side, flip, canTimeout, onPlay, onFlip, onKick
   return h('div.cy-book', h('div.cy-bookhead', h('b', head),
     h('span', canTimeout ? h('button', { onclick: onTimeout }, `Timeout (${match.timeouts[0]})`) : null,
       side !== 'def' ? h('button', { onclick: onFlip }, 'Mirror plays') : null, ...extras)),
-    h('div.cy-plays' + (side === 'def' ? '.five' : ''), side === 'def' ? DEFENSES.map(d => card(d, true)) : PLAYS.map(p => card(p, false))))
+    h('div.seg.cy-tabs', { role: 'group', 'aria-label': 'Kind of play' }, Object.entries(groups).map(([id, label]) => h('button', { 'aria-pressed': String(id === tab), 'data-tab': id, onclick: () => onTab(id) }, label))),
+    h('div.cy-plays', list.filter(p => p.group === tab).map(card)))
 }
 
 export function hud() {

@@ -38,8 +38,9 @@ export const CSS = `
 .cy-bookhead { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 14px; padding: 0 4px; }
 .cy-bookhead span { display: flex; gap: 6px; flex-wrap: wrap; }
 .cy-bookhead button { min-height: 36px; padding: 4px 12px; font-size: 13px; }
-.cy-plays { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
-.cy-plays.five { grid-template-columns: repeat(5, 1fr); }
+.cy-tabs button { min-height: 34px; padding: 3px 10px; font-size: 13px; }
+.cy-plays { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.cy-screen > .cy-card, .cy-book { pointer-events: auto; }
 .cy-play { padding: 4px; display: grid; gap: 1px; align-content: start; text-align: center; background: #14305a; min-width: 0; }
 .cy-play.def { background: #4a1f2a; }
 .cy-play svg { width: 100%; height: auto; max-height: 84px; }
@@ -53,5 +54,5 @@ export const CSS = `
 .cy-meter .power i { left: 0; width: 0; margin: 0; background: linear-gradient(90deg, #4bd07a, #ffd45c, #ff6a45); }
 .cy-meter .zone { position: absolute; top: 0; bottom: 0; left: 42%; right: 42%; background: #4bd07a66; }
 @media (max-height: 460px) { .cy-card { gap: 6px; padding: 10px 14px; } .cy-card h2 { font-size: 18px; } .cy-card button { min-height: 36px; padding-block: 3px; } .cy-actions { bottom: -10px; margin: 0 -14px -10px; padding: 6px 14px 8px; } .cy-play small { display: none; } .cy-play svg { max-height: 62px; } .cy-table { font-size: 11px; } .cy-table td, .cy-table th { padding: 1px 6px; } .cy-book { bottom: calc(var(--sb) + 6px); } }
-@media (max-width: 620px) { .cy-plays, .cy-plays.five { grid-template-columns: repeat(3, 1fr); } }
+@media (max-width: 620px) { .cy-plays { grid-template-columns: repeat(3, 1fr); } }
 `

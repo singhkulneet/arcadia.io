@@ -110,6 +110,8 @@ export function makeSquads(scene, level) {
       if (p.foe) { lean = 0.35; armL = armR = -1.4 + s * 0.1; elL = elR = -0.35; lift -= 0.1; kneeL += 0.3; kneeR += 0.3; hipL -= 0.2; hipR -= 0.2 }
       if (p.state === 'throw') { const k = Math.min(1, p.t / 0.3); armR = -2.9 + k * 2.3; elR = -1.4 + k * 1.2; armL = -0.8; lean = -0.1 + k * 0.4; spread = 0.3 }
       if (extra.ballTo === i) { armL = armR = -2.4; elL = elR = -0.25; spread = 0.25 }
+      if (p.jump > 0) { armL = armR = -2.9; elL = elR = -0.1; lift += Math.sin((p.jump / 0.7) * Math.PI) * 0.55; lean = 0 }
+      if (p.arm > 0) { armL = -1.5; elL = -0.05; spread = 0.3 }
       if (p.juke > 0) roll = p.jdir * Math.sin((p.juke / 0.45) * Math.PI) * 0.45
       if (p.state === 'dive') { flat = Math.min(1, p.t / 0.22) * 1.35; armL = armR = -2.8; elL = elR = -0.1; hipL = hipR = 0.2; kneeL = kneeR = 0.2 }
       if (p.state === 'down') { flat = Math.min(1, 0.4 + p.t / 0.2) * 1.55; armL = -2.2; armR = -0.6; hipL = -0.3; hipR = 0.3; kneeL = 0.9; kneeR = 0.3 }

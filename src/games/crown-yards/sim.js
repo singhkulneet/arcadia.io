@@ -70,17 +70,21 @@ export class Play {
     // Defensive jobs
     const d = this.players.slice(11)
     const rushers = [0, 1, 2, 3]
-    if (def.rush) rushers.push(5, 4)
+    rushers.push(...def.send || [])
     d.forEach((p, k) => { if (rushers.includes(k)) p.job = { type: 'rush' } })
     if (def.man) {
       const cover = { 7: 7, 8: 8, 4: flip === 1 ? 9 : 10, 6: flip === 1 ? 10 : 9, 5: 1 } // defender index -> offense index
-      for (const k in cover) if (!d[k].job) d[k].job = { type: 'man', who: cover[k] }
-      if (def.rush) { d[flip === 1 ? 9 : 10].job = { type: 'man', who: 9 }; d[flip === 1 ? 10 : 9].job = { type: 'man', who: 1 } }
-      if (def.box && !def.rush) d[9].job = { type: 'man', who: 9 }, d[4].job = { type: 'man', who: 1 }, d[5].job = { type: 'zone', x: 0, y: L + 4 }
+      const loose = []
+      for (const k in cover) if (!d[k].job) d[k].job = { type: 'man', who: cover[k] }; else loose.push(cover[k])
+      // whoever a blitzer leaves behind is picked up by a safety
+      for (const who of loose) { const free = [d[9], d[10]].find(p => !p.job); if (free) free.job = { type: 'man', who } }
+      if (def.box && !d[9].job) { d[9].job = { type: 'man', who: 9 }; d[4].job = { type: 'man', who: 1 }; d[5].job = { type: 'zone', x: 0, y: L + 4 } }
     }
+    if (def.press) for (const k of [7, 8]) { const w = this.players[k === 7 ? 7 : 8]; w.jam = 0.45 + this.rng() * 0.5; d[k].y = d[k].py = L + 1; d[k].x = d[k].px = w.x }
     const zones = { 4: [-10, 6], 5: [0, 8], 6: [10, 6], 7: [-18 * flip, 7], 8: [18 * flip, 7], 9: [-10, 18], 10: [10, 18] }
     if (def.deep === 3) Object.assign(zones, { 5: [0, 13], 7: [-17 * flip, 20], 8: [17 * flip, 20], 9: [-4, 24], 10: [8, 14] })
     if (def.deep === 1) zones[9] = [0, 17]
+    if (def.short) Object.assign(zones, { 4: [-9, 4], 5: [0, 5], 6: [9, 4], 7: [-17 * flip, 4], 8: [17 * flip, 4] })
     d.forEach((p, k) => { if (!p.job) p.job = { type: 'zone', x: zones[k][0], y: Math.min(108, L + zones[k][1]) } })
 
     // Offensive jobs: five linemen take the closest rushers, leftovers come free
@@ -110,8 +114,9 @@ export class Play {
         p.job = { type: 'route', k: 0, pts: route.map(([rx, ry]) => ({ x: clamp(p.x + rx * flip, -HALF_W + 1.2, HALF_W - 1.2), y: Math.min(109, p.y + ry) })), side }
       } else p.job = { type: 'block', who: null }
     }
-    this.players[1].job = off.type === 'run' ? { type: 'handoff', hole: off.hole * flip } : this.players[1].job
+    if (off.type === 'run' && !off.keeper) this.players[1].job = { type: 'handoff', hole: off.hole * flip, wait: off.wait || 0.35, feint: (off.feint || 0) * flip }
     this.players[0].job = { type: 'qb', drop: off.screen ? 8 : 6.8 }
+    if (off.keeper) { this.players[0].job.hole = off.hole * flip; this.players[0].speed = 6.5 + offTeam.run * 0.1 }
     this.ball.holder = null
     this.control = this.user === 'off' ? this.players[0] : this.user === 'def' ? this.players[15] : null
   }
@@ -145,6 +150,7 @@ export class Play {
     this.live = true
     this.ball.holder = this.players[0]
     for (const p of this.players) p.state = 'run'
+    if (this.o.off && this.o.off.keeper) this.thrown = true // no throwing: it's a run from the start
     this.emit('snap')
   }
 
@@ -197,7 +203,7 @@ export class Play {
   think(p, holder) {
     const b = this.ball, job = p.job
     // Once someone is running with it, everyone plays the runner.
-    const running = holder && (this.kind === 'return' || holder.team === 1 || holder.i === 1 && this.o.off.type === 'run' || this.thrown || holder.y > this.los + 0.4)
+    const running = holder && (this.kind === 'return' || holder.team === 1 || holder.i === 1 && this.o.off.type === 'run' || this.thrown && !(this.o.off.keeper && this.time < 0.5) || holder.y > this.los + 0.4)
     if (holder === p) {
       if (job.type === 'qb' && !running) return this.quarterback(p)
       if (p !== this.control) this.carry(p)
@@ -209,6 +215,7 @@ export class Play {
         case 'route': {
           if (b.flight && !b.flight.kick && b.flight.to === p.i) return void this.steer(p, b.flight.tx, b.flight.ty, p.speed * 1.04)
           if (running && holder.team === 0) return void this.findBlock(p, holder)
+          if (p.jam > 0 && this.time < p.jam) return void this.steer(p, p.x, p.y + 1, 2.5)
           const to = job.pts[job.k]
           if (!to) { p.wx = p.wy = 0; if (this.time > 3) this.steer(p, p.x - Math.sign(p.x) * 3, p.y + (this.rng() - 0.5), 3); return }
           if (this.steer(p, to.x, to.y) || Math.hypot(to.x - p.x, to.y - p.y) < 0.6) job.k++
@@ -217,8 +224,10 @@ export class Play {
         case 'handoff': {
           const qb = this.players[0]
           if (b.holder === qb) {
+            if (job.feint && this.time < 0.55) return void this.steer(p, qb.x + job.feint, qb.y - 0.3)
+            if (job.wait > 0.5 && this.time < job.wait) return void this.steer(p, p.x, p.y, 2) // a draw: look like a blocker
             this.steer(p, qb.x + 0.5, qb.y)
-            if (this.time > 0.35 && dist(p, qb) < 1.3 || this.time > 1.1) { b.holder = p; this.thrown = false; this.emit('handoff'); if (this.user === 'off') this.control = p }
+            if (this.time > job.wait && dist(p, qb) < 1.3 || this.time > job.wait + 0.75) { b.holder = p; this.thrown = false; this.emit('handoff'); if (this.user === 'off') this.control = p }
           }
           return
         }
@@ -236,6 +245,7 @@ export class Play {
     }
     // Defense
     if (p.foe) return
+    if (this.o.off && this.o.off.fake && !this.thrown && this.time < 1.3 && (p.role === 'LB' || p.role === 'MLB' || p.role === 'S') && job.type !== 'rush') return void this.steer(p, p.x * 0.8, this.los + 1.5, p.speed * 0.6)
     if (b.flight) {
       const f = b.flight
       if (f.kick) return void (this.time > 0.15 && this.steer(p, f.tx + (p.i % 5 - 2) * 2.6, f.ty + 1))
@@ -297,8 +307,8 @@ export class Play {
         }
         // Grappling: the pair drifts toward where the defender wants to go.
         const push = q.role === 'DT' || q.role === 'DE' ? 0.22 : 0.15
-        const drive = this.o.off && this.o.off.type === 'run' ? 1.5 : 0 // run blocks move people back
-        const open = drive ? Math.sign(q.x - this.players[1].job.hole || (q.x < p.x ? -1 : 1)) * 1.3 : 0
+        const drive = this.o.off && this.o.off.type === 'run' && !(this.o.off.wait > this.time) ? 1.5 : 0 // run blocks move people back
+        const open = drive ? Math.sign(q.x - (this.players[1].job.hole || this.players[0].job.hole || 0) || (q.x < p.x ? -1 : 1)) * 1.3 : 0
         p.wx = q.wx = q.wx * push + open; p.wy = q.wy = q.wy * push + drive
         continue
       }
@@ -334,7 +344,10 @@ export class Play {
       p.x = clamp(p.x + dir * 0.9, -HALF_W - 1, HALF_W + 1); p.juke = 0.45; p.jdir = dir; p.cool = 1
       this.emit('juke')
     }
-    if (input.dive && p.cool <= 0) {
+    if (input.arm && holder && p.cool <= 0) { p.arm = 0.55; p.cool = 1; this.emit('juke') }
+    const jumpBall = this.user === 'def' && !holder && this.ball.flight && !this.ball.flight.kick
+    if (input.dive && jumpBall) { if (p.cool <= 0) { p.jump = 0.7; p.cool = 0.9; this.emit('dive') } }
+    else if (input.dive && p.cool <= 0) {
       const dx = mag > 0.2 ? input.mx / mag : Math.sin(p.face), dy = mag > 0.2 ? input.my / mag : Math.cos(p.face)
       p.state = 'dive'; p.t = 0; p.hold = 0.5; p.vx = dx * (p.speed + 2.5); p.vy = dy * (p.speed + 2.5); p.face = Math.atan2(dx, dy)
       this.emit('dive')
@@ -352,7 +365,7 @@ export class Play {
     if (p.y > this.los - job.drop) this.steer(p, p.x, this.los - job.drop, 4.5, 1.5)
     const rush = this.players.slice(11).reduce((m, q) => q.foe ? m : Math.min(m, dist(q, p)), 99)
     if (rush < 3 && this.time > 0.8) this.steer(p, p.x + (p.x < 0 ? 4 : -4), p.y - 0.5, p.speed)
-    if (job.look == null) job.look = 1.1 + this.rng() * 0.9 + (this.o.off.id === 'deep' ? 0.6 : 0) - (this.o.off.id === 'quick' ? 0.4 : 0)
+    if (job.look == null) job.look = 1.1 + this.rng() * 0.9 + (this.o.off.group === 'deep' ? 0.6 : 0) - (this.o.off.id === 'quick' || this.o.off.id === 'slants' ? 0.4 : 0)
     if (this.time < job.look && !(rush < 2.2 && this.time > 0.9)) return
     let best = null, score = -1e9
     for (const i of TARGETS) {
@@ -448,9 +461,12 @@ export class Play {
     const reach = 2.3
     const userCatch = this.user === 'off' ? 1.06 : 1
     if (rec && rec.d < reach) {
+      const swat = this.user === 'def' && def && def.p === this.control && def.p.jump > 0 && def.d < 2.6
       let chance = 0.97 - Math.max(0, rec.d - 0.7) * 0.28 - Math.max(0, Math.hypot(f.tx - f.sx, f.ty - f.sy) - 18) * 0.011
       if (def && def.d < 2) chance -= (2 - def.d) * 0.2 * this.skill.catchD * (this.user === 'def' ? 1.15 : 1)
       if (f.bullet && dist(rec.p, { x: f.sx, y: f.sy }) < 6) chance -= 0.08
+      if (swat) chance -= 0.45
+      if (swat && def.d < 1.6 && this.rng() < 0.18) return this.pickOff(def.p)
       if (def && def.d < rec.d && def.d < 1.2 && this.rng() < 0.11 * this.skill.pick * (this.user === 'def' && def.p === this.control ? 2 : 1)) return this.pickOff(def.p)
       if (this.rng() < chance * userCatch) {
         b.holder = rec.p; rec.p.state = 'run'; rec.p.gather = 0.45; rec.p.vx *= 0.5; rec.p.vy *= 0.5
@@ -458,7 +474,7 @@ export class Play {
         this.emit('catch', { yards: rec.p.y - this.los, contested: def && def.d < 1.6 })
         return
       }
-      return this.end('incomplete', { why: def && def.d < 1.5 ? 'broken' : 'dropped' })
+      return this.end('incomplete', { why: swat || def && def.d < 1.5 ? 'broken' : 'dropped' })
     }
     if (def && def.d < 1.4 && this.rng() < 0.4 * this.skill.pick) return this.pickOff(def.p)
     this.end('incomplete', { why: 'short' })
@@ -477,7 +493,7 @@ export class Play {
   carry(p) {
     const dir = p.team === 1 ? -1 : 1
     let tx = p.x * 0.97, ty = p.y + dir * 6
-    if (p.job && p.job.type === 'handoff' && p.y < this.los + 1) {
+    if (p.job && p.job.hole != null && (p.job.type === 'handoff' || this.o.off.keeper) && p.y < this.los + 1) {
       const wide = Math.abs(p.job.hole) > 4 && Math.abs(p.x - p.job.hole) > 2.5
       tx = p.job.hole; ty = this.los + (wide ? -0.5 : 4) // head for the corner, then turn up
     }
@@ -496,7 +512,7 @@ export class Play {
     }
     if (p.x > HALF_W - 4) dx -= (p.x - (HALF_W - 4)) * 0.4
     if (p.x < -HALF_W + 4) dx -= (p.x + HALF_W - 4) * 0.4
-    const least = p.job && p.job.type === 'handoff' && Math.abs(p.job.hole) > 4 && p.y < this.los - 1 ? -0.4 : 0.25
+    const least = p.job && p.job.hole != null && Math.abs(p.job.hole) > 4 && p.y < this.los - 1 ? -0.4 : 0.25
     if (dy * dir < least) dy = least * dir
     const m = Math.hypot(dx, dy)
     p.wx = dx / m * p.speed; p.wy = dy / m * p.speed
@@ -507,6 +523,8 @@ export class Play {
 
   move(p, dt) {
     if (p.juke > 0) p.juke -= dt
+    if (p.arm > 0) p.arm -= dt
+    if (p.jump > 0) p.jump -= dt
     if (p.state === 'dive') {
       p.vx *= 0.93; p.vy *= 0.93
       if (p.t > p.hold) p.state = 'down', p.t = 0, p.hold = this.ball.holder === p ? 99 : 0.9
@@ -563,6 +581,7 @@ export class Play {
       if (h.i === 1 && h.team === 0 && this.kind === 'scrimmage' && spot < this.los + 3) miss += 0.24 // a back runs through arm tackles
       if (h === this.control) miss += 0.05 * (2 - (this.o.level || 0))
       if (diving) miss -= 0.03
+      if (h.arm > 0) miss += 0.42
       if (h.i === 0 && h.team === 0 && !this.thrown) miss = 0.08
       if (this.user === 'def' && q === this.control) miss -= 0.12
       if (h.state === 'dive') miss = 0

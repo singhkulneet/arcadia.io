@@ -1,7 +1,7 @@
 // Crown Yards: the flow of a game. The football itself is in sim.js, the rulebook in rules.js.
 import * as THREE from 'three'
 import { createRenderer, applyView } from '../../core/gfx.js'
-import { openLayer, h } from '../../shell/dom.js'
+import { h } from '../../shell/dom.js'
 import { teamOf, TEAMS, PLAYS, LETTERS, TARGETS } from './data.js'
 import { Play, SKILL } from './sim.js'
 import * as R from './rules.js'
@@ -22,11 +22,13 @@ const controls = {
     menu: { ui: true },
     pre: { touches: true, actions: { snap: { keys: ['Space', 'Enter'], pad: ['A'], label: 'Snap' }, again: { keys: ['KeyR', 'Backspace'], pad: ['B'], label: 'Change play' } }, touch: { right: [{ action: 'snap', label: 'Snap', size: 'l' }, { action: 'again', label: 'Plays' }] } },
     preD: { actions: { change: { keys: ['KeyQ', 'Tab'], pad: ['Y', 'LB'], label: 'Change defender' } }, touch: { right: [{ action: 'change', label: 'Swap', size: 'l' }] } },
-    pass: { touches: true, axes: move, actions: { ...throws, away: { keys: ['KeyT', 'Space'], pad: ['LB'], label: 'Throw it away' }, sprint },
+    wait: {}, // nothing to press: a kick in the air, or the whistle has gone
+    pass: { touches: true, axes: move, actions: { ...throws, away: { keys: ['KeyT', 'Space'], pad: ['LB'], label: 'Throw it away' } },
       touch: { left: stick, right: [...LETTERS.map((l, i) => ({ action: 't' + i, label: l, size: 's' })), { action: 'away', label: 'Toss', size: 's' }] } },
-    run: { axes: move, actions: { sprint: { ...sprint, pad: ['RT', 'A'] }, juke: { keys: ['Space', 'KeyJ'], pad: ['X'], label: 'Juke' }, dive: { keys: ['KeyK'], pad: ['B'], label: 'Dive' } },
-      touch: { left: stick, right: [{ action: 'juke', label: 'Juke', size: 'l' }, { action: 'sprint', label: 'Sprint' }, { action: 'dive', label: 'Dive' }] } },
-    defend: { axes: move, actions: { sprint: { ...sprint, pad: ['RT', 'A'] }, dive: { keys: ['Space', 'KeyK'], pad: ['X', 'B'], label: 'Dive tackle' }, change: { keys: ['KeyQ', 'Tab'], pad: ['Y', 'LB'], label: 'Change defender' } },
+    run: { axes: move, actions: { sprint: { ...sprint, pad: ['RT', 'A'] }, juke: { keys: ['Space', 'KeyJ'], pad: ['X'], label: 'Juke' }, arm: { keys: ['KeyE', 'KeyL'], pad: ['Y', 'LB'], label: 'Stiff arm' }, dive: { keys: ['KeyK'], pad: ['B'], label: 'Dive' } },
+      touch: { left: stick, right: [{ action: 'juke', label: 'Juke', size: 'l' }, { action: 'sprint', label: 'Sprint' }, { action: 'arm', label: 'Stiff arm' }, { action: 'dive', label: 'Dive' }] } },
+    chase: { axes: move, actions: { sprint: { ...sprint, pad: ['RT', 'A'] } }, touch: { left: stick, right: [{ action: 'sprint', label: 'Sprint', size: 'l' }] } },
+    defend: { axes: move, actions: { sprint: { ...sprint, pad: ['RT', 'A'] }, dive: { keys: ['Space', 'KeyK'], pad: ['X', 'B'], label: 'Tackle, or swat a pass' }, change: { keys: ['KeyQ', 'Tab'], pad: ['Y', 'LB'], label: 'Change defender' } },
       touch: { left: stick, right: [{ action: 'dive', label: 'Tackle', size: 'l' }, { action: 'sprint', label: 'Sprint' }, { action: 'change', label: 'Swap' }] } },
     kick: { touches: true, actions: { kick: { keys: ['Space', 'Enter'], pad: ['A'], label: 'Kick' } }, touch: { right: [{ action: 'kick', label: 'Kick', size: 'l' }] } },
   },
@@ -71,16 +73,22 @@ export default {
     const skill = ctx.difficulty.mix ? ctx.difficulty.mix(SKILL) : SKILL[ctx.difficulty.level]
 
     let view = ctx.view, state = 'menu', timer = 0, time = 0, excite = 0, layer = null
+    const tabs = { off: 'short', def: 'zone' }
+    let hinting = false
     let match = null, play = null, offCall = null, defCall = null, lastOff = PLAYS[2], flip = false
     let held = null, kick = null, flight = null, meter = null, cheer = null, twoPoint = false, weather = 'day', shake = 0
     const eye = new THREE.Vector3(0, 9, 14), look = new THREE.Vector3(0, 0, -20), want = new THREE.Vector3(), wantLook = new THREE.Vector3()
     const proj = new THREE.Vector3()
 
-    const close = () => { if (layer) { layer.close(); layer = null } }
-    function show(node, onBack = () => ctx.requestPause(), className = '') {
+    const close = () => { if (layer) { layer.remove(); layer = null } }
+    // Drawn inside the game, not as a layer over it, so the pause button still takes taps on every screen.
+    function show(node) {
       close()
-      layer = openLayer(() => node, { onBack, className })
+      layer = node
+      ctx.ui.append(node)
       ctx.setControls('menu')
+      const first = node.querySelector('[data-first]')
+      if (first) first.focus({ preventScroll: true })
     }
     const click = () => ctx.audio.play('click')
     const save = () => ctx.save.commit()
@@ -113,7 +121,7 @@ export default {
           if (isSeason) { data.season = R.newSeason(prefs.team, prefs.len); if (data.match && data.match.season) data.match = null; save(); season() }
           else { begin(R.newMatch({ home: prefs.team, away: prefs.rival, quarter: prefs.len })) }
         },
-      }), title)
+      }))
     }
     function season() {
       show(S.seasonScreen({
@@ -124,7 +132,7 @@ export default {
           const g = R.myGame(s), rival = g.a === s.team ? g.b : g.a
           begin(R.newMatch({ home: s.team, away: rival, quarter: s.quarter, season: true, playoff: s.week >= 7 }))
         },
-      }), title)
+      }))
     }
 
     // ---- a game
@@ -136,7 +144,7 @@ export default {
       stadium.setup(teamOf(m.teams[0]), weather)
       hud.banner(`${teamOf(m.teams[1]).name} at ${teamOf(m.teams[0]).name}`, S.weekName && m.season ? `${S.weekName(data.season)}, ${weather === 'snow' ? 'snow on the way' : 'kickoff'}` : 'Kickoff')
       play = null
-      state = 'pause'; timer = 1.6; ctx.setControls('preD')
+      state = 'pause'; timer = 1.6; ctx.setControls('wait')
     }
 
     function keep() { data.match = structuredClone(match); save() }
@@ -151,7 +159,7 @@ export default {
         if (what) {
           sound.horn()
           hud.banner({ quarter: `Quarter ${match.q}`, half: 'Halftime', overtime: 'Overtime: next score wins' }[what], `${teamOf(match.teams[0]).name} ${match.score[0]}, ${teamOf(match.teams[1]).name} ${match.score[1]}`)
-          keep(); state = 'pause'; timer = 2.4
+          keep(); state = 'pause'; timer = 2.4; ctx.setControls('wait')
           return
         }
       }
@@ -178,8 +186,10 @@ export default {
       if (side === 'def' && match.phase === 'try') offCall = R.cpuOffense({ ...match, down: 1, toGo: 2 })
       lineUp(side === 'def' ? offCall : lastOff, { id: 'cover', rush: 0, man: false, deep: 2 }, side === 'def' ? 'def' : 'off', los)
       const canTimeout = !!(match.runoff && match.timeouts[0] && match.phase === 'play' && match.clock > 0)
+      const which = side === 'def' ? 'def' : 'off'
       const book = () => show(S.playbook({
-        match, side, flip, canTimeout: canTimeout && !!match.runoff,
+        match, side, flip, tab: tabs[which], canTimeout: canTimeout && !!match.runoff,
+        onTab: id => { tabs[which] = id; click(); book(); const t = layer.querySelector(`[data-tab="${id}"]`); if (t) t.focus({ preventScroll: true }) },
         onFlip: () => { flip = !flip; click(); book() },
         onTimeout: () => { if (R.callTimeout(match)) { sound.whistle(); keep(); book() } },
         onKick: kind => { click(); close(); if (match.phase !== 'try') match.phase = 'play'; lineKick(kind, 0) },
@@ -189,7 +199,7 @@ export default {
           if (side === 'def') { defCall = p; preSnap('def') }
           else { offCall = lastOff = p; defCall = R.cpuDefense(match, ctx.difficulty.level); preSnap('off') }
         },
-      }), () => ctx.requestPause(), 'cy-clear')
+      }))
       book()
     }
 
@@ -219,6 +229,7 @@ export default {
       play.snap()
       sound.snap()
       const passing = play.user === 'off' && offCall.type === 'pass'
+      hinting = passing
       ctx.setControls(play.user === 'def' ? 'defend' : passing ? 'pass' : 'run')
       hud.hint(passing ? (ctx.input.device === 'touch' ? 'Tap a receiver or a letter to throw. Hold for a bullet.' : `Throw: keys 1 to 5 or the pad buttons. Hold for a bullet.`) : '')
     }
@@ -251,7 +262,7 @@ export default {
         meter.parts = { aim, power, text, label }
         ctx.ui.append(meter)
         ctx.setControls('kick')
-      } else { ctx.setControls('preD'); hud.banner(label, teamOf(match.teams[1]).name) }
+      } else { ctx.setControls('wait'); hud.banner(label, teamOf(match.teams[1]).name) }
     }
 
     function kickTick(dt) {
@@ -279,7 +290,7 @@ export default {
       const { kind, ball, team } = kick
       sound.kick()
       meter = drop(meter)
-      hud.banner(''); ctx.setControls('preD')
+      hud.banner(''); ctx.setControls('wait')
       const start = { x: 0, y: ball - (kind === 'punt' ? 11 : 6) }
       if (kind === 'fg' || kind === 'pat') {
         const res = R.fieldGoal(ball, aim * 0.8, power)
@@ -331,7 +342,7 @@ export default {
       settle(f.good ? 'It\'s good!' : 'No good!', f.kind === 'pat' ? 'Extra point' : `${distance}-yard field goal`, 1.8)
     }
 
-    function settle(text, sub, wait) { hud.banner(text, sub); hud.hint(''); state = 'pause'; timer = wait; ctx.setControls('preD') }
+    function settle(text, sub, wait) { hud.banner(text, sub); hud.hint(''); state = 'pause'; timer = wait; ctx.setControls('wait') }
 
     // ---- the whistle
     function whistle(r) {
@@ -339,6 +350,7 @@ export default {
       let out
       state = 'whistle'
       sound.whistle()
+      ctx.setControls('wait')
       hud.hint('')
       for (const t of tags) t.hidden = true
       if (p.kind === 'return') out = R.applyReturn(match, r, p.time)
@@ -384,7 +396,7 @@ export default {
         match: m, note, title: mine > theirs ? `${teamOf(m.teams[0]).name} win!` : mine < theirs ? `${teamOf(m.teams[1]).name} win` : 'A tie',
         nextLabel: m.season ? 'Season table' : 'Play again', onExit: () => ctx.exit(),
         onNext: () => m.season ? (match = null, ctx.audio.song(ANTHEM), season()) : begin(R.newMatch({ home: m.teams[0], away: m.teams[1], quarter: m.quarter })),
-      }), title)
+      }))
     }
 
     // ---- per step
@@ -419,7 +431,7 @@ export default {
       let input = null
       if (p.control) {
         const ax = i.axis('moveX'), ay = i.axis('moveY')
-        input = { mx: ax * dir, my: -ay * dir, sprint: i.down('sprint'), juke: i.pressed('juke'), dive: i.pressed('dive'), away: i.pressed('away'), manual: p.manual }
+        input = { mx: ax * dir, my: -ay * dir, sprint: i.down('sprint'), juke: i.pressed('juke'), arm: i.pressed('arm'), dive: i.pressed('dive'), away: i.pressed('away'), manual: p.manual }
         if (Math.hypot(ax, ay) > 0.12) p.manual = true
         if (i.pressed('change')) { p.switchDefender(); p.manual = false; click() }
         if (p.user === 'off' && offCall && offCall.type === 'pass' && p.kind === 'scrimmage') throwInput(input)
@@ -437,10 +449,32 @@ export default {
         else if (ev.type === 'juke' || ev.type === 'dive') ctx.audio.play('whoosh', { volume: 0.4, rate: 1.6 })
         else if (ev.type === 'whistle') return whistle(ev.result)
       }
-      // Once someone else has the ball, change to the matching buttons.
-      if (p.ball.holder && p.ball.holder !== holderBefore && p.control === p.ball.holder) { ctx.setControls('run'); hud.hint('') }
-      if (p.thrown && p.user === 'off' && ctx.input.set === controls.sets.pass) { ctx.setControls('run'); hud.hint('') }
-      if (p.intercepted && p.user === 'off' && ctx.input.set !== controls.sets.defend) ctx.setControls('defend')
+      use(liveControls(p))
+      if (p.thrown && hinting) { hinting = false; hud.hint('') }
+    }
+
+    /** Which buttons fit what is happening right now. */
+    function liveControls(p) {
+      const holder = p.ball.holder
+      if (p.user === 'def') return p.intercepted ? 'run' : 'defend'
+      if (p.intercepted) return 'defend'
+      if (p.kind === 'return') return 'run'
+      if (p.ball.flight) return 'chase'
+      return offCall.type === 'pass' && !p.thrown && holder === p.players[0] && holder.y < p.los + 0.3 ? 'pass' : 'run'
+    }
+    function use(name) { if (ctx.input.set !== controls.sets[name]) ctx.setControls(name) }
+
+    /** Buttons that keep their place but change their name with the moment, so a thumb on the stick isn't lost. */
+    function relabel() {
+      let names = null
+      const p = play, set = ctx.input.set
+      if (set === controls.sets.defend && p) {
+        const h = p.ball.holder, air = p.ball.flight && !p.ball.flight.kick
+        const rushing = h && h.team === 0 && h.i === 0 && !p.thrown && p.kind === 'scrimmage'
+        names = [air ? 'Swat' : 'Tackle', rushing ? 'Rush' : 'Sprint', 'Swap']
+      } else if (set === controls.sets.kick && kick) names = [kick.stage ? 'Kick!' : 'Aim']
+      if (!names) return
+      ctx.ui.parentElement.querySelectorAll('.tbtn').forEach((el, i) => { if (names[i] && el.textContent !== names[i]) el.textContent = names[i] })
     }
 
     function screenOf(p, height) {
@@ -556,6 +590,7 @@ export default {
         }
         arrow.visible = state === 'kick' && kick.team === 0
         if (arrow.visible) { arrow.position.set(0, 0.3, -(kick.ball - 6)); arrow.rotation.y = -kick.aim * 0.3 }
+        relabel()
         hud.update(state === 'over' || state === 'menu' ? null : match)
         stadium.update(dt, look.z, excite, time)
         renderer.render(scene, camera)

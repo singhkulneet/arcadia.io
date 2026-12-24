@@ -148,16 +148,16 @@ export function cpuOffense(m, rng = Math.random) {
     if (!goForIt) return fgDistance(m.ball) <= 50 ? 'fg' : 'punt'
   }
   const pick = ids => { const id = ids[Math.floor(rng() * ids.length)]; return PLAYS.find(p => p.id === id) }
-  if (m.toGo >= 8 || late && behind > 0) return pick(['cross', 'deep', 'cross', 'screen', 'quick'])
-  if (m.toGo <= 3) return pick(['dive', 'dive', 'sweep', 'quick'])
-  return rng() < 0.3 + me.run * 0.06 ? pick(['dive', 'sweep']) : pick(['quick', 'cross', 'deep', 'screen'])
+  if (m.toGo >= 8 || late && behind > 0) return pick(['cross', 'deep', 'flood', 'corner', 'screen', 'slants', 'fake'])
+  if (m.toGo <= 3) return pick(['dive', 'dive', 'sweep', 'keeper', 'slants', 'quick'])
+  return rng() < 0.3 + me.run * 0.06 ? pick(['dive', 'sweep', 'counter', 'draw', 'keeper']) : pick(['quick', 'slants', 'cross', 'flood', 'deep', 'rockets', 'corner', 'fake', 'screen'])
 }
 
 export function cpuDefense(m, level, rng = Math.random) {
   const pick = ids => { const id = ids[Math.floor(rng() * ids.length)]; return DEFENSES.find(d => d.id === id) }
-  if (m.toGo >= 12) return pick(['prevent', 'cover', 'cover'])
-  if (m.toGo <= 2) return pick(['wall', 'wall', 'man', level ? 'blitz' : 'cover'])
-  return pick(level ? ['cover', 'man', 'cover', 'blitz', 'wall', 'prevent'] : ['cover', 'cover', 'man', 'prevent', 'wall'])
+  if (m.toGo >= 12) return pick(['prevent', 'cover', 'curtain'])
+  if (m.toGo <= 2) return pick(['wall', 'wall', 'man', level ? 'blitz' : 'cover', level ? 'charge' : 'curtain'])
+  return pick(level ? ['cover', 'man', 'curtain', 'press', 'blitz', 'edge', 'charge', 'wall', 'prevent'] : ['cover', 'cover', 'man', 'curtain', 'prevent', 'wall'])
 }
 
 // ---- the season: seven weeks of everyone playing everyone, then the top four
