@@ -11,9 +11,14 @@ const DIMS = {
   ember: { hip: 0.86, torso: 0.5, sh: 0.34, legW: 0.14, thigh: 0.28, shin: 0.26, upper: 0.32, fore: 0.28 },
   marrow: { hip: 0.68, torso: 0.56, sh: 0.48, legW: 0.34, thigh: 0.34, shin: 0.34, upper: 0.34, fore: 0.3 },
   volt: { hip: 0.82, torso: 0.48, sh: 0.36, legW: 0.19, thigh: 0.34, shin: 0.38, upper: 0.3, fore: 0.3 },
+  juniper: { hip: 0.86, torso: 0.54, sh: 0.3, legW: 0.16, thigh: 0.42, shin: 0.42, upper: 0.34, fore: 0.32 },
+  bulwark: { hip: 0.7, torso: 0.72, sh: 0.6, legW: 0.34, thigh: 0.32, shin: 0.36, upper: 0.4, fore: 0.42 },
+  inkwell: { hip: 0.68, torso: 0.46, sh: 0.34, legW: 0.22, thigh: 0.34, shin: 0.32, upper: 0.34, fore: 0.32 },
+  rook: { hip: 1.0, torso: 0.6, sh: 0.34, legW: 0.17, thigh: 0.5, shin: 0.48, upper: 0.38, fore: 0.36 },
+  nim: { hip: 0.76, torso: 0.44, sh: 0.26, legW: 0.13, thigh: 0.36, shin: 0.38, upper: 0.32, fore: 0.3 },
 }
 // Second colourway, for doubles.
-const ALT = { tamsin: '#36c5d6', gruff: '#b98ad8', zibby: '#f2a33c', ember: '#74d4ff', marrow: '#4f7fe0', volt: '#ff8a5c' }
+const ALT = { juniper: '#d85a8a', bulwark: '#2f9c6a', inkwell: '#5ab8ff', rook: '#5a7ae8', nim: '#ffc4a0', tamsin: '#36c5d6', gruff: '#b98ad8', zibby: '#f2a33c', ember: '#74d4ff', marrow: '#4f7fe0', volt: '#ff8a5c' }
 
 function parts(id, alt, baseColor) {
   const main = alt ? ALT[id] : baseColor, dark = mix(main, '#14102a', 0.55), pale = mix(main, '#ffffff', 0.55)
@@ -175,6 +180,143 @@ function parts(id, alt, baseColor) {
       fo.add(sphere(0.12), main, { p: [0, -d.fore, 0] })
       fo.add(torus(0.12, 0.02), glow, { p: [0, -d.fore * 0.7, 0], r: [PI / 2, 0, 0], glow: 1 })
     })
+  } else if (id === 'juniper') {
+    const skin = '#8a5a44', coat = main, leather = '#6a3f2e', hair = '#e9e2f4'
+    P.torso.add(capsule(0.2, 0.24, 14), coat, { p: [0, 0.28, 0], shade: 0.25 })
+    P.torso.add(cyl(0.2, 0.3, 0.3, 14), coat, { p: [-0.02, 0.06, 0], shade: 0.35 })
+    P.torso.add(torus(0.215, 0.028, 6, 20), '#ffd45a', { p: [0, 0.14, 0], r: [PI / 2, 0, 0] })
+    P.torso.add(box(0.05, 0.52, 0.06), leather, { p: [0.19, 0.3, 0], r: [0.7, 0, 0] })
+    P.torso.add(box(0.2, 0.22, 0.16), leather, { p: [-0.08, 0.04, -0.28] })
+    P.torso.add(cyl(0.07, 0.07, 0.46, 10), '#e8d8b0', { p: [-0.25, 0.32, 0], r: [0.9, 0, 0] })
+    P.hips.add(sphere(0.18), '#2b2a4a', { s: [1, 0.8, 1.1] })
+    P.head.add(sphere(0.28, 20, 16), skin, { p: [0, 0.29, 0] })
+    P.head.add(sphere(0.31, 18, 12), hair, { p: [-0.07, 0.36, 0], s: [1, 0.9, 1.04] })
+    for (let i = 0; i < 5; i++) P.head.add(sphere(0.11 - i * 0.012), hair, { p: [-0.3 - i * 0.05, 0.22 - i * 0.13, 0.06 * (i % 2)] })
+    P.head.add(sphere(0.06), '#ff8a3d', { p: [-0.53, -0.38, 0], glow: 0.3 })
+    // A flat-crowned surveyor's hat with a brass lens.
+    P.head.add(cyl(0.44, 0.46, 0.04, 20), '#3a2f52', { p: [-0.03, 0.52, 0], r: [0, 0, 0.1] })
+    P.head.add(cyl(0.2, 0.25, 0.17, 16), '#3a2f52', { p: [-0.05, 0.61, 0], r: [0, 0, 0.1] })
+    P.head.add(torus(0.245, 0.028, 6, 22), coat, { p: [-0.045, 0.56, 0], r: [PI / 2, 0.1, 0] })
+    P.head.add(torus(0.075, 0.022), '#ffd45a', { p: [0.19, 0.62, 0.12], r: [0, PI / 2, 0] })
+    eyes(P.head, 0.3, 0.235, 0.11, 0.072, '#3fae7a')
+    both((th, sh, up, fo, z) => {
+      limb(th, 0.095, d.thigh, '#2b2a4a'); limb(sh, 0.08, d.shin - 0.06, leather)
+      sh.add(capsule(0.095, 0.13), leather, { p: [0.05, -d.shin + 0.06, 0], r: [0, 0, PI / 2], shade: 0.3 })
+      sh.add(torus(0.1, 0.03), '#ffd45a', { p: [0, -d.shin * 0.3, 0], r: [PI / 2, 0, 0] })
+      limb(up, 0.085, d.upper, coat); limb(fo, 0.068, d.fore - 0.04, skin)
+      fo.add(cyl(0.095, 0.075, 0.13, 10), leather, { p: [0, -d.fore + 0.11, 0] })
+      fo.add(sphere(0.085), leather, { p: [0, -d.fore, 0] })
+      if (z < 0) { fo.add(torus(0.13, 0.03, 6, 16), '#b9c2d4', { p: [0, -d.fore + 0.02, 0], glow: 0.2 }); fo.add(cone(0.05, 0.16, 6), '#b9c2d4', { p: [0.14, -d.fore - 0.1, 0], r: [0, 0, -2.4] }) }
+    })
+    // The compass-needle rapier.
+    P.foreF.add(cone(0.055, 0.9, 6), '#e9f4ff', { p: [0.5, -d.fore - 0.02, 0], r: [0, 0, -PI / 2], s: [1, 1, 0.45], glow: 0.35, flat: true })
+    P.foreF.add(cone(0.055, 0.2, 6), '#ff5a5f', { p: [-0.07, -d.fore - 0.02, 0], r: [0, 0, PI / 2], s: [1, 1, 0.5] })
+    P.foreF.add(torus(0.09, 0.022), '#ffd45a', { p: [0.05, -d.fore - 0.02, 0], r: [0, PI / 2, 0] })
+  } else if (id === 'bulwark') {
+    const shell = main, deep = mix(main, '#10082a', 0.45), horn = '#f2d9a8', apron = '#7a4a32'
+    P.torso.add(sphere(0.46, 22, 16), shell, { p: [-0.12, 0.44, 0], s: [1, 1.05, 1.18], shade: 0.35 })
+    P.torso.add(box(0.03, 0.8, 0.03), '#ffd45a', { p: [-0.55, 0.48, 0], r: [0, 0, -0.25], glow: 0.4 })
+    for (const s of [-1, 1]) for (const [y, x] of [[0.62, -0.46], [0.36, -0.5]]) P.torso.add(sphere(0.055), '#8ff4ff', { p: [x, y, s * 0.3], glow: 0.9 })
+    P.torso.add(sphere(0.36, 16, 12), '#4a3566', { p: [0.1, 0.34, 0], s: [0.9, 1, 1.15] })
+    P.torso.add(box(0.1, 0.56, 0.62), apron, { p: [0.4, 0.2, 0], r: [0, 0, 0.1], shade: 0.25 })
+    P.torso.add(torus(0.36, 0.055, 6, 24), '#ffd45a', { p: [0.02, 0.05, 0], r: [PI / 2, 0, 0], s: [1.1, 1.2, 1] })
+    P.hips.add(sphere(0.3), deep, { s: [1, 0.75, 1.3] })
+    P.head.add(sphere(0.25, 18, 14), deep, { p: [0.18, 0.12, 0], s: [1, 0.9, 1.15] })
+    // The great forked horn.
+    P.head.add(cyl(0.07, 0.13, 0.46, 9), horn, { p: [0.42, 0.34, 0], r: [0, 0, -0.55] })
+    for (const s of [-1, 1]) P.head.add(cone(0.06, 0.28, 8), horn, { p: [0.55, 0.62, s * 0.09], r: [s * 0.5, 0, -0.2] })
+    for (const s of [-1, 1]) { P.head.add(sphere(0.065), '#ffcf4d', { p: [0.37, 0.16, s * 0.15], glow: 1 }); P.head.add(cyl(0.014, 0.014, 0.26, 5), deep, { p: [0.28, 0.36, s * 0.22], r: [s * 0.7, 0, -0.4] }); P.head.add(sphere(0.045), horn, { p: [0.33, 0.47, s * 0.31] }) }
+    both((th, sh, up, fo, z) => {
+      limb(th, 0.16, d.thigh, deep); limb(sh, 0.13, d.shin - 0.1, shell)
+      sh.add(box(0.36, 0.14, 0.3), deep, { p: [0.07, -d.shin + 0.06, 0], shade: 0.3 })
+      up.add(sphere(0.22), shell, {}); limb(up, 0.13, d.upper, deep)
+      fo.add(cyl(0.2, 0.15, d.fore * 0.85, 12), shell, { p: [0, -d.fore * 0.55, 0] })
+      fo.add(torus(0.19, 0.04, 6, 16), '#ffd45a', { p: [0, -d.fore * 0.85, 0], r: [PI / 2, 0, 0] })
+      if (z > 0) { // the forge hammer fist
+        fo.add(box(0.46, 0.34, 0.36), '#aab4c8', { p: [0.02, -d.fore - 0.14, 0] })
+        for (const s of [-1, 1]) fo.add(box(0.07, 0.38, 0.4), '#ffd45a', { p: [s * 0.24, -d.fore - 0.14, 0] })
+        fo.add(box(0.2, 0.12, 0.37), '#ff8a3d', { p: [0.02, -d.fore - 0.14, 0], glow: 0.9 })
+      } else fo.add(sphere(0.17), deep, { p: [0, -d.fore - 0.04, 0] })
+    })
+  } else if (id === 'inkwell') {
+    const skin = main, pale2 = mix(main, '#ffffff', 0.5), smock = '#f4efe2'
+    P.torso.add(sphere(0.27, 18, 14), skin, { p: [0, 0.24, 0], s: [0.9, 1.05, 1] })
+    P.torso.add(cyl(0.22, 0.34, 0.4, 16), smock, { p: [0, 0.14, 0], shade: 0.2 })
+    for (const [x, y, z, c] of [[0.26, 0.2, 0.1, '#4fc3ff'], [0.29, 0.06, -0.08, '#ffd45a'], [0.22, 0.3, -0.14, '#63d471'], [0.3, 0.1, 0.17, '#8a5cff']]) P.torso.add(sphere(0.055), c, { p: [x, y, z], s: [0.35, 1, 1], glow: 0.35 })
+    P.hips.add(sphere(0.2), skin, { s: [1, 0.8, 1.2] })
+    P.head.add(sphere(0.37, 22, 16), skin, { p: [-0.02, 0.38, 0], s: [1.05, 1.08, 1.02] })
+    P.head.add(sphere(0.28, 16, 12), skin, { p: [-0.22, 0.6, 0], s: [1, 0.9, 0.95] })
+    for (const [x, y, z] of [[-0.2, 0.78, 0.16], [0.02, 0.72, -0.2], [-0.38, 0.62, 0.08]]) P.head.add(sphere(0.06), pale2, { p: [x, y, z] })
+    eyes(P.head, 0.36, 0.29, 0.15, 0.11, '#2a1d5a')
+    P.head.add(cyl(0.2, 0.25, 0.07, 16), '#3a2f7a', { p: [0.06, 0.77, 0.05], r: [0.25, 0, -0.2] })
+    P.head.add(sphere(0.04), '#3a2f7a', { p: [0.08, 0.84, 0.06] })
+    P.head.add(torus(0.055, 0.018), '#7a2350', { p: [0.36, 0.2, 0], r: [0, PI / 2, 0] })
+    // Curling tentacles for limbs, with suckers.
+    both((th, sh, up, fo) => {
+      for (const [g, len, r] of [[th, d.thigh, 0.12], [sh, d.shin, 0.095], [up, d.upper, 0.095], [fo, d.fore, 0.075]]) {
+        limb(g, r, len, skin)
+        for (let i = 1; i < 3; i++) g.add(sphere(r * 0.35, 8, 6), pale2, { p: [r * 0.9, -len * i / 3, 0] })
+      }
+      sh.add(torus(0.12, 0.055, 8, 14), skin, { p: [0.09, -d.shin + 0.04, 0], r: [PI / 2, 0, 0] })
+      fo.add(torus(0.08, 0.035, 8, 12), skin, { p: [0.04, -d.fore - 0.02, 0] })
+    })
+    // The loaded brush.
+    P.foreF.add(cyl(0.045, 0.045, 0.85, 8), '#8a5a3c', { p: [0.3, -d.fore, 0], r: [0, 0, -PI / 2] })
+    P.foreF.add(cyl(0.085, 0.06, 0.14, 10), '#c9d2e4', { p: [0.76, -d.fore, 0], r: [0, 0, -PI / 2] })
+    P.foreF.add(cone(0.13, 0.36, 10), '#3a1f6a', { p: [0.99, -d.fore, 0], r: [0, 0, -PI / 2] })
+    P.foreF.add(sphere(0.07), '#c46bff', { p: [1.16, -d.fore, 0], glow: 1 })
+  } else if (id === 'rook') {
+    const feather = '#dfe6f0', slate = '#3a4668', sash = main, stone = '#2a2f44'
+    P.torso.add(capsule(0.23, 0.28, 14), slate, { p: [0, 0.31, 0], shade: 0.25 })
+    P.torso.add(box(0.1, 0.34, 0.4), '#8591b3', { p: [0.17, 0.4, 0] })
+    P.torso.add(box(0.04, 0.2, 0.2), sash, { p: [0.23, 0.42, 0], r: [PI / 4, 0, 0], glow: 0.25 })
+    P.torso.add(torus(0.24, 0.07, 8, 20), sash, { p: [0, 0.1, 0], r: [PI / 2, 0, 0] })
+    for (const s of [-1, 1]) { P.torso.add(sphere(0.17), '#8591b3', { p: [0, 0.55, s * 0.3], s: [1.1, 0.7, 1.1] }); for (let i = 0; i < 3; i++) P.torso.add(cone(0.06, 0.36, 5), feather, { p: [-0.2 - i * 0.06, 0.46 - i * 0.08, s * (0.24 - i * 0.04)], r: [0, 0, 1.9 + i * 0.2], flat: true }) }
+    P.hips.add(cyl(0.22, 0.3, 0.3, 12), slate, { p: [0, -0.04, 0], shade: 0.3 })
+    P.head.add(cyl(0.085, 0.11, 0.3, 10), feather, { p: [0.03, 0.12, 0], r: [0, 0, -0.2] })
+    P.head.add(sphere(0.22, 18, 14), feather, { p: [0.1, 0.34, 0], s: [1.15, 0.95, 0.95] })
+    P.head.add(cone(0.085, 0.52, 8), '#ffb03d', { p: [0.54, 0.3, 0], r: [0, 0, -PI / 2 - 0.12] })
+    P.head.add(sphere(0.2, 14, 10), stone, { p: [0.07, 0.43, 0], s: [1.2, 0.62, 1.04] })
+    for (let i = 0; i < 3; i++) P.head.add(cone(0.035, 0.44 - i * 0.06, 5), i === 1 ? sash : slate, { p: [-0.28 - i * 0.02, 0.46 - i * 0.07, (i - 1) * 0.05], r: [0, 0, 1.75 + i * 0.22] })
+    for (const s of [-1, 1]) { P.head.add(sphere(0.05), '#fff2a0', { p: [0.26, 0.37, s * 0.19], glow: 0.8 }); P.head.add(sphere(0.025), '#16122f', { p: [0.29, 0.37, s * 0.225], glow: 0.6 }) }
+    both((th, sh, up, fo, z) => {
+      limb(th, 0.11, d.thigh, slate); limb(sh, 0.052, d.shin - 0.04, '#e8a13d')
+      for (const a of [-0.5, 0, 0.5]) sh.add(cone(0.04, 0.24, 5), '#e8a13d', { p: [0.11 * Math.cos(a), -d.shin + 0.02, 0.11 * Math.sin(a)], r: [0, -a, -PI / 2] })
+      limb(up, 0.09, d.upper, slate); limb(fo, 0.075, d.fore - 0.02, '#8591b3')
+      fo.add(sphere(0.095), stone, { p: [0, -d.fore, 0] })
+    })
+    // Greatsword of river stone.
+    P.foreF.add(cyl(0.04, 0.04, 0.42, 8), '#6a3f2e', { p: [0.02, -d.fore, 0], r: [0, 0, -PI / 2] })
+    P.foreF.add(box(0.08, 0.44, 0.12), '#c9a25a', { p: [0.24, -d.fore, 0] })
+    P.foreF.add(box(1.25, 0.25, 0.07), stone, { p: [0.9, -d.fore, 0], flat: true })
+    P.foreF.add(cone(0.18, 0.3, 4), stone, { p: [1.66, -d.fore, 0], r: [0, 0, -PI / 2], s: [1, 1, 0.3], flat: true })
+    P.foreF.add(box(1.2, 0.05, 0.085), '#ffb46a', { p: [0.9, -d.fore, 0], glow: 1 })
+  } else if (id === 'nim') {
+    const fur = '#f6efe4', wing = main, plum = '#4a3a78'
+    P.torso.add(capsule(0.17, 0.18, 14), plum, { p: [0, 0.24, 0] })
+    P.torso.add(sphere(0.2, 14, 10), fur, { p: [0, 0.42, 0], s: [1.05, 0.7, 1.25] })
+    for (const s of [-1, 1]) {
+      // Four dusty wings, with eye spots.
+      P.torso.add(sphere(0.42, 18, 10), wing, { p: [-0.34, 0.6, s * 0.34], s: [0.9, 1.05, 0.08], r: [s * 0.55, s * 0.4, 0.6], glow: 0.25 })
+      P.torso.add(sphere(0.3, 16, 8), mix(wing, '#ff9ec4', 0.5), { p: [-0.32, 0.08, s * 0.28], s: [0.85, 1, 0.08], r: [s * 0.3, s * 0.4, -0.55], glow: 0.25 })
+      P.torso.add(sphere(0.12), '#ffd45a', { p: [-0.42, 0.72, s * 0.39], s: [1, 1, 0.25], r: [s * 0.55, s * 0.4, 0.6], glow: 0.8 })
+    }
+    P.hips.add(sphere(0.2, 14, 10), fur, { p: [-0.06, -0.04, 0], s: [1.1, 0.9, 1] })
+    for (let i = 0; i < 3; i++) P.hips.add(sphere(0.15 - i * 0.035), i % 2 ? plum : fur, { p: [-0.22 - i * 0.12, -0.1 - i * 0.07, 0] })
+    P.head.add(sphere(0.3, 20, 16), fur, { p: [0, 0.27, 0], s: [1, 0.95, 1.08] })
+    eyes(P.head, 0.28, 0.22, 0.14, 0.11, '#5a2a9a', '#2a1d4a')
+    for (const s of [-1, 1]) {
+      P.head.add(cyl(0.012, 0.016, 0.42, 5), plum, { p: [0.06, 0.68, s * 0.14], r: [s * 0.35, 0, -0.2] })
+      for (let i = 0; i < 4; i++) P.head.add(sphere(0.07 - i * 0.008, 8, 6), wing, { p: [0.13 + i * 0.015, 0.78 + i * 0.075, s * (0.2 + i * 0.028)], s: [1.5, 0.5, 0.8], glow: 0.4 })
+    }
+    both((th, sh, up, fo) => {
+      limb(th, 0.068, d.thigh, plum); limb(sh, 0.052, d.shin - 0.04, plum)
+      sh.add(sphere(0.085), fur, { p: [0.03, -d.shin + 0.03, 0], s: [1.4, 0.8, 1] })
+      limb(up, 0.058, d.upper, plum); limb(fo, 0.048, d.fore - 0.02, plum)
+      fo.add(torus(0.075, 0.03, 6, 12), fur, { p: [0, -d.fore + 0.1, 0], r: [PI / 2, 0, 0] })
+      fo.add(sphere(0.07), fur, { p: [0, -d.fore, 0] })
+      fo.add(sphere(0.035), '#ffe58a', { p: [0.06, -d.fore - 0.04, 0.03], glow: 1 })
+    })
   }
   return { P, main, pale }
 }
@@ -226,6 +368,7 @@ export function targetPose(f, time) {
     else { const k = Math.min(1, (t - mv.start - mv.active - 3) / Math.max(1, mv.rec - 3)); p = {}; for (const key in BASE) p[key] = hit[key] + (BASE[key] - hit[key]) * k * k }
     p = { ...p }
     const live = t >= mv.start && t < mv.start + mv.active
+    if (mv.kind === 'super' && t < mv.start) { p = pose({ aF: 2.9, aB: -2.9, eF: 0.2, eB: 0.2, h: 0.3, l: -0.15, y: 0.08 + Math.sin(time * 40) * 0.02 }); p.twist = t * 0.2 }
     if (mv.anim === 'whirl' && live) p.twist = (t - mv.start) * 0.75
     if (mv.anim === 'spin' && live) p.roll = -(t - mv.start) / mv.active * PI * 2
     if (mv.anim === 'flip' && live) p.roll = (t - mv.start) / mv.active * 1.6
@@ -238,6 +381,8 @@ export function targetPose(f, time) {
   if (s === 'dizzy') return pose({ l: Math.sin(time * 5) * 0.2, h: Math.sin(time * 7) * 0.3, aF: 0.1, eF: 0.1, aB: -0.1, eB: 0.1, y: -0.14, tF: 0.4, kF: -0.6 })
   if (s === 'lag') return pose({ y: -0.3, l: 0.35, tF: 0.9, kF: -1.6, tB: 0.3, kB: -1.5, aF: 0.6, aB: -0.6 })
   if (s === 'ledge') return pose({ aF: 3.0, eF: 0.2, aB: 2.85, eB: 0.3, tF: 0.1 + Math.sin(time * 2) * 0.1, kF: -0.3, tB: -0.2, l: -0.05 })
+  if (s === 'holding') return pose({ aF: 1.45, eF: 0.2, aB: f.pummel > 7 ? -0.6 : 1.3, eB: f.pummel > 7 ? 2 : 0.3, l: 0.2, tF: 0.6, kF: -0.6, tB: -0.4 })
+  if (s === 'grabbed') return pose({ l: -0.3, h: -0.2, aF: 0.2, aB: -0.2, tF: 0.5 + Math.sin(time * 20) * 0.3, tB: 0.5 - Math.sin(time * 20) * 0.3, kF: -0.8, kB: -0.8 })
   if (s === 'cheer') return pose({ aF: 2.8 + Math.sin(time * 9) * 0.3, eF: 0.3, aB: -2.6, l: -0.08, y: Math.abs(Math.sin(time * 6)) * 0.12, h: 0.15 })
   const br = Math.sin(time * 2.6 + f.i * 2)
   return pose({ l: 0.07 + br * 0.015, y: br * 0.022 - 0.02, aF: 0.4 + br * 0.06, aB: -0.2 - br * 0.05 })
@@ -267,8 +412,9 @@ export function buildFighter(def, alt = false, outline = true) {
   }
   // Scarf or cape: a chain that trails behind whatever the body does.
   const chain = []
-  if (def.id === 'tamsin' || def.id === 'marrow') {
-    const col = def.id === 'tamsin' ? '#ffd45a' : '#27305a'
+  const tail = { tamsin: '#ffd45a', marrow: '#27305a', juniper: '#ff7a3d', rook: main }[def.id]
+  if (tail) {
+    const col = tail
     let parent = torso
     for (let i = 0; i < 5; i++) {
       const j = new THREE.Group()
@@ -299,6 +445,7 @@ export function buildFighter(def, alt = false, outline = true) {
       rig.upB.rotation.z = cur.aB; rig.foB.rotation.z = cur.eB
       rig.thF.rotation.z = cur.tF; rig.shF.rotation.z = cur.kF
       rig.thB.rotation.z = cur.tB; rig.shB.rotation.z = cur.kB
+      if (def.id === 'nim') torso.rotation.y = Math.sin(time * (f.grounded === false ? 18 : 4)) * (f.grounded === false ? 0.3 : 0.08)
       rig.upF.rotation.x = f.state === 'air' || f.state === 'hit' ? -0.35 : -0.08
       rig.upB.rotation.x = -rig.upF.rotation.x
       const speed = Math.min(1, Math.hypot(f.vx + f.kx, f.vy + f.ky) / 12)

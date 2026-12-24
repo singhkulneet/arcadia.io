@@ -1,6 +1,7 @@
 // Title, pickers, how to play and results. Plain DOM buttons, so touch, keys and controllers all work.
 import { FIGHTERS, STAGES, TOUR, unlocked, fighterById, stageById } from './data.js'
 import { el } from './hud.js'
+import { TRACKS, LEVEL_NAMES } from './music.js'
 
 const btn = (label, onclick, cls, sub) => {
   const b = el('button', cls, label, sub ? el('small', '', sub) : null)
@@ -35,6 +36,7 @@ export function createScreens(root, app) {
         btn('Quick brawl', () => screens.pick('quick'), '', 'You against the computer'),
         btn('Two players', () => screens.pick('versus'), '', 'Same screen: keys or controllers'),
         btn('Training', () => screens.pick('training'), '', 'Practise with no knockouts'),
+        btn('Jukebox', () => screens.jukebox()),
         btn('How to play', () => screens.how()),
         btn('Exit to Arcadia', () => app.ctx.exit())))
     },
@@ -59,31 +61,37 @@ export function createScreens(root, app) {
     pick(mode, round, player = 0, first = null) {
       const save = app.ctx.save.data
       const two = mode === 'versus'
-      let chosen = fighterById(player ? save.fighter2 : save.fighter)
-      if (!unlocked(chosen, save)) chosen = FIGHTERS[0]
+      const key = player ? 'fighter2' : 'fighter'
+      const open = f => unlocked(f, save)
+      let chosen = save[key] === 'random' ? null : fighterById(save[key])
+      if (chosen && !open(chosen)) chosen = FIGHTERS[0]
       const info = el('div', 'ri-info'), roster = el('div', 'ri-roster'), buttons = new Map()
       const paint = () => {
-        for (const [id, b] of buttons) b.setAttribute('aria-pressed', String(id === chosen.id))
-        info.replaceChildren(el('b', '', chosen.name), ` ${chosen.title}. ${chosen.blurb}`, el('div', 'ri-moves', `Special: ${chosen.labels[0]} · side: ${chosen.labels[1]} · up: ${chosen.labels[2]} · down: ${chosen.labels[3]}`))
+        for (const [id, b] of buttons) b.setAttribute('aria-pressed', String(id === (chosen ? chosen.id : 'random')))
+        if (!chosen) { info.replaceChildren(el('b', '', 'Random'), ' Someone different every match.'); app.showcase(null); return }
+        info.replaceChildren(el('b', '', chosen.name), ` ${chosen.title}. ${chosen.blurb}`, el('div', 'ri-moves', `Special: ${chosen.labels[0]} · side: ${chosen.labels[1]} · up: ${chosen.labels[2]} · down: ${chosen.labels[3]} · burst: ${chosen.superName}`))
         app.showcase(chosen, first && first === chosen.id ? 1 : 0)
       }
       const confirm = () => {
-        save[player ? 'fighter2' : 'fighter'] = chosen.id
-        if (two && !player) return screens.pick(mode, round, 1, chosen.id)
+        save[key] = chosen ? chosen.id : 'random'
+        if (two && !player) return screens.pick(mode, round, 1, save[key])
         app.ctx.save.commit()
         if (mode === 'tour') app.startTour(round); else screens.stage(mode)
       }
-      for (const f of FIGHTERS) {
-        const open = unlocked(f, save)
-        const img = el('img'); img.src = app.portraits[f.id + 0]; img.alt = ''
-        if (!open) img.style.filter = 'brightness(0) opacity(.55)'
-        const b = btn(img, () => { if (chosen === f) confirm(); else { chosen = f; app.ctx.audio.play('click'); paint() } })
-        b.append(open ? f.name : `Tour match ${f.unlock}`)
-        b.disabled = !open
-        b.onfocus = () => { if (open && app.ctx.input.device !== 'touch' && b.matches(':focus-visible') && chosen !== f) { chosen = f; paint() } }
+      const add = (id, pic, label, f, locked) => {
+        const b = btn(pic, () => { if (buttons.get(id).getAttribute('aria-pressed') === 'true') confirm(); else { chosen = f; app.ctx.audio.play('click'); paint() } })
+        b.append(label)
+        b.disabled = locked
+        b.onfocus = () => { if (!locked && app.ctx.input.device !== 'touch' && b.matches(':focus-visible') && chosen !== f) { chosen = f; paint() } }
         if (f === chosen) b.dataset.first = '1'
-        buttons.set(f.id, b); roster.append(b)
+        buttons.set(id, b); roster.append(b)
       }
+      for (const f of FIGHTERS) {
+        const img = el('img'); img.src = app.portraits[f.id + 0]; img.alt = ''
+        if (!open(f)) img.style.filter = 'brightness(0) opacity(.55)'
+        add(f.id, img, open(f) ? f.name : `Tour ${f.unlock}`, f, !open(f))
+      }
+      add('random', el('span', 'ri-q', '?'), 'Random', null, false)
       show('', bar(two ? `Player ${player + 1}, choose` : 'Choose your fighter', () => player ? screens.pick(mode, round, 0) : mode === 'tour' ? screens.tour() : screens.title(), btn('Ready ›', confirm, 'go')), roster, info)
       paint()
     },
@@ -91,20 +99,46 @@ export function createScreens(root, app) {
     stage(mode) {
       app.showcase(null)
       const save = app.ctx.save.data
+      const slots = mode === 'versus' ? save.extra : mode === 'training' ? 1 : save.foes
       const draw = () => {
         const cards = el('div', 'ri-cards')
-        for (const s of STAGES) {
-          const b = btn(s.name, () => { save.stage = s.id; app.ctx.save.commit(); app.startFree(mode) }, '', s.note)
-          if (s.id === save.stage) { b.dataset.first = '1'; b.className = 'go' }
+        const card = (id, name, note) => {
+          const b = btn(name, () => { save.stage = id; app.ctx.save.commit(); app.startFree(mode) }, '', note)
+          if (id === save.stage) { b.dataset.first = '1'; b.className = 'go' }
           cards.append(b)
         }
-        const cycle = (label, key, values, names) => btn(`${label}: ${names(save[key])}`, () => { save[key] = values[(values.indexOf(save[key]) + 1) % values.length]; app.ctx.audio.play('click'); draw() })
+        for (const s of STAGES) card(s.id, s.name, s.note)
+        card('random', 'Random isle', 'Let the wind choose.')
+        const cycle = (label, value, values, names, set) => btn(`${label}: ${names(value)}`, () => { set(values[(values.indexOf(value) + 1) % values.length]); app.ctx.audio.play('click'); draw() })
+        const opt = (label, key, values, names = v => v) => cycle(label, save[key], values, names, v => { save[key] = v })
         const opts = el('div', 'ri-opts')
         if (mode !== 'training') {
-          opts.append(cycle(mode === 'versus' ? 'Extra CPU fighters' : 'Opponents', mode === 'versus' ? 'extra' : 'foes', mode === 'versus' ? [0, 1, 2] : [1, 2, 3], v => v),
-            cycle('Lives', 'stocks', [1, 2, 3, 5], v => v), cycle('Items', 'items', [true, false], v => v ? 'On' : 'Off'))
+          opts.append(mode === 'versus' ? opt('Extra CPU fighters', 'extra', [0, 1, 2]) : cycle('Opponents', save.foes, [1, 2, 3], v => v, v => { save.foes = v; screens.stage(mode) }),
+            opt('Lives', 'stocks', [1, 2, 3, 5]), opt('Items', 'items', [true, false], v => v ? 'On' : 'Off'))
         }
-        show('dim', bar('Choose an isle', () => screens.pick(mode)), opts, cards)
+        const names = el('div', 'ri-opts')
+        const pool = ['random', ...FIGHTERS.filter(f => unlocked(f, save)).map(f => f.id)]
+        for (let i = 0; i < slots; i++) names.append(cycle(mode === 'training' ? 'Dummy' : `CPU ${i + 1}`, pool.includes(save.picks[i]) ? save.picks[i] : 'random', pool, v => v === 'random' ? 'Random' : fighterById(v).name, v => { save.picks[i] = v }))
+        show('dim', bar('Set up the brawl', () => screens.pick(mode)), opts, names, cards)
+      }
+      draw()
+    },
+
+    jukebox() {
+      app.showcase(null)
+      const save = app.ctx.save.data
+      const draw = () => {
+        const cards = el('div', 'ri-cards')
+        const card = (id, name, note) => {
+          const b = btn(name, () => { save.track = id; app.ctx.save.commit(); app.preview(id); draw() }, save.track === id ? 'go' : '', note)
+          if (save.track === id) b.dataset.first = '1'
+          cards.append(b)
+        }
+        card('stage', 'Match the isle', 'Each arena plays its own tune.')
+        card('shuffle', 'Shuffle', 'A different track every fight.')
+        for (const t of TRACKS) card(t.id, t.name, 'Play in every fight.')
+        const level = btn(`Music: ${LEVEL_NAMES[save.music]}`, () => { save.music = (save.music + 1) % LEVEL_NAMES.length; app.ctx.save.commit(); app.volume(save.music); draw() })
+        show('dim', bar('Jukebox', () => screens.title(), level), cards)
       }
       draw()
     },
@@ -119,11 +153,14 @@ export function createScreens(root, app) {
         ['Attack', (d === 'keys' ? 'J or Z. ' : d === 'pad' ? 'A. ' : '') + 'Tap for a combo. Add a direction for other moves. Hold to charge a smash.'],
         ['Special', (d === 'keys' ? 'K or X. ' : d === 'pad' ? 'B. ' : '') + 'Alone, or with side, up or down. Up special gets you back to the stage.'],
         ['Shield', (d === 'keys' ? 'L or Shift. ' : d === 'pad' ? 'Triggers. ' : '') + 'Block. Add left or right to roll. Press in mid-air to dodge.'],
+        ['Grab', 'Hold Shield and press Attack, then push a direction to throw. Beats shields.'],
+        ['Parry', 'Raise your shield at the last instant. Press Shield as you hit the floor to roll back up.'],
+        ['Burst', (d === 'keys' ? 'I or V. ' : d === 'pad' ? 'LB. ' : 'Burst button. ') + 'Fill the gold bar by fighting, then unleash your big move.'],
         ['Items', 'Apple heals. Bomb: attack to throw. Mallet hits hard. Star powers you up.'],
       ]
       const dl = el('dl', 'ri-how')
       for (const [k, v] of rows) dl.append(el('dt', '', k), el('dd', '', v))
-      const two = d === 'touch' ? null : el('div', 'ri-how', 'Two players on one keyboard. Player 1: WASD, Space jump, F attack, G special, H shield. Player 2: arrows, right Shift jump, comma attack, period special, slash shield. With controllers, each player uses their own.')
+      const two = d === 'touch' ? null : el('div', 'ri-how', 'Two players on one keyboard. Player 1: WASD, Space jump, F attack, G special, H shield, R burst. Player 2: arrows, right Shift jump, comma attack, period special, slash shield, quote burst. With controllers, each player uses their own.')
       show('dim', bar('How to play', () => screens.title()), dl, two)
     },
 

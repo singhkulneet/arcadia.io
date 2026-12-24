@@ -170,6 +170,12 @@ export function createFx(scene) {
       m.position.set(x, y + height / 2, 0.3); m.scale.set(width, height, 1); m.material.uniforms.uJag.value = jag
       scene.add(m); columns.push({ m, life, age: 0 })
     },
+    /** A wide beam from x toward dir, for as long as the move lasts. */
+    beam(x, y, dir, color, life) {
+      const m = column(color)
+      m.position.set(x + dir * 19, y, 0.3); m.rotation.z = -dir * Math.PI / 2; m.scale.set(4.2, 37, 1)
+      scene.add(m); columns.push({ m, life, age: 0 })
+    },
     update(dt, time) {
       glow.update(dt); solid.update(dt)
       for (let i = columns.length - 1; i >= 0; i--) {

@@ -5,7 +5,7 @@ export const DT = 1 / 60
 const GRAV = 42, FALL = 19, FASTFALL = 27, LAUNCH_DRAG = 24
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v
 const sign = v => v < 0 ? -1 : 1
-export const noInput = () => ({ x: 0, y: 0, attack: false, special: false, jump: false, shield: false, attackP: false, specialP: false, jumpP: false, shieldP: false })
+export const noInput = () => ({ x: 0, y: 0, attack: false, special: false, jump: false, shield: false, burst: false, attackP: false, specialP: false, jumpP: false, shieldP: false, burstP: false })
 
 /** opts: { stage, players: [{ id, cpu, team, human, giant, palette }], stocks, items, assist, endless, rand } */
 export function makeMatch(opts) {
@@ -23,7 +23,7 @@ export function makeMatch(opts) {
     m.fighters.push({
       i, def, size, giant: !!p.giant, human: !!p.human, cpu: p.cpu ?? 0, team: p.team ?? i, palette: p.palette || 0,
       x: stage.spawns[i], y: 0, vx: 0, vy: 0, kx: 0, ky: 0, facing: stage.spawns[i] > 0 ? -1 : 1,
-      grounded: true, ground: null, jumps: 1, usedUp: false, state: 'idle', t: 0, move: null, moveName: '', charge: 0,
+      grounded: true, ground: null, jumps: def.jumps || 1, meter: 0, techT: 0, holding: null, heldBy: null, usedUp: false, state: 'idle', t: 0, move: null, moveName: '', charge: 0,
       damage: 0, stocks: opts.stocks || 3, shield: 100, invuln: 60, hitlag: 0, stun: 0, hitDone: new Set(),
       buff: null, buffT: 0, carry: null, drop: 0, ledgeCool: 0, out: false, kos: 0, falls: 0, dealt: 0, lastHit: -1, flash: 0, combo: 0,
     })
@@ -32,6 +32,13 @@ export function makeMatch(opts) {
 }
 
 const emit = (m, type, data) => m.events.push({ type, ...data })
+const maxJumps = f => f.def.jumps || 1
+const gain = (f, n) => { if (!(f.move && f.move.kind === 'super')) f.meter = Math.min(100, f.meter + n) }
+/** Let go of anyone this fighter is holding, and of anyone holding them. */
+function release(m, f) {
+  if (f.holding != null) { const v = m.fighters[f.holding]; f.holding = null; if (v.state === 'grabbed') { v.heldBy = null; setState(v, 'air') } }
+  if (f.heldBy != null) { const a = m.fighters[f.heldBy]; f.heldBy = null; a.holding = null; if (a.state === 'holding') setState(a, 'idle') }
+}
 export const actionable = f => f.state === 'idle' || f.state === 'run' || f.state === 'air'
 
 function setState(f, s) { f.state = s; f.t = 0; if (s !== 'attack') { f.move = null; f.moveName = ''; f.charge = 0 } }
@@ -48,6 +55,7 @@ function chooseAttack(m, f, inp) {
     m.shots.push({ kind: 'bomb', owner: f.i, x: f.x + f.facing * 0.7, y: f.y + 1.5 * f.size, vx: up ? f.facing * 3 : f.facing * 15, vy: up ? 17 : 5, gravity: 30, size: 0.45, life: 150, dmg: 16, kb: 11, grow: 17, angle: 60, bounce: 0 })
     emit(m, 'throw', { f: f.i }); startMove(m, f, { ...NORMALS.jab1, dmg: 0, r: 0, next: null, anim: 'throw' }, 'throw'); return
   }
+  if (inp.shield && f.grounded) return startMove(m, f, NORMALS.grab, 'grab')
   if (f.buff === 'mallet') return startMove(m, f, NORMALS.mallet, 'mallet')
   const { x, y } = inp
   let name
@@ -69,7 +77,7 @@ function chooseSpecial(m, f, inp) {
   if (inp.y < -0.5) key = 'up'
   else if (inp.y > 0.5) key = 'down'
   else if (Math.abs(inp.x) > 0.4) { key = 'side'; f.facing = sign(inp.x) }
-  if (key === 'up') { if (f.usedUp) return; f.usedUp = true }
+  if (key === 'up') { if (f.usedUp) return; f.usedUp = true; f.fast = false; f.vy = Math.max(f.vy, 0) }
   if (key === 'side' && !f.grounded) { if (f.usedSide) return; f.usedSide = true }
   startMove(m, f, f.def.specials[key], key)
 }
@@ -83,6 +91,13 @@ export function hurt(m, v, src, dir, owner, at) {
   // Fun mode: the person playing hits a bit harder and is launched a bit less.
   if (m.assist) { if (a && a.human) dmg *= 1 + 0.25 * m.assist; if (v.human && !(a && a.human)) dmg *= 1 - 0.3 * m.assist }
 
+  if (v.state === 'shield' && v.t <= 6 && a && a !== v) {
+    // A shield raised at the last instant turns the blow aside.
+    v.invuln = 14; setState(v, 'idle'); gain(v, 12)
+    if (at.melee) { a.hitlag = 18; a.vx = -dir * 4 } else a.hitlag = 4
+    emit(m, 'parry', { f: v.i, x: at.x, y: at.y })
+    return true
+  }
   if (v.state === 'shield' && v.shield > 0) {
     v.shield -= dmg * 2.3; v.vx = dir * (3 + dmg * 0.35); v.hitlag = 5
     if (a) a.hitlag = 5
@@ -97,13 +112,18 @@ export function hurt(m, v, src, dir, owner, at) {
     return true
   }
   v.damage = Math.min(999, v.damage + dmg)
-  if (a && a !== v) { a.dealt += dmg; v.lastHit = a.i }
+  if (a && a !== v) { a.dealt += dmg; v.lastHit = a.i; gain(a, dmg * 0.55) }
+  gain(v, dmg * 0.4)
   v.flash = 8
   const resist = (v.buff === 'star' ? 1.5 : 1) * (v.giant ? 1.45 : 1) * v.def.weight
   let speed = 1.16 * (src.kb + src.grow * v.damage / 100) / resist
   if (m.assist && v.human) speed *= 1 - 0.14 * m.assist
-  const armored = v.state === 'attack' && v.move && v.move.armor && speed < 20
-  const lag = Math.min(14, 3 + dmg * 0.55) | 0
+  // The more hurt the attacker, the harder they hit back.
+  if (a) speed *= 1 + Math.min(0.16, a.damage * 0.0012)
+  const armored = v.state === 'attack' && v.move && (v.move.armor && speed < 20 || v.move.kind === 'super') || speed < (v.def.armor || 0)
+  const finisher = speed > 25 && v.damage > 80 && !armored
+  const lag = finisher ? 24 : Math.min(14, 3 + dmg * 0.55) | 0
+  if (finisher) emit(m, 'finisher', { x: at.x, y: at.y, f: v.i })
   v.hitlag = lag; if (a && a !== v) a.hitlag = lag
   emit(m, 'hit', { x: at.x, y: at.y, dmg, speed, dir, f: v.i, a: owner })
   if (armored || speed < 0.1) return true
@@ -116,9 +136,10 @@ export function hurt(m, v, src, dir, owner, at) {
   v.vx = v.vy = 0
   if (v.ky > 0.5) { v.grounded = false; v.ground = null }
   v.facing = -dir
+  release(m, v)
   setState(v, 'hit')
   v.stun = Math.round(7 + speed * 1.15)
-  v.usedUp = false; v.usedSide = false; v.jumps = 1
+  v.usedUp = false; v.usedSide = false; v.jumps = maxJumps(v)
   if (v.carry) v.carry = null
   return true
 }
@@ -130,9 +151,18 @@ function hitCircle(m, f, move, hx, hy, r, tag) {
     const dx = v.x - hx, dy = vy - hy, cy = clamp(dy, -half, half)
     if (dx * dx + (dy - cy) * (dy - cy) > (r + 0.45 * v.size) ** 2) continue
     f.hitDone.add(tag + v.i)
-    const dir = move.both ? sign(v.x - f.x) : move.angle > 90 && move.angle < 270 ? f.facing : (move.hx === 0 ? sign(v.x - f.x) : f.facing)
-    const src = f.charge > 0 ? { ...move, dmg: move.dmg * (1 + f.charge / 90), kb: move.kb * (1 + f.charge / 110), grow: move.grow * (1 + f.charge / 110) } : move
-    hurt(m, v, move.angle > 90 && move.angle < 270 && !move.both ? { ...src, angle: 180 - src.angle } : src, dir, f.i, { x: (hx + v.x) / 2, y: (hy + vy) / 2 })
+    if (move.grab) {
+      if (v.invuln > 0 || v.team === f.team || v.state === 'grabbed' || f.holding != null) continue
+      release(m, v); setState(v, 'grabbed'); v.heldBy = f.i; v.vx = v.vy = v.kx = v.ky = 0; setState(f, 'holding'); f.holding = v.i; f.vx = 0
+      emit(m, 'grab', { f: f.i })
+      return
+    }
+    // Angles past straight up send the victim back the way the attacker came.
+    const back = move.angle > 90 && move.angle < 270
+    const dir = move.both ? sign(v.x - f.x) : back ? -f.facing : (move.hx === 0 ? sign(v.x - f.x) : f.facing)
+    const boost = f.charge > 0 ? 1 + f.charge / (move.kind === 'cleave' ? 60 : 90) : 1
+    const src = { ...move, dmg: move.dmg * boost, kb: move.kb * (1 + (boost - 1) * 0.8), grow: move.grow * (1 + (boost - 1) * 0.8), angle: back && !move.both ? 180 - move.angle : move.angle }
+    hurt(m, v, src, dir, f.i, { x: (hx + v.x) / 2, y: (hy + vy) / 2, melee: true })
   }
 }
 
@@ -140,6 +170,13 @@ function runMove(m, f, inp) {
   const mv = f.move, sz = f.size * (f.def.reach || 1)
   // Holding attack during a strike's wind-up charges it.
   if (mv.charge && f.t === mv.start - 3 && inp.attack && f.charge < 60) { f.charge++; if (f.charge % 12 === 1) emit(m, 'charging', { f: f.i }); return }
+  // Charged specials wait while the button is held. Shield lets the charge go.
+  if ((mv.kind === 'charge' || mv.kind === 'cleave') && f.t === mv.start - 2 && inp.special && f.charge < 70) {
+    f.charge++
+    if (f.charge % 10 === 1) emit(m, 'charging', { f: f.i })
+    if (inp.shieldP) setState(f, f.grounded ? 'idle' : 'air')
+    return
+  }
   f.t++
   const t = f.t, live = t >= mv.start && t < mv.start + mv.active
   if (mv.next && inp.attackP && t > 2) f.queued = true
@@ -154,9 +191,51 @@ function runMove(m, f, inp) {
     if (t === mv.start + mv.active) f.vx *= 0.25
   } else if (k === 'rise') {
     if (t < mv.start) { f.vx *= 0.8; f.vy = 0 }
-    if (t === mv.start) { f.vy = mv.speed; f.grounded = false; f.ground = null; emit(m, 'rise', { f: f.i }) }
+    if (t === mv.start) { f.vy = mv.speed; f.grounded = false; f.ground = null; if (mv.refresh) f.jumps = maxJumps(f); emit(m, 'rise', { f: f.i }) }
+    if (t >= mv.start) f.vx += (inp.x * mv.drift - f.vx) * 0.3
+    if (live) multi(m, f, mv, t, sz, 1.4)
+  } else if (k === 'fly') {
+    if (t < mv.start) { f.vx *= 0.8; f.vy = 0 }
+    if (t === mv.start) { f.grounded = false; f.ground = null; emit(m, 'rise', { f: f.i }) }
+    if (live) { f.vy = mv.speed; f.vx += (inp.x * mv.drift - f.vx) * 0.2; multi(m, f, mv, t, sz, 1.2) }
+  } else if (k === 'jet') {
+    if (t < mv.start) { f.vx *= 0.7; f.vy = 0 }
+    if (t === mv.start) { f.grounded = false; f.ground = null; emit(m, 'rise', { f: f.i }) }
+    if (live) {
+      // Steerable all the way: aim the jet anywhere, straight up by default.
+      const len = Math.hypot(inp.x, inp.y)
+      const dx = len > 0.3 ? inp.x / len : 0, dy = len > 0.3 ? -inp.y / len : 1
+      f.vx = dx * mv.speed; f.vy = dy * mv.speed
+      hitCircle(m, f, mv, f.x, f.y + f.size, 1.2 * sz, 'j')
+      if (t % 3 === 0) emit(m, 'jet', { f: f.i })
+    }
+    if (t === mv.start + mv.active) { f.vx *= 0.4; f.vy *= 0.4 }
+  } else if (k === 'hook') {
+    if (t < mv.start) { f.vx *= 0.8; f.vy = 0 }
+    if (t === mv.start) {
+      // Catch the nearest free ledge within reach, or else just leap.
+      let best = null, far = 12
+      for (const p of m.platforms) if (p.solid) for (const side of [-1, 1]) {
+        const ex = p.x + side * p.w / 2, d = Math.hypot(ex - f.x, p.y - f.y)
+        if ((f.x - ex) * side > -0.6 && p.y > f.y - 1 && d < far) { far = d; best = { p, side, ex } }
+      }
+      if (best) {
+        emit(m, 'tether', { f: f.i, x: best.ex, y: best.p.y })
+        setState(f, 'ledge'); f.ledge = best; f.facing = -best.side; f.vx = f.vy = f.kx = f.ky = 0; f.grounded = false; f.jumps = maxJumps(f); f.usedUp = false; f.usedSide = false; f.invuln = Math.max(f.invuln, 30)
+        return
+      }
+      f.vy = mv.speed; f.grounded = false; f.ground = null; emit(m, 'rise', { f: f.i })
+    }
     if (t >= mv.start) f.vx = inp.x * mv.drift
-    if (live) hitCircle(m, f, mv, f.x, f.y + 1.6 * f.size, 1.1 * sz, 'r')
+    if (live) hitCircle(m, f, mv, f.x, f.y + 1.6 * f.size, 1.1 * sz, 'h')
+  } else if (k === 'tether') {
+    if (t === mv.start) emit(m, 'tether', { f: f.i, x: f.x + f.facing * mv.len, y: f.y + 1.1 * f.size })
+    if (live) for (let d = mv.len; d > 0.6; d -= 0.8) hitCircle(m, f, mv, f.x + f.facing * d, f.y + 1.1 * f.size, mv.r, 'c')
+  } else if (k === 'cleave') {
+    if (t === mv.start) { if (f.grounded) f.vx = f.facing * 5; emit(m, 'cleave', { f: f.i, x: f.x + f.facing * 1.5, y: f.y + 1 }) }
+    if (live) hitCircle(m, f, mv, f.x + f.facing * mv.hx * sz, f.y + mv.hy * f.size, mv.r * sz, 'v')
+  } else if (k === 'super') {
+    superMove(m, f, mv, t)
   } else if (k === 'spin') {
     if (live) {
       f.vx = inp.x * f.def.speed * 0.6; if (!f.grounded) f.vy = Math.max(f.vy, -3)
@@ -187,15 +266,17 @@ function runMove(m, f, inp) {
       emit(m, 'blink', { x: f.x, y: f.y + 1, f: f.i })
     }
     if (live) hitCircle(m, f, { ...mv, both: true }, f.x, f.y + f.size, mv.r, 't')
-  } else if (k === 'shot' || k === 'boomerang') {
+  } else if (k === 'shot' || k === 'boomerang' || k === 'charge') {
     if (t === mv.start) {
+      const power = 1 + f.charge / 45
       const count = mv.count || 1
       for (let n = 0; n < count; n++) m.shots.push({
         kind: k === 'boomerang' ? 'kite' : mv.shot, owner: f.i, x: f.x + f.facing * 0.9 * f.size, y: f.y + 1.2 * f.size + n * 0.25,
         vx: f.facing * (k === 'boomerang' ? 21 : mv.speed * (1 - n * 0.18)), vy: (mv.lift || 0) + n * 1.2, gravity: mv.gravity || 0,
-        size: mv.size || 0.55, life: mv.life || 100, dmg: mv.dmg, kb: mv.kb, grow: mv.grow, angle: mv.angle, bounce: mv.bounce || 0, back: k === 'boomerang', age: 0, hit: new Set(),
+        size: (mv.size || 0.55) * (1 + (power - 1) * 0.7), life: mv.life || 100, dmg: mv.dmg * power, kb: mv.kb * (1 + (power - 1) * 0.5), grow: mv.grow * (1 + (power - 1) * 0.4), boom: mv.boom, angle: mv.angle, bounce: mv.bounce || 0, back: k === 'boomerang', age: 0, hit: new Set(),
       })
       emit(m, 'shoot', { f: f.i, kind: mv.shot || 'kite' })
+      f.charge = 0
     }
   } else if (k === 'mine') {
     if (t === mv.start) {
@@ -208,17 +289,67 @@ function runMove(m, f, inp) {
   if (t >= mv.start + mv.active + mv.rec) setState(f, f.grounded ? 'idle' : 'air')
 }
 
+/** Spinning rises hit several times, then throw with the last one. */
+function multi(m, f, mv, t, sz, hy) {
+  if (!mv.every) return hitCircle(m, f, mv, f.x, f.y + 1.6 * f.size, 1.1 * sz, 'r')
+  const n = ((t - mv.start) / mv.every) | 0, last = t >= mv.start + mv.active - mv.every
+  hitCircle(m, f, last ? { ...mv, dmg: mv.dmg * 2.2, kb: 9, grow: 12 } : { ...mv, grow: 0, kb: 4, angle: 88 }, f.x, f.y + hy * f.size, 1.3 * sz, 'r' + n + ':')
+}
+
+const foesOf = (m, f) => m.fighters.filter(v => v.team !== f.team && !v.out && v.state !== 'dead')
+
+/** The Ruckus Burst: one big move per fighter, in four styles. */
+function superMove(m, f, mv, t) {
+  const age = t - mv.start, live = age >= 0 && age < mv.active, last = age >= mv.active - 8
+  f.invuln = Math.max(f.invuln, 2)
+  if (age < 0) { f.vx *= 0.8; f.vy = 0; if (t % 5 === 0) emit(m, 'gather', { f: f.i }); return }
+  const strike = (v, src, dir) => { v.invuln = 0; if (v.state === 'shield') v.shield = Math.min(v.shield, 20); hurt(m, v, src, dir, f.i, { x: v.x, y: v.y + v.size }) }
+  const tick = { dmg: 3.2, kb: 2.5, grow: 0, angle: 80 }, end = { dmg: 10, kb: 13, grow: 16, angle: 45 }
+  if (f.def.super !== 'rush') { f.vx = 0; f.vy = 0 }
+  if (f.def.super === 'beam') {
+    if (age === 0) emit(m, 'beam', { f: f.i, x: f.x, y: f.y + 1.1 * f.size, dir: f.facing, life: mv.active / 60 })
+    if (live && age % 7 === 0) for (const v of foesOf(m, f)) if ((v.x - f.x) * f.facing > 0 && Math.abs(v.y + v.size - f.y - 1.1 * f.size) < 2.4) strike(v, last ? end : { ...tick, angle: 30 }, f.facing)
+  } else if (f.def.super === 'storm') {
+    if (live && age % 9 === 0) {
+      const foes = foesOf(m, f)
+      for (const v of last ? foes : [foes[(age / 9 | 0) % foes.length]]) if (v) { emit(m, 'strike', { x: v.x, y: v.y, f: f.i }); strike(v, last ? { ...end, angle: 70 } : { ...tick, dmg: 4 }, sign(v.x - f.x)) }
+    }
+  } else if (f.def.super === 'quake') {
+    if (age === 0) {
+      emit(m, 'quake', { f: f.i, x: f.x, y: f.y })
+      for (const v of foesOf(m, f)) if (v.grounded || v.state === 'ledge' || Math.hypot(v.x - f.x, v.y - f.y) < 7) strike(v, { dmg: 28, kb: 13, grow: 16, angle: 80 }, sign(v.x - f.x))
+    }
+  } else {
+    // Rush: chase the nearest rival and cut them again and again.
+    const foes = foesOf(m, f).sort((a, b) => Math.abs(a.x - f.x) + Math.abs(a.y - f.y) - Math.abs(b.x - f.x) - Math.abs(b.y - f.y))
+    const v = foes[0]
+    if (live && v) {
+      f.facing = sign(v.x - f.x)
+      f.x += (v.x - f.facing * 1.1 - f.x) * 0.3; f.y += (v.y - f.y) * 0.3; f.grounded = false; f.ground = null
+      if (age % 6 === 0 && Math.abs(v.x - f.x) < 3 && Math.abs(v.y - f.y) < 3) { emit(m, 'cleave', { f: f.i, x: v.x, y: v.y + 1 }); strike(v, last ? end : tick, f.facing) }
+    }
+  }
+}
+
+function startSuper(m, f) {
+  f.meter = 0; f.kx = f.ky = 0; f.fast = false
+  release(m, f)
+  const kind = f.def.super
+  startMove(m, f, { kind: 'super', anim: kind === 'quake' ? 'slam' : kind === 'rush' ? 'dashstrike' : 'cast', start: kind === 'quake' ? 40 : 32, active: kind === 'quake' ? 8 : kind === 'rush' ? 54 : 66, rec: 22, dmg: 28, kb: 12, grow: 14, angle: 45, hx: 0, hy: 1, r: 2 }, 'super')
+  emit(m, 'super', { f: f.i, name: f.def.superName })
+}
+
 function land(m, f, p) {
   if (f.vy + f.ky < -8) emit(m, 'land', { x: f.x, y: p.y, hard: f.state === 'hit' || f.state === 'dizzy' })
-  f.y = p.y; f.vy = 0; f.ky = 0; f.grounded = true; f.ground = p; f.jumps = 1; f.usedUp = false; f.usedSide = false; f.fast = false
-  if (f.state === 'air') setState(f, 'idle')
+  f.y = p.y; f.vy = 0; f.ky = 0; f.grounded = true; f.ground = p; f.jumps = maxJumps(f); f.usedUp = false; f.usedSide = false; f.fast = false
+  if (f.state === 'hit' && f.techT > 0) { f.kx = f.ky = 0; f.dodgeDir = f.intent ? Math.round(f.intent.x) : 0; f.air = false; setState(f, 'dodge'); f.invuln = 22; emit(m, 'tech', { f: f.i }) } else if (f.state === 'air') setState(f, 'idle')
   else if (f.state === 'attack' && !f.move.kind && /air$/.test(f.moveName)) { setState(f, 'lag'); f.stun = 8 }
-  else if (f.state === 'attack' && f.move.kind === 'rise' && f.t > f.move.start + 4) { setState(f, 'lag'); f.stun = 14 }
+  else if (f.state === 'attack' && ['rise', 'fly', 'jet', 'hook'].includes(f.move.kind) && f.t > f.move.start + 4) { setState(f, 'lag'); f.stun = 10 }
   else if (f.state === 'dodge' && f.air) { setState(f, 'lag'); f.stun = 8 }
 }
 
-function tryLedge(m, f) {
-  if (f.ledgeCool > 0 || f.vy + f.ky > 1 || f.state === 'hit' && f.stun > 8) return
+function tryLedge(m, f, rising) {
+  if (f.ledgeCool > 0 || !rising && f.vy + f.ky > 1 || f.state === 'hit' && f.stun > 8) return
   const reach = 1.1 + (f.human ? 0.7 * m.assist : 0)
   for (const p of m.platforms) {
     if (!p.solid) continue
@@ -227,7 +358,7 @@ function tryLedge(m, f) {
       if ((f.x - ex) * side < -0.25 || (f.x - ex) * side > reach) continue
       if (f.y > p.y - 0.2 || f.y < p.y - 2.3 * f.size - (f.human ? m.assist : 0)) continue
       if (m.fighters.some(o => o !== f && o.state === 'ledge' && o.ledge.p === p && o.ledge.side === side)) continue
-      setState(f, 'ledge'); f.ledge = { p, side }; f.facing = -side; f.vx = f.vy = f.kx = f.ky = 0; f.jumps = 1; f.usedUp = false; f.usedSide = false
+      setState(f, 'ledge'); f.ledge = { p, side }; f.facing = -side; f.vx = f.vy = f.kx = f.ky = 0; f.jumps = maxJumps(f); f.usedUp = false; f.usedSide = false
       f.invuln = Math.max(f.invuln, 40); f.damage = Math.max(0, f.damage)
       emit(m, 'ledge', { f: f.i, x: ex, y: p.y })
       return
@@ -245,6 +376,35 @@ function jump(m, f, air) {
 function control(m, f, inp) {
   const def = f.def, ice = m.stage.ice && f.grounded
   const s = f.state
+  if (inp.burstP && f.meter >= 100 && (s === 'idle' || s === 'run' || s === 'air' || s === 'shield')) return startSuper(m, f)
+  if (s === 'grabbed') {
+    f.t++
+    const a = m.fighters[f.heldBy]
+    if (!a || a.state !== 'holding') { f.heldBy = null; setState(f, 'air') }
+    return
+  }
+  if (s === 'holding') {
+    f.t++; f.vx = 0
+    const v = m.fighters[f.holding]
+    if (!v || v.state !== 'grabbed') { f.holding = null; setState(f, 'idle'); return }
+    v.x = f.x + f.facing * 0.55 * (f.size + v.size); v.y = f.y + 0.15; v.facing = -f.facing; v.grounded = false
+    let dir = null
+    if (f.t > 8) {
+      if (inp.y < -0.6) dir = 'up'
+      else if (inp.y > 0.6) dir = 'down'
+      else if (Math.abs(inp.x) > 0.6) dir = sign(inp.x) === f.facing ? 'fwd' : 'back'
+      else if (f.t > 55) dir = 'fwd'
+    }
+    if (dir) {
+      const th = { fwd: { dmg: 8, kb: 10, grow: 9, angle: 40 }, back: { dmg: 10, kb: 10, grow: 12, angle: 40 }, up: { dmg: 7, kb: 11, grow: 9, angle: 88 }, down: { dmg: 6, kb: 8, grow: 6, angle: 72 } }[dir]
+      f.holding = null; v.heldBy = null; setState(v, 'air'); v.invuln = 0
+      setState(f, 'lag'); f.stun = 16
+      hurt(m, v, th, dir === 'back' ? -f.facing : f.facing, f.i, { x: v.x, y: v.y + 1 })
+      emit(m, 'throw', { f: f.i })
+    } else if (inp.attackP && !f.pummel) { f.pummel = 14; v.damage += 2.5; v.flash = 5; gain(f, 2); emit(m, 'pummel', { f: v.i, x: v.x, y: v.y + 1 }) }
+    if (f.pummel) f.pummel--
+    return
+  }
   if (s === 'attack') {
     runMove(m, f, inp)
     if (f.state === 'attack') {
@@ -280,6 +440,7 @@ function control(m, f, inp) {
   if (s === 'shield') {
     f.vx *= 0.8
     f.shield -= 0.22
+    if (inp.attackP) return startMove(m, f, NORMALS.grab, 'grab')
     if (inp.jumpP) return jump(m, f, false)
     if (Math.abs(inp.x) > 0.7) { f.dodgeDir = sign(inp.x); f.air = false; setState(f, 'dodge'); f.invuln = 18; emit(m, 'dodge', { f: f.i }); return }
     if (inp.y > 0.7) { f.dodgeDir = 0; f.air = false; setState(f, 'dodge'); f.invuln = 20; return }
@@ -295,6 +456,9 @@ function control(m, f, inp) {
     if (inp.shield) { setState(f, 'shield'); return }
     if (inp.y > 0.8 && Math.abs(inp.x) < 0.5 && f.ground && !f.ground.solid) { f.drop = 14; f.grounded = false; f.ground = null; setState(f, 'air'); return }
     const want = Math.abs(inp.x) > 0.2 ? inp.x * def.speed : 0
+    // A burst off the mark, and a puff of dust when turning on the spot.
+    if (want && s === 'idle' && !ice) f.vx = want * 0.85
+    if (want && s === 'run' && sign(want) !== f.facing) emit(m, 'skid', { x: f.x, y: f.y })
     f.vx += (want - f.vx) * (ice ? 0.06 : 0.32)
     if (want) { f.facing = sign(want); if (s !== 'run') setState(f, 'run'); if (f.t % 14 === 1) emit(m, 'step', { f: f.i, x: f.x, y: f.y }) } else if (s !== 'idle') setState(f, 'idle')
   } else {
@@ -318,7 +482,8 @@ function physics(m, f) {
       if (Math.abs(f.x - f.ground.x) > f.ground.w / 2 + 0.15) { f.grounded = false; f.ground = null; if (actionable(f)) setState(f, 'air') }
     }
     const busy = f.state === 'attack' && f.move.kind && ((f.move.kind === 'rise' && f.t < f.move.start) || (f.move.kind === 'teleport' && f.t < f.move.start) || (f.move.kind === 'lunge' && !f.move.hop && f.t >= f.move.start && f.t < f.move.start + f.move.active))
-    if (!f.grounded && !busy) {
+    const driven = f.state === 'attack' && f.move.kind && f.t >= f.move.start && f.t < f.move.start + f.move.active && (f.move.kind === 'fly' || f.move.kind === 'jet' || f.move.kind === 'super')
+    if (!f.grounded && !busy && !driven && f.state !== 'grabbed') {
       const g = f.state === 'hit' ? GRAV * 0.62 : GRAV * (f.state === 'dodge' && f.t < 14 ? 0.25 : floaty)
       f.vy = Math.max(f.fast ? -FASTFALL : -FALL * floaty, f.vy - g * DT)
     }
@@ -330,7 +495,7 @@ function physics(m, f) {
   if (ksp > 0) { const n = Math.max(0, ksp - LAUNCH_DRAG * DT * (f.grounded ? 2.2 : 1)) / ksp; f.kx *= n; f.ky *= n }
   if (f.drop > 0) f.drop--
   if (f.ledgeCool > 0) f.ledgeCool--
-  if (!f.grounded && f.state !== 'ledge') {
+  if (!f.grounded && f.state !== 'ledge' && f.state !== 'grabbed') {
     for (const p of m.platforms) {
       const half = p.w / 2
       if (Math.abs(f.x - p.x) <= half && oy >= p.y - p.dy - 0.05 && f.y <= p.y && (p.solid || f.drop === 0 && !(f.intent && f.intent.y > 0.8 && f.state === 'air'))) {
@@ -342,7 +507,8 @@ function physics(m, f) {
         f.x = p.x + sign(f.x - p.x) * (half + 0.3); f.vx = 0; if (f.state === 'hit') f.kx *= -0.6
       }
     }
-    if (!f.grounded && (f.state === 'air' || f.state === 'hit' || f.state === 'attack' && f.move.kind === 'rise' && f.vy <= 2)) tryLedge(m, f)
+    const recovering = f.state === 'attack' && ['rise', 'fly', 'jet', 'hook'].includes(f.move.kind) && f.t > f.move.start + 4
+    if (!f.grounded && (f.state === 'air' || f.state === 'hit' || recovering)) tryLedge(m, f, recovering)
   }
 }
 
@@ -353,13 +519,14 @@ function ko(m, f) {
   if (f.lastHit >= 0) m.fighters[f.lastHit].kos++
   f.lastHit = -1
   if (!m.endless) f.stocks--
-  setState(f, 'dead'); f.stun = 70; f.buff = null; f.carry = null; f.vx = f.vy = f.kx = f.ky = 0
+  release(m, f)
+  setState(f, 'dead'); f.stun = 70; f.meter *= 0.6; f.buff = null; f.carry = null; f.vx = f.vy = f.kx = f.ky = 0
   if (f.stocks <= 0) { f.out = true; emit(m, 'out', { f: f.i }) }
 }
 
 function respawn(m, f) {
   f.x = m.stage.spawns[f.i] * 0.5; f.y = 9; f.vx = f.vy = f.kx = f.ky = 0; f.damage = 0; f.shield = 100
-  f.grounded = false; f.ground = null; f.invuln = 150; f.jumps = 1; f.usedUp = false; f.usedSide = false; f.fast = false
+  f.grounded = false; f.ground = null; f.invuln = 150; f.jumps = maxJumps(f); f.usedUp = false; f.usedSide = false; f.fast = false
   setState(f, 'air'); f.vy = 2
   emit(m, 'respawn', { f: f.i, x: f.x, y: f.y })
 }
@@ -437,7 +604,7 @@ function shots(m) {
       if (s.kind === 'mine' && s.age < 40) continue
       if (s.kind === 'bomb' || s.kind === 'mine') { explode(m, s); break }
       s.hit.add(v.i)
-      if (hurt(m, v, s, sign(s.vx), s.owner, { x: s.x, y: s.y }) && !s.back) { s.life = 0; break }
+      if (hurt(m, v, s, sign(s.vx), s.owner, { x: s.x, y: s.y }) && !s.back) { s.life = 0; if (s.boom) emit(m, 'explode', { x: s.x, y: s.y }); break }
     }
   }
   m.shots = m.shots.filter(s => s.life > 0 && Math.abs(s.x) < 26 && s.y > -14)
@@ -470,6 +637,7 @@ export function step(m, inputs) {
     const inp = f.intent = inputs[f.i] || noInput()
     if (f.state === 'dead') { if (--f.stun <= 0) respawn(m, f); continue }
     if (f.flash > 0) f.flash--
+    if (inp.shieldP) f.techT = 14; else if (f.techT > 0) f.techT--
     if (f.invuln > 0) f.invuln--
     if (f.hitlag > 0) { f.hitlag--; continue }
     if (f.buffT > 0 && --f.buffT === 0) f.buff = null
