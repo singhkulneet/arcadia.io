@@ -122,14 +122,14 @@ async function create(ctx) {
   /** A saved choice, or a surprise. */
   const chosen = (id, avoid = []) => id && id !== 'random' ? id : any(openFighters().filter(f => !avoid.includes(f.id))).id
 
-  function startFree(kind) {
+  function startFree(kind, rolls = []) {
     const players = [{ id: chosen(save.fighter), human: true }]
     if (kind === 'versus') players.push({ id: chosen(save.fighter2), human: true })
     const cpus = kind === 'versus' ? save.extra : kind === 'training' ? 1 : save.foes
-    for (let i = 0; i < cpus; i++) players.push({ id: chosen(save.picks[i], players.map(p => p.id)), cpu: cpuSkill(0.5), base: 0.5 })
+    for (let i = 0; i < cpus; i++) players.push({ id: chosen(save.picks[i] && save.picks[i] !== 'random' ? save.picks[i] : rolls[i], players.map(p => p.id)), cpu: cpuSkill(0.5), base: 0.5 })
     players.forEach((p, i) => { p.team = i })
     const stage = save.stage === 'random' ? any(STAGES).id : save.stage
-    // Playing again re-rolls anything that was left to chance.
+    // The line-up you saw is the one you get. Playing again re-rolls anything left to chance.
     start({ mode: kind, stage, stocks: kind === 'training' ? 1 : save.stocks, items: kind !== 'training' && save.items, players, again: () => startFree(kind) })
   }
 
@@ -189,7 +189,8 @@ async function create(ctx) {
 
   const screens = createScreens(root, {
     ctx, portraits,
-    showcase: (def, palette) => view.setShowcase(def, palette),
+    showcase: (list, box) => view.setShowcase(list, box),
+    stagePreview: s => view.stagePreview(s),
     startTour, startFree,
     preview: id => music.play(id === 'shuffle' ? any(TRACKS).id : id === 'stage' ? 'menu' : id),
     volume: i => music.volume(i),

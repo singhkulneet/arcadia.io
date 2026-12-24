@@ -16,11 +16,37 @@ export const CSS = `
 .ri h2 { margin: 0; font-size: clamp(20px, 4.4vmin, 32px); font-style: italic; text-shadow: 0 3px 0 #2a1760; }
 .ri-bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding-right: 56px; }
 .ri-bar .grow { flex: 1; }
-.ri-roster { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; width: min(56%, 480px); }
+.ri-roster { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; width: min(62%, 560px); }
 .ri-roster button { padding: 4px; display: grid; justify-items: center; font-size: 13px; }
 .ri-roster img, .ri-q { width: min(100%, 13vh, 92px); aspect-ratio: 1; }
 .ri-q { display: grid; place-items: center; font-size: min(8vh, 46px); font-weight: 700; color: #ffd45a; }
-.ri-info { width: min(56%, 480px); font-size: 13px; line-height: 1.35; background: rgba(22,18,52,.78); border-radius: 12px; padding: 7px 11px; }
+.ri-bar { position: sticky; top: 0; z-index: 2; }
+.ri-screen > * { flex-shrink: 0; }
+.ri-screen.pick { background: rgba(14,10,40,0); }
+.ri-lineup { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; width: min(62%, 560px); }
+.ri-lineup > i { font-style: italic; font-weight: 700; color: #ffd45a; }
+.ri .ri-slot { display: flex; gap: 6px; align-items: center; padding: 3px 10px 3px 4px; text-align: left; }
+.ri-slot span { display: grid; line-height: 1.15; } .ri-slot small { font-size: 11px; opacity: .8; }
+.ri-face { width: 36px; height: 36px; } span.ri-face { display: grid; place-items: center; font-size: 24px; font-weight: 700; color: #ffd45a; }
+.ri .ri-step { width: 40px; padding: 0; font-size: 22px; }
+.ri-roster button.dimmed { opacity: .55; }
+.ri-isle { display: flex; gap: 10px; align-items: center; width: min(62%, 560px); background: rgba(22,18,52,.78); border-radius: 12px; padding: 6px; }
+.ri-isle img { width: 120px; aspect-ratio: 16 / 9; border-radius: 8px; } .ri-isle span { display: grid; } .ri-isle small { font-size: 12px; opacity: .8; }
+.ri-picker { display: flex; gap: 10px; align-items: stretch; flex: 1 0 auto; }
+.ri-left { display: flex; flex-direction: column; gap: 8px; width: min(60%, 560px); }
+.ri-left > * { width: 100% !important; }
+.ri-preview { flex: 1; position: relative; min-width: 0; min-height: 200px; max-height: 70vh; align-self: flex-start; height: 70vh; border: 2px solid rgba(255,255,255,.28); border-radius: 14px; }
+.ri-names { position: absolute; left: 0; right: 0; bottom: 0; display: flex; pointer-events: none; }
+.ri-names span { flex: 1; min-width: 0; display: grid; justify-items: center; text-align: center; line-height: 1.15; padding: 3px 1px; font-size: 12px; background: rgba(14,10,40,.72); }
+.ri-names span.on b { color: #ffd45a; } .ri-names small { font-size: 11px; opacity: .85; }
+.ri-names i { position: absolute; bottom: 45%; font-style: normal; font-weight: 700; font-size: 34px; color: #ffd45a; }
+.ri-stages { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.ri .ri-stages button { display: grid; gap: 2px; align-content: start; text-align: left; padding: 5px; }
+.ri .ri-stages button[aria-pressed=true] { box-shadow: 0 0 0 3px #ffd45a; }
+.ri-thumb { width: 100%; aspect-ratio: 16 / 9; border-radius: 9px; } span.ri-thumb { display: grid; place-items: center; font-size: 34px; font-weight: 700; color: #ffd45a; background: rgba(255,255,255,.08); }
+.ri-stages small { font-size: 11px; opacity: .78; }
+.ri-picked { font-size: 13px; opacity: .85; }
+.ri-info { width: min(62%, 560px); font-size: 13px; line-height: 1.35; background: rgba(22,18,52,.78); border-radius: 12px; padding: 7px 11px; }
 .ri-info b { font-size: 17px; }
 .ri-moves { opacity: .85; margin-top: 3px; }
 .ri-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
@@ -55,7 +81,16 @@ export const CSS = `
 .ri-help { position: absolute; left: 50%; translate: -50% 0; top: calc(var(--st) + 64px); font-size: 13px; background: rgba(22,18,52,.8); padding: 6px 14px; border-radius: 12px; white-space: nowrap; max-width: 94%; overflow: hidden; }
 @media (max-height: 460px) {
   .ri-screen { gap: 6px; } .ri button { min-height: 38px; padding: 6px 12px; } .ri-menu { grid-template-columns: 1fr 1fr; width: min(460px, 100%); }
-  .ri-roster img, .ri-roster .ri-q { width: min(100%, 10.5vh); } .ri-roster button { font-size: 11px; min-height: 0; } .ri-info { font-size: 12px; } .ri-logo { font-size: 38px; }
+  .ri-roster { grid-template-columns: repeat(6, minmax(0, 1fr)); } .ri-roster img, .ri-roster .ri-q { width: min(100%, 12vh); } .ri-face { width: 30px; height: 30px; } .ri .ri-slot { min-height: 36px; } .ri-isle img { width: 84px; }
+  .ri-preview { height: calc(100vh - 100px); max-height: none; }
+  .ri-stages { grid-template-columns: repeat(4, minmax(0, 1fr)); } .ri-stages small { display: none; }
+  .ri-moves { display: none; } .ri-isle small { display: none; } .ri-info b { font-size: 14px; } .ri-roster button { font-size: 11px; min-height: 0; } .ri-info { font-size: 12px; } .ri-logo { font-size: 38px; }
+}
+@media (orientation: portrait) {
+  .ri-lineup, .ri-roster, .ri-info, .ri-isle { width: min(100%, 560px); }
+  .ri-roster img, .ri-roster .ri-q { width: min(100%, 9vh, 80px); }
+  .ri-picked { display: none; }
+  .ri-picker { flex-direction: column; } .ri-left { width: 100%; } .ri-preview { align-self: stretch; flex: none; height: 30vh; order: -1; }
 }
 @media (prefers-reduced-motion: reduce) { .ri-say, .ri-card.bump .pct { animation: none; } }
 `

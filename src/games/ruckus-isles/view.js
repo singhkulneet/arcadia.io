@@ -4,6 +4,7 @@ import { createRenderer, applyView } from '../../core/gfx.js'
 import { Builder, litMaterial, light, rgb, sphere, box, cone, cyl, torus, rock, seeded, disposeTree } from './gfx.js'
 import { buildFighter, targetPose } from './models.js'
 import { buildStage } from './stage.js'
+import { makeMatch } from './sim.js'
 import { createFx } from './fx.js'
 import { FIGHTERS } from './data.js'
 
@@ -301,7 +302,6 @@ export function createView(ctx) {
   function resize() {
     applyView(renderer, camera, ctx.view)
     post.resize()
-    if (showcase) frameShowcase()
   }
 
   function setQuality(q) {
@@ -310,27 +310,61 @@ export function createView(ctx) {
     fx.setBudget(q.particles)
     if (stage) stage.setDetail(q.level)
     for (const a of actors) a.model.setOutline(q.level > 0)
-    if (showcase) showcase.model.setOutline(q.level > 0)
+    if (showcase) for (const a of showcase.list) a.model.setOutline(q.level > 0)
   }
   setQuality(quality)
 
-  // ---- the character-select podium: one big model, lit on its own.
-  const showScene = new THREE.Scene(), showCam = new THREE.PerspectiveCamera(30, 16 / 9, 0.1, 100)
-  function frameShowcase() {
-    const a = ctx.view.w / ctx.view.h
-    showCam.aspect = a; showCam.position.set(0, 1.5, 6.4); showCam.lookAt(0, 1.05, 0)
-    // Stand the model in the right-hand third, clear of the roster buttons.
-    showCam.setViewOffset(ctx.view.w, ctx.view.h, -ctx.view.w * 0.27, ctx.view.h * 0.02, ctx.view.w, ctx.view.h)
-    showCam.updateProjectionMatrix()
+  // ---- the fighter-select preview: everyone in the coming match, drawn into a box in the menu.
+  const showScene = new THREE.Scene(), showCam = new THREE.PerspectiveCamera(30, 1, 0.1, 100)
+  const clearShowcase = () => {
+    if (showcase) for (const a of showcase.list) { showScene.remove(a.model.root); disposeTree(a.model.root) }
+    showcase = null
   }
-  function setShowcase(def, palette = 0) {
-    if (showcase) { showScene.remove(showcase.model.root); disposeTree(showcase.model.root); showcase = null }
-    if (!def) return
-    const model = buildFighter(def, palette > 0, quality.level > 0)
-    model.root.scale.setScalar(def.big || 1)
-    showScene.add(model.root)
-    showcase = { model, fake: { state: 'idle', t: 0, i: 0, def, facing: 1, vx: 0, vy: 0, kx: 0, ky: 0, charge: 0 }, t: 0 }
-    frameShowcase()
+  /** list: [{ def, palette, giant, lead }] from left to right; box: the element to draw them in. */
+  function setShowcase(list, box) {
+    const t = showcase ? showcase.t : 0
+    clearShowcase()
+    if (!list || !box) return
+    showcase = {
+      box, t,
+      list: list.map((p, i) => {
+        if (!p.def) return null
+        const model = buildFighter(p.def, p.palette > 0, quality.level > 0)
+        const size = (p.def.big || 1) * (p.giant ? 1.3 : 1)
+        model.root.scale.setScalar(size)
+        showScene.add(model.root)
+        return { model, size, i, lead: p.lead, fake: { state: 'idle', t: 0, i: 0, def: p.def, facing: 1, vx: 0, vy: 0, kx: 0, ky: 0, charge: 0 } }
+      }).filter(Boolean),
+      slots: list.length,
+    }
+  }
+  const backing = new THREE.Color('#1c1742'), keepClear = new THREE.Color()
+  function drawShowcase(dt) {
+    const r = showcase.box.getBoundingClientRect(), c = renderer.domElement.getBoundingClientRect()
+    if (!showcase.box.isConnected || r.width < 10 || r.height < 10) return
+    showcase.t += dt
+    const aspect = r.width / r.height, n = showcase.slots, half = Math.tan(15 * PI / 180)
+    const tallest = Math.max(1, ...showcase.list.map(a => a.size))
+    // Far enough back to fit the tallest fighter and everyone side by side.
+    const d = Math.max(3.6 * tallest / (2 * half), n * 1.55 / (2 * half * aspect))
+    const wide = 2 * d * half * aspect
+    showCam.aspect = aspect; showCam.position.set(0, 1.45, d); showCam.lookAt(0, 1.25 * Math.min(1.2, tallest), 0); showCam.updateProjectionMatrix()
+    for (const a of showcase.list) {
+      const f = a.fake
+      // Shows off now and then while you decide.
+      f.state = a.lead && showcase.t % 5 > 3.6 ? 'cheer' : 'idle'
+      a.model.apply(targetPose(f, showcase.t + a.i), f, dt, showcase.t + a.i)
+      a.model.root.position.x = (a.i + 0.5) * wide / n - wide / 2
+      a.model.root.rotation.y = (n > 1 && a.i ? -2.1 : -1.05) + Math.sin(showcase.t * 0.7 + a.i) * 0.3
+    }
+    const x = r.left - c.left, y = c.bottom - r.bottom
+    keepClear.copy(renderer.getClearColor(keepClear))
+    const alpha = renderer.getClearAlpha()
+    renderer.setViewport(x, y, r.width, r.height); renderer.setScissor(x, y, r.width, r.height); renderer.setScissorTest(true)
+    renderer.setClearColor(backing, 1); renderer.clear()
+    renderer.autoClear = false
+    renderer.render(showScene, showCam)
+    renderer.setScissorTest(false); renderer.setViewport(0, 0, ctx.view.w, ctx.view.h); renderer.setClearColor(keepClear, alpha); renderer.autoClear = true
   }
 
   /** Head-and-shoulders pictures for the damage panels and roster, drawn once. */
@@ -359,8 +393,37 @@ export function createView(ctx) {
     return out
   }
 
+  /** A picture of an arena for the stage picker, drawn from the real scenery the first time it is asked for. */
+  const previews = new Map()
+  function stagePreview(def) {
+    if (previews.has(def.id)) return previews.get(def.id)
+    const w = 384, h = 216
+    // Building a stage re-lights the world, so put the current light back afterwards.
+    const keys = ['uSun', 'uSunCol', 'uSky', 'uGround', 'uRim', 'uFog']
+    const saved = keys.map(k => light[k].value.clone())
+    const platforms = makeMatch({ stage: def.id, players: [{ id: FIGHTERS[0].id }, { id: FIGHTERS[1].id }] }).platforms
+    const built = buildStage(def, platforms), s = new THREE.Scene(), c = new THREE.PerspectiveCamera(32, w / h, 0.5, 400)
+    s.add(built.root)
+    built.setDetail(Math.min(2, quality.level))
+    c.position.set(0, 4.5, 40); c.lookAt(0, 2, 0); c.updateMatrixWorld()
+    built.update(0, 0, c, c.aspect)
+    const target = new THREE.WebGLRenderTarget(w, h, { samples: 4 }), pixels = new Uint8Array(w * h * 4)
+    renderer.setRenderTarget(target); renderer.clear(); renderer.render(s, c)
+    renderer.readRenderTargetPixels(target, 0, 0, w, h, pixels)
+    const canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h
+    const g = canvas.getContext('2d'), img = g.createImageData(w, h)
+    for (let y = 0; y < h; y++) img.data.set(pixels.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4)
+    for (let i = 3; i < img.data.length; i += 4) img.data[i] = 255
+    g.putImageData(img, 0, 0)
+    renderer.setRenderTarget(null); target.dispose(); disposeTree(built.root)
+    keys.forEach((k, i) => light[k].value.copy(saved[i]))
+    const url = canvas.toDataURL('image/jpeg', 0.86)
+    previews.set(def.id, url)
+    return url
+  }
+
   return {
-    load, mark, events, resize, setQuality, setShowcase, portraits, fx,
+    load, mark, events, resize, setQuality, setShowcase, portraits, stagePreview, fx,
     get camera() { return camera },
     /** Who to darken the arena around, for a super move or a finishing blow. */
     get spot() { return spot > 0 ? spotOn : null },
@@ -376,23 +439,12 @@ export function createView(ctx) {
       renderer.autoClear = true
       // Glow needs extra passes, so only when the device has room for them.
       if (quality.bloom && quality.level >= 2) post.render(scene, camera); else renderer.render(scene, camera)
-      if (showcase) {
-        showcase.t += dt
-        const f = showcase.fake
-        // Shows off a few moves while you decide.
-        const beat = showcase.t % 5
-        f.state = beat > 3.6 ? 'cheer' : 'idle'
-        showcase.model.apply(targetPose(f, showcase.t), f, dt, showcase.t)
-        showcase.model.root.rotation.y = -1.05 + Math.sin(showcase.t * 0.7) * 0.45
-        renderer.autoClear = false
-        renderer.clearDepth()
-        renderer.render(showScene, showCam)
-      }
+      if (showcase) drawShowcase(dt)
     },
     /** Where a world point lands on screen, in CSS pixels. */
     project(x, y) { tmpB.set(x, y, 0).project(camera); return { x: (tmpB.x + 1) / 2 * ctx.view.w, y: (1 - tmpB.y) / 2 * ctx.view.h, behind: tmpB.z > 1 } },
     destroy() {
-      clearActors(); setShowcase(null); post.dispose()
+      clearActors(); clearShowcase(); post.dispose()
       disposeTree(scene)
       for (const g of props.values()) g.dispose()
       for (const x of [propMat, blobMat, blobGeo, ringGeo]) x.dispose()
