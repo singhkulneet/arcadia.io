@@ -17,7 +17,7 @@ export const HALF_W = 26.65
 export const OFFENSE = [
   ['QB', 0, -4.5], ['RB', 1.6, -5.6],
   ['C', 0, -0.6], ['LG', -1.6, -0.7], ['RG', 1.6, -0.7], ['LT', -3.3, -1], ['RT', 3.3, -1],
-  ['WR1', -19, -0.6], ['WR2', 19, -0.6], ['SL', -11, -1.4], ['TE', 5.1, -1],
+  ['WR1', -17, -0.6], ['WR2', 17, -0.6], ['SL', -11, -1.4], ['TE', 5.1, -1],
 ]
 /** Eligible receivers, in the order of their buttons. */
 export const TARGETS = [7, 8, 9, 10, 1]
@@ -34,7 +34,7 @@ const flat = s => [[s * 3, 1.5], [s * 11, 3]]
 // side: -1 left receivers, +1 right. "in" means toward the middle, so left receivers go +x.
 export const PLAYS = [
   { id: 'dive', name: 'Hammer Dive', type: 'run', note: 'Straight up the middle', hole: 0.8, routes: {} },
-  { id: 'sweep', name: 'Wide Sweep', type: 'run', note: 'Around the right end', hole: 9, routes: {} },
+  { id: 'sweep', name: 'Off Tackle', type: 'run', note: 'Cut outside the tackle', hole: 4, routes: {} },
   { id: 'quick', name: 'Quick Hitch', type: 'pass', note: 'Short and safe', routes: { 7: curl(5), 8: curl(5), 9: out(4, -1), 10: inn(4, -1), 1: flat(1) } },
   { id: 'cross', name: 'Crisscross', type: 'pass', note: 'Medium, over the middle', routes: { 7: inn(9, 1), 8: out(11, 1), 9: inn(5, 1), 10: out(8, 1), 1: flat(-1) } },
   { id: 'deep', name: 'Skyline Shot', type: 'pass', note: 'Go long', routes: { 7: go, 8: post(12, -1), 9: inn(13, 1), 10: curl(7), 1: flat(1) } },

@@ -47,7 +47,7 @@ export const CSS = `
 .cy-play small { font-size: 10px; color: #a9bbd8; line-height: 1.15; }
 .cy-tag { position: absolute; left: 0; top: 0; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%; background: #10203ccc; border: 2px solid #ffd45c; color: #fff; font: 700 13px/22px B612, sans-serif; text-align: center; will-change: transform; }
 .cy-tag.hot { background: #ffd45c; color: #16130a; }
-.cy-meter { position: absolute; left: 50%; bottom: calc(var(--sb) + 40px); transform: translateX(-50%); width: min(360px, 56%); display: grid; gap: 5px; text-align: center; font-size: 13px; text-shadow: 0 1px 4px #000; }
+.cy-meter { position: absolute; left: 50%; bottom: calc(var(--sb) + 14px); transform: translateX(-50%); width: min(360px, 56%); display: grid; gap: 5px; text-align: center; font-size: 13px; text-shadow: 0 1px 4px #000; }
 .cy-meter > div { height: 16px; border-radius: 9px; background: #0a1020cc; border: 1px solid #ffffff55; position: relative; overflow: hidden; }
 .cy-meter i { position: absolute; top: 0; bottom: 0; width: 6px; margin-left: -3px; background: #ffd45c; left: 50%; }
 .cy-meter .power i { left: 0; width: 0; margin: 0; background: linear-gradient(90deg, #4bd07a, #ffd45c, #ff6a45); }

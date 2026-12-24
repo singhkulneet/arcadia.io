@@ -196,7 +196,7 @@ export default {
     function lineUp(off, def, user, los, returning) {
       const t = match.teams, offense = teamOf(t[match.poss]), defense = teamOf(t[1 - match.poss])
       squads.dress(offense, defense, match.poss === 0)
-      play = new Play({ los, off, def, user, flip: flip && match.poss === 0 || match.poss === 1 && Math.random() < 0.5, level: ctx.difficulty.level, skill, offTeam: offense, defTeam: defense })
+      play = new Play({ los, off, def, user, toGo: match.toGo, flip: flip && match.poss === 0 || match.poss === 1 && Math.random() < 0.5, level: ctx.difficulty.level, skill, offTeam: offense, defTeam: defense })
       stadium.lines(los, match.phase === 'play' ? los + match.toGo : null)
     }
 
@@ -347,8 +347,7 @@ export default {
         if (good) match.score[match.poss] += 2
         if (good && match.q >= 5) match.clock = 0
         R.kickoffNext(match, match.poss)
-        out = { kind: good ? 'td' : 'failed', team: good ? 1 - match.kicker + 0 : match.poss, text: good ? 'Two points!' : 'No good. The two-point try fails.' }
-        if (good) out.team = match.kicker
+        out = { kind: good ? 'td' : 'failed', team: match.poss, text: good ? 'Two points!' : 'No good. The two-point try fails.' }
       } else out = R.applyPlay(match, r, { los: p.los, offPlay: p.o.off, playTime: p.time })
       const good = out.team === 0
       if (out.kind === 'td') {
@@ -470,9 +469,16 @@ export default {
       if (state === 'live' || state === 'whistle') {
         const f = ball.flight
         if (f) { x = (ball.x + f.tx) / 2; y = dir > 0 ? Math.min(ball.y, f.ty) : Math.max(ball.y, f.ty); high = 14; off = 17; ahead = 10 }
-        else { x = ball.x; y = ball.y; const run = holder && (holder.i !== 0 || play.thrown || holder.y > play.los); if (run) { high = 9.5; off = 12.5; ahead = 7 } else y = Math.max(ball.y, play.los - 7) + 2 }
-      } else if (state === 'kick') { y = kick.ball - 2; high = 7; off = 14; ahead = 14 }
-      if (state === 'call') { high = 17; off = 16; ahead = 1 }
+        else {
+          x = ball.x; y = ball.y
+          const run = holder && (holder.i !== 0 || play.thrown || holder.y > play.los)
+          if (run) { high = 9.5; off = 12.5; ahead = 7 } else y = Math.max(ball.y, play.los - 7) + 2
+          // From the defense's side the backfield is far away and the defenders are near, so stand further back.
+          if (dir < 0) { high += 4; off += 6; ahead = 4; if (!run) y = play.los }
+        }
+      } else if (state === 'kick') { y = kick.ball - 4; high = 10; off = 20; ahead = 14 }
+      if (state === 'presnap') { high = 14; off = 19; ahead = dir > 0 ? 5 : 1 }
+      if (state === 'call') { high = 22; off = 20; ahead = -3 }
       const side = x * 0.62
       want.set(side, high * back, -(y - off * dir * back)); wantLook.set(x * 0.72, 0, -(y + ahead * dir))
     }

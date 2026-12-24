@@ -64,7 +64,7 @@ export class Play {
       const q = man(1, r, this.players.length, k === 3 && def.deep === 1 ? 7 * flip : x, Math.min(108, L + y))
       this.players.push(q)
     })
-    const ds = { DE: 6.3, DT: 5.4, LB: 7, MLB: 7, CB: 8.05, S: 7.8 }
+    const ds = { DE: 6.3, DT: 5.4, LB: 7, MLB: 7, CB: 7.7, S: 7.6 }
     for (const p of this.players.slice(11)) p.speed = ds[p.role] + defTeam.def * 0.08
 
     // Defensive jobs
@@ -73,9 +73,9 @@ export class Play {
     if (def.rush) rushers.push(5, 4)
     d.forEach((p, k) => { if (rushers.includes(k)) p.job = { type: 'rush' } })
     if (def.man) {
-      const cover = { 7: flip === 1 ? 7 : 8, 8: flip === 1 ? 8 : 7, 6: 10, 4: 9, 5: 1 } // defender index -> offense index
+      const cover = { 7: 7, 8: 8, 4: flip === 1 ? 9 : 10, 6: flip === 1 ? 10 : 9, 5: 1 } // defender index -> offense index
       for (const k in cover) if (!d[k].job) d[k].job = { type: 'man', who: cover[k] }
-      if (def.rush) { d[9].job = { type: 'man', who: 9 }; d[10].job = { type: 'man', who: 1 } }
+      if (def.rush) { d[flip === 1 ? 9 : 10].job = { type: 'man', who: 9 }; d[flip === 1 ? 10 : 9].job = { type: 'man', who: 1 } }
       if (def.box && !def.rush) d[9].job = { type: 'man', who: 9 }, d[4].job = { type: 'man', who: 1 }, d[5].job = { type: 'zone', x: 0, y: L + 4 }
     }
     const zones = { 4: [-10, 6], 5: [0, 8], 6: [10, 6], 7: [-18 * flip, 7], 8: [18 * flip, 7], 9: [-10, 18], 10: [10, 18] }
@@ -85,21 +85,7 @@ export class Play {
 
     // Offensive jobs: five linemen take the closest rushers, leftovers come free
     const taken = new Set()
-    // On a sweep the tight end seals the end on that side before the line picks.
-    let sealer = -1
-    const pulled = []
-    if (off.type === 'run' && Math.abs(off.hole) > 4) {
-      const side = off.hole * flip > 0 ? 1 : -1
-      const end = this.players.slice(11, 15).sort((a, b) => (b.x - a.x) * side)[0]
-      sealer = 10; this.players[10].x = Math.abs(this.players[10].x) * side
-      this.players[10].job = { type: 'block', who: end }; taken.add(end)
-      // and the far-side guard and tackle pull around to lead
-      const lead = side > 0 ? [3, 5] : [4, 6], backer = this.players[side > 0 ? 17 : 15]
-      const corner = this.players.slice(18, 20).sort((a, b) => (b.x - a.x) * side)[0]
-      ;[backer, corner].forEach((who, k) => { const l = this.players[lead[k]]; l.job = { type: 'block', who }; l.speed = 7.6; l.acc = 30; taken.add(who); pulled.push(lead[k]) })
-    }
     for (const i of [2, 3, 4, 5, 6]) {
-      if (pulled.includes(i)) continue
       const b = this.players[i]
       let best = null
       for (const q of this.players.slice(11)) if (q.job.type === 'rush' && !taken.has(q) && (!best || dist(b, q) < dist(b, best))) best = q
@@ -108,7 +94,7 @@ export class Play {
     }
     if (off.type === 'run') { // whoever has no rusher climbs to a linebacker; the tight end takes another
       const backers = this.players.slice(15, 18)
-      for (const i of [2, 3, 4, 5, 6, 10].filter(i => i !== sealer && !pulled.includes(i))) {
+      for (const i of [2, 3, 4, 5, 6, 10]) {
         const b = this.players[i]
         if (b.job && b.job.who) continue
         const q = backers.filter(q => !taken.has(q)).sort((u, v) => dist(b, u) - dist(b, v))[0]
@@ -264,8 +250,8 @@ export class Play {
     if (job.type === 'man') {
       const w = this.players[job.who]
       if (this.time < this.skill.react) return void this.steer(p, p.x, p.y + 2, 3)
-      const deeper = job.who === 7 || job.who === 8 ? 1.4 : 0.9
-      return void this.steer(p, w.x + w.vx * 0.22, w.y + w.vy * 0.22 + deeper, p.speed, 1.5)
+      const deeper = job.who === 7 || job.who === 8 ? 2.1 : 1.5
+      return void this.steer(p, w.x + w.vx * 0.04, w.y + w.vy * 0.04 + deeper, p.speed, 1.5)
     }
     // Zone: sit in the spot, lean toward whoever comes through it
     let near = null
@@ -372,7 +358,8 @@ export class Play {
     for (const i of TARGETS) {
       const w = this.players[i]
       const open = this.openness(w)
-      const s = Math.min(open, 6) + Math.min(w.y - this.los, 18) * 0.12 + (this.rng() - 0.5) * 6 * (1.2 - this.skill.read)
+      const past = this.o.toGo && w.y - this.los >= this.o.toGo - 2 ? 1.6 : 0 // past the sticks is worth more
+      const s = Math.min(open, 6) + Math.min(w.y - this.los, 18) * 0.2 + past + (this.rng() - 0.5) * 6 * (1.2 - this.skill.read)
       if (s > score && open > 0.5) { score = s; best = i }
     }
     if (best != null && (score > 2.6 || this.time > job.look + 1.2 || rush < 2)) this.throwTo(p, best, score < 3.5)
@@ -410,7 +397,7 @@ export class Play {
     let rush = 99
     for (const q of this.players) if (q.team === 1) rush = Math.min(rush, dist(q, qb))
     const moving = Math.hypot(qb.vx, qb.vy) / qb.speed
-    let err = 0.2 + d * 0.022 + moving * 0.7 + (rush < 2.5 ? 0.9 : 0)
+    let err = 0.15 + d * 0.016 + moving * 0.7 + (rush < 2.5 ? 0.9 : 0)
     err *= this.user === 'off' ? this.skill.error * 0.75 : this.user === 'def' ? 1.45 - this.skill.read * 0.55 : 1
     err *= 1.18 - this.o.offTeam.pass * 0.06
     const a = this.rng() * Math.PI * 2, r = this.rng() * err
@@ -458,13 +445,13 @@ export class Play {
     const near = team => this.players.filter(p => p.team === team && p.state !== 'down' && (team === 1 || TARGETS.includes(p.i)))
       .map(p => ({ p, d: Math.hypot(p.x - f.tx, p.y - f.ty) })).sort((a, b) => a.d - b.d)[0]
     const rec = near(0), def = near(1)
-    const reach = 2.1
+    const reach = 2.3
     const userCatch = this.user === 'off' ? 1.06 : 1
     if (rec && rec.d < reach) {
       let chance = 0.97 - Math.max(0, rec.d - 0.7) * 0.28 - Math.max(0, Math.hypot(f.tx - f.sx, f.ty - f.sy) - 18) * 0.011
-      if (def && def.d < 2) chance -= (2 - def.d) * 0.27 * this.skill.catchD * (this.user === 'def' ? 1.15 : 1)
+      if (def && def.d < 2) chance -= (2 - def.d) * 0.2 * this.skill.catchD * (this.user === 'def' ? 1.15 : 1)
       if (f.bullet && dist(rec.p, { x: f.sx, y: f.sy }) < 6) chance -= 0.08
-      if (def && def.d < rec.d && def.d < 1.2 && this.rng() < 0.16 * this.skill.pick * (this.user === 'def' && def.p === this.control ? 2 : 1)) return this.pickOff(def.p)
+      if (def && def.d < rec.d && def.d < 1.2 && this.rng() < 0.11 * this.skill.pick * (this.user === 'def' && def.p === this.control ? 2 : 1)) return this.pickOff(def.p)
       if (this.rng() < chance * userCatch) {
         b.holder = rec.p; rec.p.state = 'run'; rec.p.gather = 0.45; rec.p.vx *= 0.5; rec.p.vy *= 0.5
         if (this.user === 'off') this.control = rec.p
@@ -528,7 +515,7 @@ export class Play {
       if (p.t > p.hold) p.state = 'run', p.t = 0
     } else {
       if (p.state === 'throw' && p.t > 0.45) p.state = 'run'
-      if (p === this.ball.holder && this.thrown !== null && p.i !== 0) { const k = p.gather > 0 ? 0.4 : p.job && p.job.type === 'handoff' && p.y < this.los + 2 ? 1 : 0.86; p.wx = (p.wx || 0) * k; p.wy = (p.wy || 0) * k; p.gather -= dt }
+      if (p === this.ball.holder && this.thrown !== null && p.i !== 0) { const k = p.gather > 0 ? 0.5 : p.job && p.job.type === 'handoff' && p.y < this.los + 2 ? 1 : 0.91; p.wx = (p.wx || 0) * k; p.wy = (p.wy || 0) * k; p.gather -= dt }
       const ax = (p.wx || 0) - p.vx, ay = (p.wy || 0) - p.vy, a = Math.hypot(ax, ay), m = p.acc * dt
       if (a > m) { p.vx += ax / a * m; p.vy += ay / a * m } else { p.vx += ax; p.vy += ay }
     }

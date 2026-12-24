@@ -1,5 +1,6 @@
 // What the menu shows. It loads with the menu, so keep the game itself out of here.
 import { svg, grad, rnd } from '../../shell/art-kit.js'
+import progress from './progress.js'
 
 function art() {
   const r = rnd(11)
@@ -20,9 +21,10 @@ export default {
   title: 'Crown Yards',
   kind: 'Football',
   text: 'Call the play, then throw it, run it and tackle it yourself. Quick games or a season to the Crown Game.',
-  category: 'action',
+  category: 'sports',
   players: { max: 1 },
   order: 55,
   ready: true,
+  progress,
   art,
 }
