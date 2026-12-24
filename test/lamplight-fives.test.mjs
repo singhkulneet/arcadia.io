@@ -254,6 +254,9 @@ for (const [name, viewport] of [['iPhone', { width: 844, height: 390 }], ['Andro
     await touch('touchEnd', [[170, sy, 1]].slice(0, 0))
     await page.waitForTimeout(500)
     assert.notEqual(Math.round(await where()), Math.round(x0), 'the name tag moved with the stick')
+    // Leave the ball alone and the other side takes it: the same buttons now say what they do in defence.
+    await page.locator('.tbtn', { hasText: 'Tackle' }).waitFor({ state: 'visible', timeout: 45000 })
+    assert.deepEqual(await page.locator('.tbtn').allTextContents(), ['Tackle', 'Switch', 'Sprint'])
     // Pause, then leave: nothing throws and the canvas goes.
     await page.locator('.pausebtn').tap(); await page.waitForSelector('text=Paused')
     assert.deepEqual(errors, [])

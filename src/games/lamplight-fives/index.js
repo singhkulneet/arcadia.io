@@ -295,10 +295,25 @@ async function create(ctx) {
 
   function hints(s) {
     if (s.phase !== 'live') return ''
-    const d = ctx.input.device, keys = d === 'keys', pad = d === 'pad'
-    if (s.side === 0) return seen.attack < 22 ? (keys ? 'K pass · hold J to shoot · Shift sprint' : pad ? 'A pass · hold X to shoot · RT sprint' : 'Pass to a team mate, hold Shoot for power') : ''
-    return seen.defend < 22 ? (keys ? 'Defending: J slide tackle · K switch player' : pad ? 'Defending: X slide tackle · A switch player' : 'Defending: Shoot is a slide tackle, Pass switches player') : ''
+    const d = ctx.input.device, keys = d === 'keys', pad = d === 'pad', def = defending(s)
+    // Keys and pads have no button to rename, so the line stays up and changes with the ball.
+    if (keys) return def ? 'J Tackle · K Switch player · Shift Sprint' : 'J Shoot (hold) · K Pass · Shift Sprint'
+    if (pad) return def ? 'X Tackle · A Switch player · RT Sprint' : 'X Shoot (hold) · A Pass · RT Sprint'
+    if (!def) return seen.attack < 22 ? 'Pass to a team mate, hold Shoot for power' : ''
+    return seen.defend < 22 ? 'Defending: Tackle slides in, Switch takes the nearest player' : ''
   }
+
+  // The touch buttons are named for what they do right now: Shoot and Pass with the ball, Tackle and Switch without it.
+  const NAMES = { attack: ['Shoot', 'Pass', 'Sprint'], defend: ['Tackle', 'Switch', 'Sprint'] }
+  let pads = [], padsNamed = ''
+  function nameButtons(defending) {
+    if (pads.length !== 3 || !pads[0].isConnected) { pads = [...(ctx.canvas.parentNode || document).querySelectorAll('.tbtn')]; padsNamed = '' }
+    const key = defending ? 'defend' : 'attack'
+    if (pads.length !== 3 || padsNamed === key) return
+    padsNamed = key
+    pads.forEach((b, i) => { b.textContent = NAMES[key][i] })
+  }
+  const defending = s => !(s.ball.owner ? s.ball.owner.team === 0 : s.side === 0)
 
   const input = { x: 0, z: 0, sprint: false, pass: false, shoot: false }
   function inputs() {
@@ -319,6 +334,7 @@ async function create(ctx) {
       const c = sim.ctl
       view.passHint = c && sim.ball.owner === c && sim.phase === 'live' ? sim.passTarget(c, inp.x, inp.z) : null
       if (sim.phase === 'live') seen[sim.side === 0 ? 'attack' : 'defend'] += dt
+      nameButtons(sim.phase === 'live' && defending(sim))
       for (const e of sim.events.splice(0)) hear(e)
       // The last seconds tick, and the home end sings now and then.
       const left = Math.ceil(sim.clock)
