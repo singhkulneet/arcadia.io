@@ -42,7 +42,7 @@ export const CSS = `
 .ls .pads button{height:clamp(60px,27vh,130px);font-size:clamp(20px,6vh,34px);border-width:3px;opacity:.55}
 .ls .pads button.lit{opacity:1;filter:brightness(1.35);box-shadow:0 0 34px currentColor,inset 0 0 26px rgba(255,255,255,.7);transform:scale(1.05)}
 .ls .straws{display:flex;justify-content:center;align-items:flex-end;gap:clamp(6px,1.6vw,16px);width:100%;height:clamp(130px,58vh,300px)}
-.ls .straws button{flex:0 1 34px;min-width:22px;height:74%;padding:0;border-radius:8px 8px 3px 3px;border:2px solid #fff6;background:repeating-linear-gradient(135deg,#ff6f61 0 9px,#fdf3df 9px 18px)}
+.ls .straws button{flex:0 1 40px;min-width:28px;height:74%;padding:0;border-radius:8px 8px 3px 3px;border:2px solid #fff6;background:repeating-linear-gradient(135deg,#ff6f61 0 9px,#fdf3df 9px 18px)}
 .ls .straws button:nth-child(3n+2){background:repeating-linear-gradient(135deg,#3fc1b0 0 9px,#fdf3df 9px 18px)}
 .ls .straws button:nth-child(3n){background:repeating-linear-gradient(135deg,#8f7bff 0 9px,#fdf3df 9px 18px)}
 .ls .straws button:nth-child(even){height:82%}
