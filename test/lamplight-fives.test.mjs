@@ -229,34 +229,67 @@ for (const [name, viewport] of [['iPhone', { width: 844, height: 390 }], ['Andro
       assert.ok(box && Math.min(box.width, box.height) >= 36 && box.y >= 0 && box.y + box.height <= viewport.height && box.x + box.width <= viewport.width, `button ${await b.textContent()} is ${JSON.stringify(box)}`)
     }
     await page.locator('button', { hasText: 'Play match' }).tap()
-    const tag = page.locator('.lf-tag')
-    await tag.waitFor({ state: 'visible' })
-    const where = async () => { const b = await tag.boundingBox(); return b.x + b.width / 2 }
+    await page.locator('.lf-tag').waitFor({ state: 'visible' })
     const cdp = await ctx.newCDPSession(page)
     const touch = (type, points = []) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y, id]) => ({ x, y, id })) })
-    const centre = async text => { const b = await page.locator('.tbtn', { hasText: text }).boundingBox(); assert.ok(b, `a ${text} button`); assert.ok(Math.min(b.width, b.height) >= 44, `${text} is thumb sized`); return [b.x + b.width / 2, b.y + b.height / 2] }
-    const shoot = await centre('Shoot'), pass = await centre('Pass'); await centre('Sprint')
-    await page.waitForTimeout(1900) // the kick-off whistle
-    // Hold Shoot with the ball at your feet: the power bar fills, and letting go kicks it.
+    const names = () => page.evaluate(() => [...document.querySelectorAll('.tbtn')].map(b => b.textContent).join())
+    const pads = await page.locator('.tbtn').all()
+    assert.equal(pads.length, 3)
+    const at = []
+    for (const b of pads) { const r = await b.boundingBox(); assert.ok(r && Math.min(r.width, r.height) >= 44, 'buttons are thumb sized'); at.push([r.x + r.width / 2, r.y + r.height / 2]) }
+    const [shoot, pass] = at, sy = viewport.height - 90
     const meter = page.locator('.lf-meter')
-    await touch('touchStart', [[...shoot, 5]])
-    await meter.waitFor({ state: 'visible', timeout: 3000 })
-    await touch('touchEnd')
-    await meter.waitFor({ state: 'hidden', timeout: 3000 })
-    // Push the stick right: the ringed player runs right while a second finger taps Pass.
-    await page.waitForTimeout(400)
-    const x0 = await where(), sy = viewport.height - 90
-    await touch('touchStart', [[100, sy, 1]])
-    await touch('touchMove', [[170, sy, 1]])
-    await page.waitForTimeout(700)
-    await touch('touchMove', [[170, sy, 1], [...pass, 2]].slice(0, 1)); await touch('touchStart', [[170, sy, 1], [...pass, 2]])
-    await page.waitForTimeout(120)
-    await touch('touchEnd', [[170, sy, 1]].slice(0, 0))
-    await page.waitForTimeout(500)
-    assert.notEqual(Math.round(await where()), Math.round(x0), 'the name tag moved with the stick')
-    // Leave the ball alone and the other side takes it: the same buttons now say what they do in defence.
-    await page.locator('.tbtn', { hasText: 'Tackle' }).waitFor({ state: 'visible', timeout: 45000 })
-    assert.deepEqual(await page.locator('.tbtn').allTextContents(), ['Tackle', 'Switch', 'Sprint'])
+    if (await page.evaluate(() => !!window.__shell)) {
+      // The test build: the match is stopped and stepped by hand, so nothing here depends on how fast this machine is.
+      // The fingers are real touch events, as a phone sends them.
+      const step = n => page.evaluate(n => __shell.step(n), n)
+      const look = () => page.evaluate(() => { const s = __shell.session.instance.debug().sim, c = s.ctl; return { phase: s.phase, x: c.x, z: c.z, charge: c.charge, mine: s.ball.owner === c, loose: !s.ball.owner } })
+      const give = team => page.evaluate(team => {
+        const s = __shell.session.instance.debug().sim, p = team === 0 ? s.ctl : s.all[1][3]
+        if (team === 0) { p.x = -4; p.z = 0 } // room to run and nobody near
+        for (const q of s.players) { q.act = null; q.stun = 0; q.cool = 0 }
+        s.ball.x = p.x; s.ball.z = p.z; s.ball.y = 0.11; s.ball.vx = s.ball.vz = s.ball.vy = 0
+        s.own(p); s.lock = false
+      }, team)
+      await step(0)
+      for (let i = 0; i < 40 && (await look()).phase !== 'live'; i++) await step(10)
+      assert.equal((await look()).phase, 'live', 'the whistle goes')
+      // With the ball: the buttons say Shoot and Pass, holding Shoot fills the power bar and letting go kicks it.
+      await give(0); await step(2)
+      assert.equal(await names(), 'Shoot,Pass,Sprint')
+      await touch('touchStart', [[...shoot, 5]]); await step(12)
+      assert.ok((await look()).charge > 0, 'holding Shoot winds up a shot')
+      assert.ok(await meter.isVisible(), 'the power bar shows')
+      await touch('touchEnd'); await step(6)
+      assert.ok(!(await look()).mine, 'letting go kicks the ball')
+      assert.ok(await meter.isHidden(), 'the power bar goes')
+      // Stick right: the ringed player runs. A second finger taps Pass and the ball leaves.
+      await give(0); await step(2)
+      const from = await look()
+      await touch('touchStart', [[100, sy, 1]]); await touch('touchMove', [[170, sy, 1]]); await step(30)
+      const ran = await look()
+      assert.ok(Math.hypot(ran.x - from.x, ran.z - from.z) > 0.5, 'the player ran with the stick')
+      await give(0); await step(2)
+      await touch('touchStart', [[170, sy, 1], [...pass, 2]]); await step(3)
+      await touch('touchEnd'); await step(8)
+      assert.ok(!(await look()).mine, 'Pass sent the ball on')
+      await touch('touchStart', [[100, sy, 1]]); await touch('touchMove', [[170, sy, 1]]); await step(4)
+      // The other side has it: the same buttons are now Tackle and Switch, and the held stick still steers.
+      await give(1); await step(2)
+      assert.equal(await names(), 'Tackle,Switch,Sprint')
+      const mid = await look(); await step(20); const on = await look()
+      assert.ok(Math.hypot(on.x - mid.x, on.z - mid.z) > 0.3, 'renaming the buttons did not drop the stick')
+      await give(0); await step(2)
+      assert.equal(await names(), 'Shoot,Pass,Sprint')
+      await touch('touchEnd')
+    } else {
+      // The published file has no test hooks and plays in real time, so only check that fingers do no harm
+      // and the buttons always carry one of their two sets of names.
+      await touch('touchStart', [[...shoot, 5]]); await page.waitForTimeout(400); await touch('touchEnd')
+      await touch('touchStart', [[100, sy, 1]]); await touch('touchMove', [[170, sy, 1]]); await page.waitForTimeout(400)
+      await touch('touchStart', [[170, sy, 1], [...pass, 2]]); await page.waitForTimeout(120); await touch('touchEnd')
+      assert.ok(['Shoot,Pass,Sprint', 'Tackle,Switch,Sprint'].includes(await names()))
+    }
     // Pause, then leave: nothing throws and the canvas goes.
     await page.locator('.pausebtn').tap(); await page.waitForSelector('text=Paused')
     assert.deepEqual(errors, [])
