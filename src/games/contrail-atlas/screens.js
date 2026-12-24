@@ -45,7 +45,7 @@ export function createScreens(root, api) {
     },
 
     missions(save, open) {
-      show('full', el('h2', 'Flights'), el('p', 'Up to three stars each: for a landing, how soft and how central it is; for rings, how quick you are. Stars unlock aeroplanes.'),
+      show('full', el('h2', 'Flights'), el('p', 'Up to three stars each: for a landing, how soft and how central it is; for rings, how quick you are. Every aeroplane is yours from the start.'),
         GROUPS.map(([id, name]) => [el('h3', name), el('div.ca-grid', MISSIONS.filter(m => m.group === id).map(m => {
           const b = button('ca-item', tap(() => api.go('brief', m.id)), el('div', m.title, el('small', open(m) ? placeById(m.to || m.place).name : 'Fly the one before first')), el('em', stars(save.stars[m.id] || 0)))
           b.disabled = !open(m); return b
@@ -83,17 +83,18 @@ export function createScreens(root, api) {
       const p = planeById(save.plane)
       const bar = (label, v) => [el('span', label), el('i', Object.assign(el('u'), { style: `width:${Math.round(Math.max(8, Math.min(100, v * 100)))}%` }))]
       const top = q => q.engine === 'jet' ? q.vne * 0.92 : Math.min(q.vne, 55 + q.power / q.mass * 0.25)
-      show('', el('h2', 'Hangar'), el('p', `You have ${total} stars.`),
+      show('', el('h2', 'Hangar'), el('p', `Thirteen aeroplanes, all unlocked. Pick one and it circles behind this menu.`),
         el('div.ca-row', PLANES.map(q => { const b = button(q.id === save.plane ? 'on' : '', tap(() => change(q.id)), q.name, el('small', q.need > total ? `${q.need} stars` : q.cls)); b.disabled = q.need > total; return b })),
         el('h3', p.cls), el('p', p.text), el('p', planeLine(p)),
         el('div.ca-bars', bar('Speed', top(p) / 300), bar('Climb', (p.engine === 'jet' ? p.thrust : p.staticT) / (p.mass * 9.81) * 1.6), bar('Agility', p.rollRate / 5), bar('Short field', 1 - p.runway / 2000), bar('Easy to land', 1 - stallSpeed(p, 1) / 75)),
         el('div.ca-row', back()))
     },
 
-    help(invert, toggle) {
+    help(invert, toggle, full, toggleFull) {
       const d = api.device(), up = invert ? 'push forward' : 'pull back'
       const lines = d === 'touch' ? [
         ['Stick', `Left thumb. Slide left and right to bank; ${invert ? 'push up' : 'pull down'} to raise the nose. Let go and the aeroplane holds its path.`],
+        ['Rudder', 'The two small Yaw buttons swing the nose left and right.'],
         ['Power', 'Hold Power + or Power − on the right. More power climbs, less descends.'],
         ['Brake', 'Wheel brakes on the ground, air brakes in the air.'],
         ['Look', 'Drag anywhere on the right side to look around. View changes the camera.'],
@@ -103,14 +104,14 @@ export function createScreens(root, api) {
         ['Stick', `Left stick. Left and right bank; ${up} to raise the nose.`], ['Power', 'Right trigger adds power, left trigger takes it off.'], ['Brake', 'A. Wheels on the ground, air brakes in the air.'],
         ['Gear, flaps', 'X and Y. On the easier levels both look after themselves.'], ['View', 'B changes the camera, the right stick looks around.'], ['Autopilot', 'Right bumper. Time speed: left bumper.'],
       ] : [
-        ['Stick', `Arrow keys. Left and right bank; ${invert ? 'up' : 'down'} raises the nose.`], ['Power', 'W adds power, S takes it off.'], ['Rudder', 'A and D. On the ground the arrows steer too.'],
+        ['Stick', `Arrow keys. Left and right bank; ${invert ? 'up' : 'down'} raises the nose.`], ['Power', 'W adds power, S takes it off.'], ['Rudder', 'A and D, or Q and E: yaw the nose left and right.'],
         ['Brake', 'Space. Wheels on the ground, air brakes in the air.'], ['Gear, flaps', 'G and F. On the easier levels both look after themselves.'], ['View', 'C changes the camera. Drag with the mouse to look around.'], ['Autopilot', 'Z holds heading and height. T makes time run faster.'],
       ]
       show('full', el('h2', 'How to fly'),
         el('p', 'Take-off: full power, keep straight, and at flying speed raise the nose a little. Landing: line up early, come down the row of rings with the power low, and just above the runway ease the nose up and close the throttle.'),
         el('table', lines.map(([a, b]) => el('tr', el('td', a), el('td', b)))),
         el('p.ca-fine', 'The shape of the land comes from real elevation data: Terrain Tiles, hosted on AWS and assembled by Mapzen from open sources including SRTM, GMTED2010 and ETOPO1. Aeroplanes, names and paint are made up for this game.'),
-        el('div.ca-row', button(invert ? 'on' : '', tap(toggle), invert ? 'Stick: push forward to climb' : 'Stick: pull back to climb', el('small', 'Tap to change')), back()))
+        el('div.ca-row', button(invert ? 'on' : '', tap(toggle), invert ? 'Stick: push forward to climb' : 'Stick: pull back to climb', el('small', 'Tap to change')), button(full ? 'on' : '', tap(toggleFull), full ? 'Controls: full' : 'Controls: assisted', el('small', full ? 'Free roll, pitch and yaw: loops and rolls' : 'Wings level themselves when you let go')), back()))
     },
 
     result(r) {

@@ -136,7 +136,7 @@ export class Flight {
       this.x += this.vx * dt; this.z += this.vz * dt; this.y = Math.max(this.world.surface(this.x, this.z) + P.gearH * 0.4, this.y - 6 * dt)
       this.derive(); return
     }
-    if (this.auto && lvl > 0.45) this.autoConfig()
+    if (this.auto && (lvl > 0.45 || (this.autoAlways && lvl > 0.2))) this.autoConfig()
 
     // ---- systems
     const thr = clamp(inp.throttle, 0, 1), spool = P.engine === 'jet' ? 0.35 : 0.9

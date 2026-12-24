@@ -131,7 +131,7 @@ void main() {
         vec2 lc = pw / 17.0; float lh = hash2(floor(lc)), lh2 = hash2(floor(lc) + 7.7);
         float dots = step(0.80 - 0.25 * dense, lh) * smoothstep(0.26, 0.04, length(fract(lc) - 0.5 - (vec2(lh2, lh) - 0.5) * 0.5));
         float lamps = street * smoothstep(0.3, 0.1, abs(fract((gp.x + gp.y) * 3.0) - 0.5)) ;
-        float fineL = 1.0 - smoothstep(2500.0, 11000.0, dist);
+        float fineL = 1.0 - smoothstep(900.0, 4200.0, dist);
         vec3 tintL = mix(vec3(1.0, 0.60, 0.26), vec3(0.85, 0.88, 1.0), step(0.86, lh2));
         glow = (tintL * mix(0.11 + 0.10 * dense, dots * 3.2, fineL) + vec3(1.0, 0.55, 0.2) * lamps * 0.9 * fineL) * u * uNight * 1.6;
       }

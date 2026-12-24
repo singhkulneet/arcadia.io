@@ -167,6 +167,18 @@ test('a soft landing on the centre line scores more than a hard or crooked one, 
   assert.ok(between(placeById('sf'), placeById('nyc')).km > 3900 && between(placeById('sf'), placeById('nyc')).km < 4300)
 })
 
+test('assisted controls keep the bank gentle; full control rolls right over, and the rudder swings the nose', async () => {
+  const w = await world('sf')
+  const roll = level => { const f = new Flight({ world: w, plane: planeById('zest'), aid: { level } }); f.inAir({ x: 0, z: 0, alt: 1500, heading: 0, speed: 70 }); f.input.throttle = 0.8; let most = 0; for (let i = 0; i < 60 * 3; i++) { f.input.roll = 1; f.step(); f.events.length = 0; most = Math.max(most, Math.abs(f.bank)) } return most }
+  assert.ok(roll(1) < 0.95, 'assisted flight banked past its limit')
+  assert.ok(roll(0.44) > 2.2, 'full control did not roll past the vertical')
+  const f = new Flight({ world: w, plane: planeById('finch'), aid: { level: 1 } }); f.inAir({ x: 0, z: 0, alt: 1500, heading: 0, speed: 55 }); f.input.throttle = 0.7
+  for (let i = 0; i < 60 * 4; i++) { f.input.yaw = 1; f.step(); f.events.length = 0 }
+  assert.ok(f.heading > 0.05 && f.heading < 3, `right rudder should turn the nose right, heading is ${f.heading.toFixed(2)}`)
+  assert.equal(PLANES.length, 13); assert.ok(PLANES.every(p => p.need === 0), 'every aeroplane is unlocked')
+  assert.equal(new Set(PLANES.map(p => p.name)).size, 13)
+})
+
 // ---------------------------------------------------------------- in a browser
 const FILE = 'file://' + resolve('dist/dev.html')
 const GL = ['--use-gl=angle', '--use-angle=swiftshader', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader']
@@ -215,6 +227,15 @@ for (const [name, viewport] of [['an iPhone held sideways', { width: 844, height
     await page.evaluate(() => __shell.step(60))
     assert.ok((await state(page)).thr < 0.8, 'Power − did nothing with the stick held')
     await touch('touchEnd', [[...mid(less), 3]]); await touch('touchEnd', [[sx + 55, sy + 12, 2]])
+    // the two small rudder buttons are there, on screen, and yaw the aeroplane
+    const yaw = await page.locator('.tbtn', { hasText: 'Yaw ►' }).boundingBox(), yawL = await page.locator('.tbtn', { hasText: '◄ Yaw' }).boundingBox()
+    for (const b of [yaw, yawL]) assert.ok(b && b.width >= 44 && b.x >= 0 && b.x + b.width <= W && b.y + b.height <= H, 'a rudder button is missing, too small or off screen')
+    await touch('touchStart', [[...mid(yaw), 5]]); await page.evaluate(() => __shell.step(20))
+    assert.ok(await page.evaluate(() => __shell.session.instance.flight.input.yaw > 0.9), 'the Yaw button did not push the rudder')
+    await touch('touchEnd', [[...mid(yaw), 5]])
+    // the town is alive: traffic, people, birds
+    const life = await page.evaluate(() => __shell.session.instance.view.life.counts)
+    assert.ok(life.cars > 100 && life.people > 10 && life.birds > 10 && life.animals > 10 && life.roadKm > 50, 'the land is empty: ' + JSON.stringify(life))
     const cam = (await state(page)).cam
     await page.locator('.ca-keys button', { hasText: 'View' }).tap()
     assert.notEqual((await state(page)).cam, cam, 'the View button did nothing')

@@ -4,6 +4,7 @@ import { createRenderer, applyView } from '../../core/gfx.js'
 import { skyUniforms, setSky, createSkyDome, noiseTexture, TIMES, WEATHER } from './sky.js'
 import { Terrain } from './terrain.js'
 import { Clouds } from './clouds.js'
+import { Life } from './life.js'
 import { Scenery } from './scenery.js'
 import { buildCraft } from './craft.js'
 import { STEP } from './sim.js'
@@ -23,6 +24,7 @@ export class View {
     this.terrain = new Terrain(this.sky, this.noise, ctx.quality); this.scene.add(this.terrain.group)
     this.clouds = new Clouds(this.sky, this.noise, ctx.quality); this.scene.add(this.clouds.group)
     this.scenery = new Scenery(this.sky, this.noise); this.scene.add(this.scenery.group)
+    this.life = new Life(this.sky); this.scene.add(this.life.group)
     this.sunLight = new THREE.DirectionalLight(0xffffff, 1); this.hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1)
     this.scene.add(this.sunLight, this.sunLight.target, this.hemi)
     this.pmrem = new THREE.PMREMGenerator(r); this.envScene = new THREE.Scene(); this.envScene.add(new THREE.Mesh(this.dome.geometry, this.dome.material))
@@ -50,11 +52,11 @@ export class View {
 
   setWorld(world) {
     this.world = world; this.terrain.setWorld(world); this.terrain.bakeShade(this.sky.uLight.value)
-    this.scenery.build(world, this.ctx.quality)
+    this.scenery.build(world, this.ctx.quality); this.life.build(world, this.ctx.quality)
     this.layClouds(); this.flybyAt = null
   }
   /** High above a floor of cloud, with the land put away: the crossing between two places. */
-  setCruise(alt) { const on = alt != null; this.cruising = on; this.terrain.group.visible = this.scenery.group.visible = !on; this.clouds.setDeck(on ? alt - 900 : null); if (on) this.clouds.lay({ cover: 0.55, base: alt - 1000, seed: 5, dark: 0, high: 0.5 }); else if (this.world) this.layClouds() }
+  setCruise(alt) { const on = alt != null; this.cruising = on; this.terrain.group.visible = this.scenery.group.visible = this.life.group.visible = !on; this.clouds.setDeck(on ? alt - 900 : null); if (on) this.clouds.lay({ cover: 0.55, base: alt - 1000, seed: 5, dark: 0, high: 0.5 }); else if (this.world) this.layClouds() }
   layClouds() { const w = this.weather, a = this.world.airports[0]; this.clouds.lay({ cover: w.cloud, base: a.elev + (w.dark ? 900 : 1500) + Math.min(1800, Math.max(0, this.world.top - a.elev) * 0.25), seed: Math.round(a.x) + 11, dark: w.dark || 0, high: w.high }) }
 
   setPlane(P) {
@@ -73,7 +75,7 @@ export class View {
   }
 
   resize(view) { applyView(this.renderer, this.camera, view); this.baseFov = this.camera.fov = view.portrait ? 80 : 58; this.camera.updateProjectionMatrix() }
-  setQuality(q) { this.terrain.setQuality(q); this.clouds.setQuality(q); if (this.world) this.scenery.build(this.world, q) }
+  setQuality(q) { this.terrain.setQuality(q); this.clouds.setQuality(q); if (this.world) { this.scenery.build(this.world, q); this.life.build(this.world, q) } }
   nextCamera() { const i = CAMERAS.findIndex(c => c[0] === this.mode); this.mode = CAMERAS[(i + 1) % CAMERAS.length][0]; this.orbit.yaw = this.orbit.pitch = 0; this.flybyAt = null; return CAMERAS.find(c => c[0] === this.mode)[1] }
 
   /** Drag the view round the aeroplane. It drifts back after a moment. */
@@ -128,7 +130,7 @@ export class View {
     c.updateMatrixWorld()
     this.terrain.update(c.position)
     this.clouds.update(c.position, dt)
-    this.scenery.update(c.position, this.ctx.view.dpr * this.ctx.view.h / 720)
+    this.scenery.update(c.position, this.ctx.view.dpr * this.ctx.view.h / 720); this.life.update(this.ctx.view.dpr * this.ctx.view.h / 720, this.state.night)
     const pulse = 1 + 0.06 * Math.sin(this.clock * 5)
     this.rings.forEach((m, i) => { if (m.userData.kind === 2) return; m.visible = i >= gateIndex && i < gateIndex + 4; m.material = this.ringMat[i === gateIndex ? 0 : 1]; if (i === gateIndex) m.scale.setScalar(m.userData.r0 = (m.userData.r0 || m.scale.x)) ; m.scale.setScalar((m.userData.base = m.userData.base || m.scale.x) * (i === gateIndex ? pulse : 1)) })
     this.sunLight.position.copy(this.sky.uLight.value).multiplyScalar(1000).add(c.position); this.sunLight.target.position.copy(c.position); this.sunLight.target.updateMatrixWorld()
@@ -137,7 +139,7 @@ export class View {
 
   destroy() {
     if (this.craft) this.craft.dispose(); if (this.env) this.env.dispose(); this.pmrem.dispose()
-    this.clouds.dispose(); this.scenery.dispose(); this.terrain.dispose(); this.noise.dispose(); this.dome.geometry.dispose(); this.dome.material.dispose()
+    this.clouds.dispose(); this.scenery.dispose(); this.life.dispose(); this.terrain.dispose(); this.noise.dispose(); this.dome.geometry.dispose(); this.dome.material.dispose()
     this.ringGeo.dispose(); this.ringMat.forEach(m => m.dispose()); this.shadow.material.dispose(); this.renderer.dispose()
   }
 }
