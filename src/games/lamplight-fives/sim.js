@@ -10,7 +10,7 @@ const G = 14
 export const TUNING = [
   { cpuSpeed: 0.86, cpuThink: 0.5, cpuShotErr: 0.17, cpuPassErr: 0.1, cpuTackleRate: 0.35, cpuTackleWin: 0.55, cpuPress: 0, cpuKeepReact: 0.4, cpuKeepReach: 0.78, cpuRange: 10,
     myKeepReact: 0.15, myKeepReach: 1.1, myShotErr: 0.03, myTackleWin: 1.35, mateTackle: 0.7, autoTackle: 1, aimAssist: 1 },
-  { cpuSpeed: 0.95, cpuThink: 0.34, cpuShotErr: 0.085, cpuPassErr: 0.045, cpuTackleRate: 0.9, cpuTackleWin: 0.85, cpuPress: 7, cpuKeepReact: 0.28, cpuKeepReach: 1, cpuRange: 13,
+  { cpuSpeed: 0.98, cpuThink: 0.28, cpuShotErr: 0.08, cpuPassErr: 0.045, cpuTackleRate: 1.25, cpuTackleWin: 0.95, cpuPress: 7, cpuKeepReact: 0.25, cpuKeepReach: 1, cpuRange: 13,
     myKeepReact: 0.22, myKeepReach: 1, myShotErr: 0.055, myTackleWin: 1, mateTackle: 0.7, autoTackle: 0, aimAssist: 0.45 },
   { cpuSpeed: 1.02, cpuThink: 0.18, cpuShotErr: 0.05, cpuPassErr: 0.02, cpuTackleRate: 1.5, cpuTackleWin: 1.2, cpuPress: 12, cpuKeepReact: 0.17, cpuKeepReach: 1.12, cpuRange: 15,
     myKeepReact: 0.24, myKeepReach: 0.97, myShotErr: 0.075, myTackleWin: 0.85, mateTackle: 0.6, autoTackle: 0, aimAssist: 0 },
@@ -52,6 +52,7 @@ export class Sim {
         stats: { goals: 0, shots: 0, assists: 0, tackles: 0, saves: 0, passes: 0 } }
       this.all[team].push(p); this.players.push(p)
     })
+    this.swapped = this.all[1].concat(this.all[0])
     this.ball = { x: 0, y: BALL_R, z: 0, vx: 0, vy: 0, vz: 0, px: 0, py: BALL_R, pz: 0, owner: null, held: false, last: null, prev: null, prevT: 0, shot: null, passTo: null, id: 0, slowT: 0 }
     this.ctl = human == null ? null : this.all[human][4]
     this.side = kick; this.brainT = 0; this.buf = null; this.lock = false; this.was = { pass: false, shoot: false }; this.stick = { x: 0, z: 0 }
@@ -144,13 +145,15 @@ export class Sim {
     else this.clock -= dt
     this.stats[this.side].poss += dt
     if ((this.brainT -= dt) <= 0) { this.brainT = 0.15; this.assign() }
-    for (const p of this.players) {
+    // Take turns at going first, so neither side gets the first touch every time.
+    const order = (this.turn = !this.turn) ? this.players : this.swapped
+    for (const p of order) {
       if (p.role === 'GK') this.keeper(p, dt)
       else if (p === this.ctl) this.control(p, input, dt)
       else this.job(p, dt)
     }
     this.readEdges(input)
-    for (const p of this.players) this.move(p, dt)
+    for (const p of order) this.move(p, dt)
     this.apart()
     if (b.owner) this.carry()
     else { this.flight(dt); if (this.phase === 'live') this.pickup() }
@@ -244,7 +247,7 @@ export class Sim {
           if (o && o.team !== p.team && !b.held && dist < 1.5 && p.tackleCd <= 0 && this.rand() < P.tackleRate * dt) {
             const tl = hyp(b.x - p.x, b.z - p.z) || 1, behind = ((b.x - p.x) * Math.cos(o.face) + (b.z - p.z) * Math.sin(o.face)) / tl > 0.5
             if (!behind || this.rand() < 0.03) this.startTackle(p, b.x - p.x, b.z - p.z)
-          }
+          } else if (o && o.team !== p.team && !b.held && dist < 0.7 && !p.act && p.stun <= 0 && this.rand() < P.tackleRate * 0.7 * dt) this.poke(p, o)
         } else {
           const gd = hyp(gx - b.x, b.z) || 1
           p.tx = b.x + (gx - b.x) / gd * 3.6; p.tz = b.z - b.z / gd * 3.6; p.run = true
@@ -299,9 +302,12 @@ export class Sim {
     if ((p.thinkT -= dt) <= 0 || !p.plan) {
       p.thinkT = P.think * (0.7 + this.rand() * 0.6)
       const dG = hyp(gx - p.x, p.z), nd = this.nearestOpp(p.team, p.x, p.z), near = this.nearWho
+      // Hounded for a while: get rid of it.
+      p.pressT = nd < 1.4 ? (p.pressT || 0) + P.think : 0
+      const hurry = Math.min(1, p.pressT * 0.35)
       if (dG < P.range) {
         const open = this.lane(p.team, p.x, p.z, gx, 0), angle = Math.abs(p.z) / Math.max(1, Math.abs(gx - p.x))
-        const q = (1 - dG / P.range) * 0.7 + Math.min(open, 1.5) / 1.5 * 0.35 - Math.min(1, angle * 0.25) * 0.3 + (nd < 1.6 ? 0.1 : 0) - (open < 0.6 ? 0.7 : 0) + (this.penalty ? 2 : 0)
+        const q = (1 - dG / P.range) * 0.7 + Math.min(open, 1.5) / 1.5 * 0.35 - Math.min(1, angle * 0.25) * 0.3 + (nd < 1.6 ? 0.1 : 0) + hurry * 0.3 - (open < 0.6 ? 0.7 : 0) + (this.penalty ? 2 : 0)
         if (q > 0.4 + this.rand() * 0.25) {
           const k = this.all[1 - p.team][0]
           const tz = (k.z >= 0 ? -1 : 1) * (PITCH.goalW - 0.45) * (0.55 + this.rand() * 0.45)
@@ -314,7 +320,7 @@ export class Sim {
         if (m === p || m.role === 'GK') continue
         const dist = hyp(m.x - p.x, m.z - p.z), lane = this.lane(p.team, p.x, p.z, m.x, m.z), open = this.nearestOpp(p.team, m.x, m.z)
         const prog = (m.x - p.x) * d
-        const s = prog * 0.05 + Math.min(open, 5) * 0.06 + (lane > 1.1 ? 0.1 : -0.6) + this.rand() * 0.15 + (nd < 2.2 ? 0.35 : prog < -3 ? -0.2 : 0) - (dist < 3 ? 0.3 : 0) - (dist > 17 ? 0.3 : 0)
+        const s = prog * 0.05 + Math.min(open, 5) * 0.06 + (lane > 1.1 ? 0.1 : -0.6) + this.rand() * 0.15 + (nd < 2.2 ? 0.35 : prog < -3 ? -0.2 : 0) + hurry - (dist < 3 ? 0.3 : 0) - (dist > 17 ? 0.3 : 0)
         if (s > bs) { bs = s; best = m }
       }
       const ds = 0.5 + Math.min(nd, 5) * 0.07
@@ -464,6 +470,17 @@ export class Sim {
   }
 
   // ---- tackles
+  /** Toe it away from a dribbler without going to ground. */
+  poke(p, o) {
+    // It runs on the way the tackler is facing, away from the dribbler.
+    const b = this.ball, dx = Math.cos(p.face) + dirOf(p.team) * 0.6, dz = Math.sin(p.face), len = hyp(dx, dz) || 1
+    o.stun = 0.3; o.charge = 0; o.cool = 0.5
+    this.stats[p.team].tackles++; p.stats.tackles++
+    b.owner = null; b.vx = dx / len * 5 + (this.rand() - 0.5) * 3; b.vz = dz / len * 5 + (this.rand() - 0.5) * 3; b.vy = 1.5
+    b.last = p; b.shot = null; b.passTo = null; b.id++; p.cool = 0.15
+    this.emit('tackle', { p, from: o, poke: true })
+  }
+
   startTackle(p, dx, dz) {
     const len = hyp(dx, dz) || 1
     p.act = 'tackle'; p.t = 0; p.dur = 0.62; p.tdx = dx / len; p.tdz = dz / len; p.hit = false; p.tackleCd = p === this.ctl ? 0.9 : 1.7; p.face = Math.atan2(dz, dx); p.plan = null
@@ -669,10 +686,9 @@ export class Sim {
       const side = Math.sign(b.x), mouth = Math.abs(b.z) < PITCH.goalW - r * 0.6 && b.y < PITCH.goalH - r * 0.6
       if (!mouth) {
         const speed = Math.abs(b.vx)
-        b.x = side * (L - r); b.vx = -b.vx * 0.62
+        b.x = side * (L - r); b.vx = -b.vx * 0.5
         const frame = Math.abs(b.z) < PITCH.goalW + 0.16 && b.y < PITCH.goalH + 0.16
         if (frame) {
-          if (b.y > PITCH.goalH - 0.3) b.vy = Math.abs(b.vy) * 0.5 + 1; else b.vz += Math.sign(b.z) * 2
           this.emit('post', { speed })
           if (b.shot) b.shot = null
         } else {
