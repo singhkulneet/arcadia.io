@@ -12,7 +12,8 @@
     "check-secrets": "node check-secrets.mjs",
     "ship": "node ship.mjs",
     "dev": "node build.mjs --dev",
-    "test": "node build.mjs --dev && node --test test/*.test.mjs"
+    "test": "node build.mjs --dev && node --test test/*.test.mjs",
+    "gate": "node build.mjs --dev && node gate.mjs"
   },
   "devDependencies": {
     "@fontsource/b612": "5.3.1",

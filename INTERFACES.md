@@ -15,6 +15,23 @@ To reuse another game's code, import it from its folder (`../neon-apex/city.js`)
 Never put a key, token or password in the code, a test, a commit message or a URL: the repo and site are public. A check runs before
 every push and stops it if it finds one. Don't bypass it with `--no-verify`.
 
+## Quality gate
+
+Nothing reaches the site without passing it. `npm run ship` runs it for every game your change touches (all games if shared code
+changed) and stops if it fails. Run it yourself with `npm run gate -- <id>`.
+
+- The shared part, `test/gate.mjs`, needs nothing from a game. It opens the game at iPhone sideways, iPhone upright (if `orientation`
+  allows), Android sideways and computer sizes, takes the default button on each menu until play starts, mashes the controls with real
+  touch and key events, and fails on: a page or console error, a button off the screen or under 36 px on a touchscreen (28 if it is long), play without
+  touch controls or keys, a blank or frozen picture, an update over 4 ms, or an exit that throws or leaves a canvas behind.
+- So: a first-time player must reach play by taking the default (focused, or the first that says play, start, quick or continue) on
+  each menu, within a dozen taps. Optionally put `gate: { phase() }` on your instance, returning `'menu'`, `'play'` or `'over'`.
+- Your part is `test/<id>.test.mjs`. Keep the simulation and the computer players free of DOM and three.js so node can run them,
+  seeded and repeatable. Expected tests: **reach** (every platform, pickup or part of the field can be got to, and nothing gets stuck),
+  **physics** (nothing passes through walls at top speed, nothing gains speed from a bounce), **balance** (computer against computer
+  over a few hundred fast matches: no character, car or team wins much over 60%), and **easy start** (a clumsy bot with near-random
+  input gets through the first level on the base difficulty). Test touch with real touch events, as `test/duel-touch.test.mjs` does.
+
 ## Bar for look and difficulty
 
 - The person wants high fidelity: "make them a bit more high fidelity". Use lighting with real falloff, rim light, soft shadows or
