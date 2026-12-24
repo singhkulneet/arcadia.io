@@ -46,12 +46,6 @@ export function makeBrain(level, rand = Math.random) {
       inp.special = f.charge < 15 + s.aggro * 30 && (!target || Math.abs(target.x - f.x) > (f.move.kind === 'charge' ? 5 : 2))
       return inp
     }
-    if (f.meter >= 100 && target && rand() < s.aggro * 0.08) {
-      const dx = target.x - f.x, kind = f.def.super
-      const good = kind === 'quake' ? target.grounded : kind === 'beam' ? Math.abs(target.y - f.y) < 1.5 : true
-      if (good) { if (kind === 'beam') f.facing = Math.sign(dx) || 1; inp.burstP = inp.burst = true; return inp }
-    }
-
     if (f.state === 'ledge') { if (f.t > 12 + s.reaction) { if (rand() < 0.5) inp.jumpP = inp.jump = true; else inp.x = f.facing } return inp }
 
     if (offstage) {
@@ -78,7 +72,8 @@ export function makeBrain(level, rand = Math.random) {
       if (!goal) return inp
       const dx = goal.x - f.x, dy = goal.y - f.y, ax = Math.abs(dx)
       const dir = Math.sign(dx) || 1
-      const reach = 1.7 * f.size * (f.def.reach || 1)
+      const kind = f.def.kind
+      const reach = (kind === 'sword' ? 2.4 : kind === 'heavy' ? 2 : 1.7) * f.size * (f.def.reach || 1)
 
       // Don't walk off into the gap or the edge.
       const ahead = f.x + dir * 1.6
@@ -87,6 +82,11 @@ export function makeBrain(level, rand = Math.random) {
       const swinging = target && target.state === 'attack' && Math.abs(target.x - f.x) < 3 && Math.abs(target.y - f.y) < 2
       if (target && target.state === 'shield' && f.grounded && ax < 1.6 && Math.abs(dy) < 0.6 && rand() < s.aggro * 0.7) { hold.shield = 2; tap.attack = true } else if (swinging && rand() < s.guard) { if (f.grounded) hold.shield = 12 + rand() * 14; else tap.shield = true } else if (goal !== target) {
         plan.x = dir; if (dy > 1.2) tap.jump = true
+      } else if (kind === 'archer' && f.grounded && goal === target && ax > 4 && ax < 13 && Math.abs(dy) < 1.4 && rand() < s.aggro * 0.6) {
+        // Archers draw and loose from a distance.
+        tap.face = dir; tap.attack = true; tap.smash = true; plan.x = dir; hold.attack = rand() * 30; wait = 30
+      } else if (kind === 'mage' && f.grounded && goal === target && ax > 1.8 && ax < 3.8 && Math.abs(dy) < 1.3 && rand() < s.aggro * s.smash) {
+        tap.face = dir; tap.attack = true; tap.smash = true; plan.x = dir; hold.attack = rand() * 16
       } else if (ax < reach && Math.abs(dy) < 1.6 && rand() < s.aggro) {
         const r = rand()
         if (r < s.special) {
@@ -100,12 +100,12 @@ export function makeBrain(level, rand = Math.random) {
           if (!f.grounded && dy < -0.8) { plan.x = 0; plan.y = 1 } else if (dy > 0.9) { plan.x = 0; plan.y = -1 } else if (f.grounded && strong && rand() < 0.3) { plan.y = 1; plan.x = 0 }
           tap.smash = strong
           if (strong && f.grounded && target.state !== 'idle') hold.attack = rand() * 25
-          if (f.grounded && plan.x !== dir) f.facing = dir
+          if (f.grounded && plan.x !== dir) tap.face = dir
         }
       } else if (ax < reach * 1.2 && dy > 1.6 && dy < 5) {
         tap.jump = true; hold.jump = 14
       } else if (ax > 5 && Math.abs(dy) < 1.5 && rand() < s.special * 0.8) {
-        tap.special = true; f.facing = dir
+        tap.special = true; tap.face = dir
       } else if (f.carry === 'bomb' && ax < 10 && rand() < s.aggro) {
         tap.attack = true; plan.x = dir
       } else if (rand() < s.aggro) {
@@ -120,6 +120,7 @@ export function makeBrain(level, rand = Math.random) {
     }
 
     inp.x = plan.x; inp.y = plan.y
+    if (tap.face) inp.face = tap.face
     if (tap.attack) { inp.attackP = inp.attack = true; inp.smash = !!tap.smash }
     if (tap.special) { inp.specialP = inp.special = true }
     if (tap.jump) { inp.jumpP = inp.jump = true }

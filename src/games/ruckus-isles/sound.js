@@ -111,7 +111,9 @@ export function createSound(audio) {
         else if (e.type === 'tether') audio.synth({ type: 'sawtooth', from: 300, to: 1500, time: 0.16, volume: 0.14, pan: p, filter: 3000 })
         else if (e.type === 'cleave') { audio.play('whoosh', { pan: p, rate: 2 }); audio.synth({ type: 'square', from: 1200, to: 180, time: 0.14, volume: 0.1, pan: p }) }
         else if (e.type === 'jet' && m.frame % 9 === 0) audio.synth({ noise: 1, time: 0.18, volume: 0.14, filter: [900, 300], pan: p })
-        else if (e.type === 'super') { audio.play('power'); audio.synth({ type: 'sawtooth', from: 80, to: 640, time: 0.6, volume: 0.22 }); audio.synth({ noise: 1, time: 0.7, volume: 0.3, attack: 0.5, filter: [300, 5000] }) }
+        else if (e.type === 'slash') audio.synth({ noise: 1, time: 0.11, volume: 0.13, filter: [5200, 1400], pan: p })
+        else if (e.type === 'spell') audio.synth({ type: 'sine', from: 320, to: 980, time: 0.2, volume: 0.12, pan: p })
+        else if (e.type === 'sweet') audio.synth({ type: 'triangle', from: 1500, to: 760, time: 0.12, volume: 0.16, pan: p })
         else if (e.type === 'beam') { audio.synth({ type: 'sawtooth', from: 120, to: 90, time: 1.1, volume: 0.28, filter: 1800 }); audio.synth({ noise: 1, time: 1.1, volume: 0.3, filter: [2600, 900] }) }
         else if (e.type === 'strike') audio.play('bighit', { pan: p, rate: 1.5, volume: 0.7 })
         else if (e.type === 'quake') { audio.play('explode'); audio.play('bighit', { rate: 0.6 }) }

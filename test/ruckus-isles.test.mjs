@@ -2,8 +2,8 @@
 // Runs the real simulation headless, pressing only what a player can press.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { FIGHTERS, STAGES } from '../src/games/ruckus-isles/data.js'
-import { makeMatch, step, noInput } from '../src/games/ruckus-isles/sim.js'
+import { CLASSES, FIGHTERS, STAGES } from '../src/games/ruckus-isles/data.js'
+import { makeMatch, step, noInput, packMatch, unpackMatch } from '../src/games/ruckus-isles/sim.js'
 
 function setup(fighter, stage) {
   const m = makeMatch({ mode: 'quick', stage, stocks: 3, items: false, seed: 1, players: [{ id: fighter, team: 0, human: true, cpu: 0 }, { id: 'gruff', team: 1, human: true, cpu: 0 }] })
@@ -154,4 +154,23 @@ test('a clumsy player mashing at random wins the first tour match on the base se
     if (m.over && m.winner === 0) wins++
   }
   assert.ok(wins >= 26, `won ${wins} of 40`)
+})
+
+test('a match can be packed up, sent away and carried on exactly', () => {
+  const m = makeMatch({ stage: 'moon', seed: 11, items: true, players: [{ id: 'rook' }, { id: 'bracken' }] })
+  const brains = [makeBrain(2, seeded(3)), makeBrain(2, seeded(4))]
+  for (let i = 0; i < 2000; i++) step(m, m.fighters.map((f, n) => brains[n](m, f)))
+  const copies = [unpackMatch(packMatch(m)), structuredClone(m)]
+  const state = x => JSON.stringify([x.seed, x.fighters.map(f => [f.x, f.y, f.vx, f.vy, f.damage, f.stocks, f.state]), x.shots.length, x.items.length])
+  for (let i = 0; i < 1500; i++) {
+    const inputs = m.fighters.map((f, n) => brains[n](m, f))
+    for (const x of [m, ...copies]) step(x, structuredClone(inputs))
+    for (const x of copies) assert.equal(state(x), state(m), `drifted ${i} frames after copying`)
+  }
+})
+
+test('every fighter belongs to one class and has its own moves', () => {
+  const ids = Object.values(CLASSES).flatMap(c => c.ids)
+  assert.deepEqual([...ids].sort(), FIGHTERS.map(f => f.id).sort())
+  for (const f of FIGHTERS) assert.ok(f.moves && f.kind, f.id)
 })

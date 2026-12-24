@@ -1,5 +1,5 @@
 // Title, pickers, how to play and results. Plain DOM buttons, so touch, keys and controllers all work.
-import { FIGHTERS, STAGES, TOUR, unlocked, fighterById, stageById } from './data.js'
+import { CLASSES, FIGHTERS, STAGES, TOUR, unlocked, fighterById, stageById } from './data.js'
 import { el } from './hud.js'
 import { TRACKS, LEVEL_NAMES } from './music.js'
 
@@ -118,7 +118,7 @@ export function createScreens(root, app) {
           b.classList.toggle('dimmed', !!here.fixed)
         }
         if (!chosen) info.replaceChildren(el('b', '', 'Random'), ' Someone different every match.')
-        else info.replaceChildren(el('b', '', chosen.name), ` ${chosen.title}. ${chosen.blurb}`, el('div', 'ri-moves', `Special: ${chosen.labels[0]} · side: ${chosen.labels[1]} · up: ${chosen.labels[2]} · down: ${chosen.labels[3]} · burst: ${chosen.superName}`))
+        else info.replaceChildren(el('b', '', chosen.name), ` ${chosen.title}. ${chosen.blurb}`, el('div', 'ri-class', `${CLASSES[chosen.kind].name}: ${CLASSES[chosen.kind].text}`), el('div', 'ri-moves', `Special: ${chosen.labels[0]} · side: ${chosen.labels[1]} · up: ${chosen.labels[2]} · down: ${chosen.labels[3]}`))
         // You on the left, everyone you are up against beside you, surprise picks included.
         const first = shown(list[0]), seen = {}
         names.replaceChildren()
@@ -144,7 +144,7 @@ export function createScreens(root, app) {
         if (id === clean(save.fighter)) b.dataset.first = '1'
         buttons.set(id, b); roster.append(b)
       }
-      for (const f of FIGHTERS) {
+      for (const f of Object.values(CLASSES).flatMap(c => c.ids).map(fighterById)) {
         const img = el('img'); img.src = app.portraits[f.id + 0]; img.alt = ''
         if (!open(f)) img.style.filter = 'brightness(0) opacity(.55)'
         add(f.id, img, open(f) ? f.name : `Tour ${f.unlock}`, !open(f))
@@ -230,12 +230,13 @@ export function createScreens(root, app) {
         ['Advanced', 'Tap jump for a short hop. Hold across a launch to bend it. A parry throws shots back.'],
         ['Grab', 'Hold Shield and press Attack, then push a direction to throw. Beats shields.'],
         ['Parry', 'Raise your shield at the last instant. Press Shield as you hit the floor to roll back up.'],
-        ['Burst', (d === 'keys' ? 'I or V. ' : d === 'pad' ? 'LB. ' : 'Burst button. ') + 'Fill the gold bar by fighting, then unleash your big move.'],
+        ['Classes', 'Lights string hits together. Heavies armour their smashes. Sword tips hit hardest. Archers shoot with smash, forward-tilt and forward-air. Mages strike from a step away.'],
+        ['Ledge', 'Hanging from the edge: jump, climb, roll in with Shield, or climb up swinging with Attack.'],
         ['Items', 'Apple heals. Bomb: attack to throw. Mallet hits hard. Star powers you up.'],
       ]
       const dl = el('dl', 'ri-how')
       for (const [k, v] of rows) dl.append(el('dt', '', k), el('dd', '', v))
-      const two = d === 'touch' ? null : el('div', 'ri-how', 'Two players on one keyboard. Player 1: WASD, Space jump, F attack, G special, H shield, R burst. Player 2: arrows, right Shift jump, comma attack, period special, slash shield, quote burst. With controllers, each player uses their own.')
+      const two = d === 'touch' ? null : el('div', 'ri-how', 'Two players on one keyboard. Player 1: WASD, Space jump, F attack, G special, H shield,. Player 2: arrows, right Shift jump, comma attack, period special, slash shield. With controllers, each player uses their own.')
       show('dim', bar('How to play', () => screens.title()), dl, two)
     },
 

@@ -5,7 +5,7 @@ export const DT = 1 / 60
 const GRAV = 52, LAUNCH_DRAG = 25, SQUAT = 3
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v
 const sign = v => v < 0 ? -1 : 1
-export const noInput = () => ({ x: 0, y: 0, attack: false, special: false, jump: false, shield: false, burst: false, attackP: false, specialP: false, jumpP: false, shieldP: false, burstP: false, smash: false })
+export const noInput = () => ({ x: 0, y: 0, attack: false, special: false, jump: false, shield: false, attackP: false, specialP: false, jumpP: false, shieldP: false, smash: false })
 
 /** opts: { stage, players: [{ id, cpu, team, human, giant, palette }], stocks, items, assist, endless, rand } */
 export function makeMatch(opts) {
@@ -19,20 +19,13 @@ export function makeMatch(opts) {
     vents: stage.vents && opts.hazards !== false ? [{ x: -6, t: 0 }, { x: 6, t: 300 }] : [],
     fighters: [],
   }
-  // Chance comes from the seed, never from the device.
-  m.rand = opts.rand || (() => {
-    let t = (m.seed = (m.seed + 0x6D2B79F5) >>> 0)
-    t = Math.imul(t ^ (t >>> 15), t | 1)
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  })
   opts.players.forEach((p, i) => {
     const def = fighterById(p.id)
     const size = p.giant ? 1.6 : def.big || 1
     m.fighters.push({
       i, def, size, giant: !!p.giant, human: !!p.human, cpu: p.cpu ?? 0, team: p.team ?? i, palette: p.palette || 0,
       x: stage.spawns[i], y: 0, vx: 0, vy: 0, kx: 0, ky: 0, facing: stage.spawns[i] > 0 ? -1 : 1,
-      grounded: true, ground: null, jumps: def.jumps || 1, meter: 0, techT: 0, cool: 0, stale: [], tired: 0, grabs: 0, flickX: 0, flickY: 0, lastX: 0, lastY: 0, launched: false, holding: null, heldBy: null, usedUp: false, state: 'idle', t: 0, move: null, moveName: '', charge: 0,
+      grounded: true, ground: null, jumps: def.jumps || 1, techT: 0, cool: 0, stale: [], tired: 0, grabs: 0, flickX: 0, flickY: 0, lastX: 0, lastY: 0, launched: false, holding: null, heldBy: null, usedUp: false, state: 'idle', t: 0, move: null, moveName: '', charge: 0,
       damage: 0, stocks: opts.stocks || 3, shield: 100, invuln: 60, hitlag: 0, stun: 0, hitDone: new Set(),
       buff: null, buffT: 0, carry: null, drop: 0, ledgeCool: 0, out: false, kos: 0, falls: 0, dealt: 0, lastHit: -1, flash: 0, combo: 0,
     })
@@ -40,9 +33,15 @@ export function makeMatch(opts) {
   return m
 }
 
+/** Chance comes from the seed kept in the match, never from the device. */
+function chance(m) {
+  let t = (m.seed = (m.seed + 0x6D2B79F5) >>> 0)
+  t = Math.imul(t ^ (t >>> 15), t | 1)
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+}
 const emit = (m, type, data) => m.events.push({ type, ...data })
 const maxJumps = f => f.def.jumps || 1
-const gain = (f, n) => { if (!(f.move && f.move.kind === 'super')) f.meter = Math.min(100, f.meter + n) }
 /** Let go of anyone this fighter is holding, and of anyone holding them. */
 function release(m, f) {
   if (f.holding != null) { const v = m.fighters[f.holding]; f.holding = null; if (v.state === 'grabbed') { v.heldBy = null; setState(v, 'air') } }
@@ -62,9 +61,9 @@ function chooseAttack(m, f, inp) {
     f.carry = null
     const up = inp.y < -0.5
     m.shots.push({ kind: 'bomb', owner: f.i, x: f.x + f.facing * 0.7, y: f.y + 1.5 * f.size, vx: up ? f.facing * 3 : f.facing * 15, vy: up ? 17 : 5, gravity: 30, size: 0.45, life: 150, dmg: 16, kb: 11, grow: 17, angle: 60, bounce: 0 })
-    emit(m, 'throw', { f: f.i }); startMove(m, f, { ...NORMALS.jab1, dmg: 0, r: 0, next: null, anim: 'throw' }, 'throw'); return
+    emit(m, 'throw', { f: f.i }); startMove(m, f, { ...f.def.moves.jab1, dmg: 0, r: 0, next: null, anim: 'throw' }, 'throw'); return
   }
-  if (inp.shield && f.grounded) return startMove(m, f, NORMALS.grab, 'grab')
+  if (inp.shield && f.grounded) return startMove(m, f, f.def.moves.grab, 'grab')
   if (f.buff === 'mallet') return startMove(m, f, NORMALS.mallet, 'mallet')
   const { x, y } = inp
   let name
@@ -80,7 +79,7 @@ function chooseAttack(m, f, inp) {
     else if (y > 0.5) name = hard || f.flickY > 0 ? 'down' : 'dtilt'
     else if (Math.abs(x) > 0.4) { f.facing = sign(x); name = f.state === 'run' && f.t > 14 ? 'dash' : hard || f.flickX > 0 ? 'side' : 'ftilt' } else name = 'jab1'
   }
-  startMove(m, f, NORMALS[name], name)
+  startMove(m, f, f.def.moves[name], name)
 }
 
 function chooseSpecial(m, f, inp) {
@@ -115,7 +114,7 @@ export function hurt(m, v, src, dir, owner, at) {
 
   if (v.state === 'shield' && v.t <= 6 && a && a !== v) {
     // A shield raised at the last instant turns the blow aside.
-    v.invuln = 14; setState(v, 'idle'); gain(v, 12)
+    v.invuln = 14; setState(v, 'idle')
     if (at.melee) { a.hitlag = 18; a.vx = -dir * 4 } else a.hitlag = 4
     emit(m, 'parry', { f: v.i, x: at.x, y: at.y })
     return 'parry'
@@ -138,8 +137,7 @@ export function hurt(m, v, src, dir, owner, at) {
   // Remembered so a knockout can be traced to the move that did it.
   v.lastMove = src.name || (owner < 0 ? 'hazard' : 'other')
   v.damage = Math.min(999, v.damage + dmg)
-  if (a && a !== v) { a.dealt += dmg; v.lastHit = a.i; gain(a, dmg * 0.3) }
-  gain(v, dmg * 0.22)
+  if (a && a !== v) { a.dealt += dmg; v.lastHit = a.i }
   v.flash = 8
   const resist = (v.buff === 'star' ? 1.5 : 1) * (v.giant ? 1.45 : 1) * (1 + v.def.weight) / 2
   // Launch grows with the victim's damage, more steeply for strong hits, so small ones stay combo starters.
@@ -147,7 +145,7 @@ export function hurt(m, v, src, dir, owner, at) {
   if (m.assist && v.human) speed *= 1 - 0.14 * m.assist
   // The more hurt the attacker, the harder they hit back.
   if (a) speed *= 1 + Math.min(0.16, a.damage * 0.0012)
-  const armored = v.state === 'attack' && v.move && (v.move.armor && speed < 20 || v.move.kind === 'super') || speed < (v.def.armor || 0)
+  const armored = v.state === 'attack' && v.move && v.move.armor && speed < 20 || speed < (v.def.armor || 0)
   const finisher = speed > 25 && v.damage > 80 && !armored
   const lag = finisher ? 24 : Math.min(14, 3 + dmg * 0.55) | 0
   if (finisher) emit(m, 'finisher', { x: at.x, y: at.y, f: v.i })
@@ -164,6 +162,9 @@ export function hurt(m, v, src, dir, owner, at) {
   if (v.ky > 0.5) { v.grounded = false; v.ground = null }
   v.facing = -dir
   release(m, v)
+  // Another hit before the last one wore off: that's a combo.
+  v.combo = v.state === 'hit' ? v.combo + 1 : 1
+  if (v.combo > 1) emit(m, 'combo', { f: v.i, a: owner, n: v.combo })
   setState(v, 'hit')
   v.stun = Math.round(8 + speed * 1.4)
   v.usedUp = false; v.usedSide = false; v.jumps = maxJumps(v)
@@ -193,7 +194,14 @@ function hitCircle(m, f, move, hx, hy, r, tag) {
     const back = move.angle > 90 && move.angle < 270
     const dir = move.both ? sign(v.x - f.x) : back ? -f.facing : (move.hx === 0 ? sign(v.x - f.x) : f.facing)
     const boost = f.charge > 0 ? 1 + f.charge / (move.kind === 'cleave' ? 60 : 90) : 1
-    const src = { ...move, name: f.moveName, dmg: move.dmg * boost, kb: move.kb * (1 + (boost - 1) * 0.8), grow: move.grow * (1 + (boost - 1) * 0.8), angle: back && !move.both ? 180 - move.angle : move.angle }
+    // A blade bites hardest at its tip.
+    let edge = 1
+    if (move.sweet) {
+      const far = Math.hypot(v.x - f.x, vy - f.y - f.size) >= Math.hypot(move.hx, move.hy - 1) * f.size * (f.def.reach || 1) * 0.92
+      edge = far ? 1.22 : 0.88
+      if (far && v.invuln <= 0) emit(m, 'sweet', { x: v.x, y: vy })
+    }
+    const src = { ...move, name: f.moveName, dmg: move.dmg * boost * edge, kb: move.kb * (1 + (boost - 1) * 0.8) * Math.sqrt(edge), grow: move.grow * (1 + (boost - 1) * 0.8), angle: back && !move.both ? 180 - move.angle : move.angle }
     hurt(m, v, src, dir, f.i, { x: (hx + v.x) / 2, y: (hy + vy) / 2, melee: true })
   }
 }
@@ -206,6 +214,7 @@ function runMove(m, f, inp) {
   if ((mv.kind === 'charge' || mv.kind === 'cleave') && f.t === mv.start - 2 && inp.special && f.charge < 70) {
     f.charge++
     if (f.charge % 10 === 1) emit(m, 'charging', { f: f.i })
+    if (mv.aim) f.aim = -inp.y
     if (inp.shieldP) setState(f, f.grounded ? 'idle' : 'air')
     return
   }
@@ -215,10 +224,13 @@ function runMove(m, f, inp) {
   if (mv.lunge && t === mv.start - 2 && f.grounded) f.vx = f.facing * mv.lunge
   if (mv.dive && t === mv.start && !f.grounded) f.vy = mv.dive
   const k = mv.kind
+  if (mv.arrow && t === mv.start) loose(m, f, mv)
+  if (t === mv.start && (mv.spell || mv.sweet)) emit(m, mv.spell ? 'spell' : 'slash', { f: f.i, x: f.x + f.facing * mv.hx * sz, y: f.y + mv.hy * f.size, r: mv.r * sz, anim: mv.anim })
   if (!k) {
     if (live && mv.r > 0) hitCircle(m, f, mv, f.x + f.facing * mv.hx * sz, f.y + mv.hy * f.size, mv.r * sz, 'n')
   } else if (k === 'lunge') {
     if (t === mv.start && mv.hop) { f.vy = mv.hop; f.grounded = false }
+    if (t === mv.start && mv.loose) loose(m, f, { dmg: 7, kb: 5, grow: 8, angle: 40, arrow: { speed: 20, vy: -5, gravity: 4, size: 0.24, kind: mv.shot } })
     if (live) { f.vx = f.facing * mv.speed; if (!f.grounded && !mv.hop) f.vy = 0; hitCircle(m, f, mv, f.x + f.facing * mv.hx * sz, f.y + mv.hy * f.size, mv.r * sz, 'l') }
     if (t === mv.start + mv.active) f.vx *= 0.25
   } else if (k === 'rise') {
@@ -266,8 +278,6 @@ function runMove(m, f, inp) {
   } else if (k === 'cleave') {
     if (t === mv.start) { if (f.grounded) f.vx = f.facing * 5; emit(m, 'cleave', { f: f.i, x: f.x + f.facing * 1.5, y: f.y + 1 }) }
     if (live) hitCircle(m, f, mv, f.x + f.facing * mv.hx * sz, f.y + mv.hy * f.size, mv.r * sz, 'v')
-  } else if (k === 'super') {
-    superMove(m, f, mv, t)
   } else if (k === 'spin') {
     if (live) {
       f.vx = inp.x * f.def.speed * 0.6; if (!f.grounded) f.vy = Math.max(f.vy, -3)
@@ -304,11 +314,11 @@ function runMove(m, f, inp) {
       const count = mv.count || 1
       for (let n = 0; n < count; n++) m.shots.push({
         kind: mv.shot || 'kite', owner: f.i, x: f.x + f.facing * 0.9 * f.size, y: f.y + 1.2 * f.size + n * 0.25,
-        vx: f.facing * (k === 'boomerang' ? 21 : mv.speed * (1 - n * 0.18)), vy: (mv.lift || 0) + n * 1.2, gravity: mv.gravity || 0,
+        vx: f.facing * (k === 'boomerang' ? 21 : mv.speed * (1 - n * 0.18)), vy: (mv.lift || 0) + n * 1.2 + (mv.aim ? (f.aim || 0) * mv.speed * 0.45 : 0), gravity: mv.gravity || 0,
         from: f.moveName, name: f.moveName, size: (mv.size || 0.55) * (1 + (power - 1) * 0.7), life: mv.life || 100, dmg: mv.dmg * power, kb: mv.kb * (1 + (power - 1) * 0.5), grow: mv.grow * (1 + (power - 1) * 0.4), boom: mv.boom, angle: mv.angle, bounce: mv.bounce || 0, back: k === 'boomerang', age: 0, hit: new Set(),
       })
       emit(m, 'shoot', { f: f.i, kind: mv.shot || 'kite' })
-      f.charge = 0
+      f.charge = 0; f.aim = 0
     }
   } else if (k === 'mine') {
     if (t === mv.start) {
@@ -318,11 +328,25 @@ function runMove(m, f, inp) {
     }
   }
   if (f.moveName === 'neutral') f.cool = Math.max(f.cool, 40)
-  if (mv.next && f.queued && t >= mv.start + mv.active + 2) return startMove(m, f, NORMALS[mv.next], mv.next)
+  if (mv.next && f.queued && t >= mv.start + mv.active + 2) return startMove(m, f, f.def.moves[mv.next], mv.next)
   if (t >= mv.start + mv.active + mv.rec + (f.moveName === 'neutral' ? 9 : 0)) {
     if (f.moveName === 'neutral') f.cool = mv.kind === 'boomerang' ? 60 : mv.kind === 'counter' ? 45 : 55
     setState(f, f.grounded ? 'idle' : 'air')
   }
+}
+
+/** An archer's arrow from an ordinary attack. Holding the smash makes it faster and harder. */
+function loose(m, f, mv) {
+  const a = mv.arrow
+  if (m.shots.filter(s => s.owner === f.i && s.from === 'arrow').length >= 2) return
+  const power = 1 + f.charge / 80
+  m.shots.push({
+    kind: a.kind || 'arrow', from: 'arrow', name: f.moveName, owner: f.i, x: f.x + f.facing * 0.9 * f.size, y: f.y + 1.2 * f.size,
+    vx: f.facing * a.speed * (1 + (power - 1) * 0.5), vy: a.vy, gravity: a.gravity, size: a.size, life: 55,
+    dmg: mv.dmg * power, kb: mv.kb * (1 + (power - 1) * 0.6), grow: mv.grow * (1 + (power - 1) * 0.5), angle: mv.angle, bounce: 0, age: 0, hit: new Set(),
+  })
+  emit(m, 'shoot', { f: f.i, kind: a.kind || 'arrow' })
+  f.charge = 0
 }
 
 /** Spinning rises hit several times, then throw with the last one. */
@@ -330,49 +354,6 @@ function multi(m, f, mv, t, sz, hy) {
   if (!mv.every) return hitCircle(m, f, mv, f.x, f.y + 1.6 * f.size, 1.1 * sz, 'r')
   const n = ((t - mv.start) / mv.every) | 0, last = t >= mv.start + mv.active - mv.every
   hitCircle(m, f, last ? { ...mv, dmg: mv.dmg * 2.2, kb: 9, grow: 12 } : { ...mv, grow: 0, kb: 4, angle: 88 }, f.x, f.y + hy * f.size, 1.3 * sz, 'r' + n + ':')
-}
-
-const foesOf = (m, f) => m.fighters.filter(v => v.team !== f.team && !v.out && v.state !== 'dead')
-
-/** The Ruckus Burst: one big move per fighter, in four styles. */
-function superMove(m, f, mv, t) {
-  const age = t - mv.start, live = age >= 0 && age < mv.active, last = age >= mv.active - 8
-  f.invuln = Math.max(f.invuln, 2)
-  if (age < 0) { f.vx *= 0.8; f.vy = 0; if (t % 5 === 0) emit(m, 'gather', { f: f.i }); return }
-  const strike = (v, src, dir) => { v.invuln = 0; if (v.state === 'shield') v.shield = Math.min(v.shield, 20); hurt(m, v, src, dir, f.i, { x: v.x, y: v.y + v.size }) }
-  const tick = { name: 'super', dmg: 2, kb: 2.5, grow: 0, angle: 80 }, end = { name: 'super', dmg: 8, kb: 11, grow: 11, angle: 45 }
-  if (f.def.super !== 'rush') { f.vx = 0; f.vy = 0 }
-  if (f.def.super === 'beam') {
-    if (age === 0) emit(m, 'beam', { f: f.i, x: f.x, y: f.y + 1.1 * f.size, dir: f.facing, life: mv.active / 60 })
-    if (live && age % 7 === 0) for (const v of foesOf(m, f)) if ((v.x - f.x) * f.facing > 0 && Math.abs(v.y + v.size - f.y - 1.1 * f.size) < 2.4) strike(v, last ? end : { ...tick, angle: 30 }, f.facing)
-  } else if (f.def.super === 'storm') {
-    if (live && age % 9 === 0) {
-      const foes = foesOf(m, f)
-      for (const v of last ? foes : [foes[(age / 9 | 0) % foes.length]]) if (v) { emit(m, 'strike', { x: v.x, y: v.y, f: f.i }); strike(v, last ? { ...end, angle: 70 } : { ...tick, dmg: 4 }, sign(v.x - f.x)) }
-    }
-  } else if (f.def.super === 'quake') {
-    if (age === 0) {
-      emit(m, 'quake', { f: f.i, x: f.x, y: f.y })
-      for (const v of foesOf(m, f)) if (v.grounded || v.state === 'ledge' || Math.hypot(v.x - f.x, v.y - f.y) < 7) strike(v, { name: 'super', dmg: 22, kb: 11, grow: 11, angle: 80 }, sign(v.x - f.x))
-    }
-  } else {
-    // Rush: chase the nearest rival and cut them again and again.
-    const foes = foesOf(m, f).sort((a, b) => Math.abs(a.x - f.x) + Math.abs(a.y - f.y) - Math.abs(b.x - f.x) - Math.abs(b.y - f.y))
-    const v = foes[0]
-    if (live && v) {
-      f.facing = sign(v.x - f.x)
-      f.x += (v.x - f.facing * 1.1 - f.x) * 0.3; f.y += (v.y - f.y) * 0.3; f.grounded = false; f.ground = null
-      if (age % 6 === 0 && Math.abs(v.x - f.x) < 3 && Math.abs(v.y - f.y) < 3) { emit(m, 'cleave', { f: f.i, x: v.x, y: v.y + 1 }); strike(v, last ? end : tick, f.facing) }
-    }
-  }
-}
-
-function startSuper(m, f) {
-  f.meter = 0; f.kx = f.ky = 0; f.fast = false
-  release(m, f)
-  const kind = f.def.super
-  startMove(m, f, { kind: 'super', anim: kind === 'quake' ? 'slam' : kind === 'rush' ? 'dashstrike' : 'cast', start: kind === 'quake' ? 40 : 32, active: kind === 'quake' ? 8 : kind === 'rush' ? 54 : 66, rec: 22, dmg: 28, kb: 12, grow: 14, angle: 45, hx: 0, hy: 1, r: 2 }, 'super')
-  emit(m, 'super', { f: f.i, name: f.def.superName })
 }
 
 function land(m, f, p) {
@@ -427,7 +408,6 @@ function jump(m, f, air) {
 function control(m, f, inp) {
   const def = f.def, ice = m.stage.ice && f.grounded
   const s = f.state
-  if (inp.burstP && f.meter >= 100 && (s === 'idle' || s === 'run' || s === 'air' || s === 'shield')) return startSuper(m, f)
   if (s === 'grabbed') {
     f.t++
     const a = m.fighters[f.heldBy]
@@ -452,7 +432,7 @@ function control(m, f, inp) {
       setState(f, 'lag'); f.stun = 16
       hurt(m, v, th, dir === 'back' ? -f.facing : f.facing, f.i, { x: v.x, y: v.y + 1 })
       emit(m, 'throw', { f: f.i })
-    } else if (inp.attackP && !f.pummel) { f.pummel = 14; v.damage += 2.5; v.flash = 5; gain(f, 2); emit(m, 'pummel', { f: v.i, x: v.x, y: v.y + 1 }) }
+    } else if (inp.attackP && !f.pummel) { f.pummel = 14; v.damage += 2.5; v.flash = 5; emit(m, 'pummel', { f: v.i, x: v.x, y: v.y + 1 }) }
     if (f.pummel) f.pummel--
     return
   }
@@ -488,7 +468,8 @@ function control(m, f, inp) {
     const toward = inp.x * -side > 0.5
     if (f.t > 8 && inp.shieldP) { f.x = p.x + side * (p.w / 2 - 0.8); f.y = p.y; f.grounded = true; f.ground = p; f.dodgeDir = -side; f.air = false; setState(f, 'dodge'); f.invuln = 24; emit(m, 'dodge', { f: f.i }) } else if (f.t > 6 && (inp.jumpP || inp.y < -0.6)) { f.ledgeCool = 40; f.y = p.y - 0.6; jump(m, f, false); f.vx = -side * 3 } else if (f.t > 8 && (toward || inp.attackP || inp.shieldP)) {
       f.x = p.x + side * (p.w / 2 - 0.8); f.y = p.y; f.grounded = true; f.ground = p; f.invuln = 20; setState(f, 'idle')
-      if (inp.attackP) startMove(m, f, NORMALS.dash, 'dash')
+      // Attack from the ledge: climb up swinging.
+      if (inp.attackP) startMove(m, f, f.def.moves.ledge, 'ledge')
     } else if (inp.y > 0.6 || inp.x * side > 0.6 || f.t > 260) { f.ledgeCool = 30; setState(f, 'air') }
     return
   }
@@ -500,7 +481,7 @@ function control(m, f, inp) {
     f.vx *= 0.82
     f.shield -= 0.24
     if (f.stun > 0) { f.stun--; return }
-    if (inp.attackP) return startMove(m, f, NORMALS.grab, 'grab')
+    if (inp.attackP) return startMove(m, f, f.def.moves.grab, 'grab')
     if (inp.jumpP) return jump(m, f, false)
     if (Math.abs(inp.x) > 0.7) { dodge(m, f, sign(inp.x), false, 18); return }
     if (inp.y > 0.7) { dodge(m, f, 0, false, 20); return }
@@ -516,6 +497,8 @@ function control(m, f, inp) {
     return
   }
   // idle, run, air
+  // A computer player can turn on the spot as it presses.
+  if (inp.face) f.facing = inp.face
   if (inp.attackP) return chooseAttack(m, f, inp)
   if (inp.specialP) return chooseSpecial(m, f, inp)
   if (f.grounded) {
@@ -584,7 +567,7 @@ function ko(m, f) {
   f.lastHit = -1
   if (!m.endless) f.stocks--
   release(m, f)
-  setState(f, 'dead'); f.stun = 70; f.meter *= 0.6; f.buff = null; f.carry = null; f.vx = f.vy = f.kx = f.ky = 0
+  setState(f, 'dead'); f.stun = 70; f.buff = null; f.carry = null; f.vx = f.vy = f.kx = f.ky = 0
   if (f.stocks <= 0) { f.out = true; emit(m, 'out', { f: f.i }) }
 }
 
@@ -600,10 +583,10 @@ const ITEM_KINDS = ['apple', 'apple', 'bomb', 'bomb', 'mallet', 'star']
 
 function items(m) {
   if (m.itemsOn && --m.nextItem <= 0) {
-    m.nextItem = 480 + (m.rand() * 420 | 0)
+    m.nextItem = 480 + (chance(m) * 420 | 0)
     if (m.items.length < 2) {
-      const p = m.platforms[m.rand() * m.platforms.length | 0]
-      const it = { kind: ITEM_KINDS[m.rand() * ITEM_KINDS.length | 0], x: p.x + (m.rand() - 0.5) * p.w * 0.8, y: 13, vy: 0, t: 0, life: 900 }
+      const p = m.platforms[chance(m) * m.platforms.length | 0]
+      const it = { kind: ITEM_KINDS[chance(m) * ITEM_KINDS.length | 0], x: p.x + (chance(m) - 0.5) * p.w * 0.8, y: 13, vy: 0, t: 0, life: 900 }
       m.items.push(it); emit(m, 'item', { x: it.x, y: it.y, kind: it.kind })
     }
   }
@@ -740,4 +723,27 @@ export function step(m, inputs) {
       emit(m, 'over', { winner: m.winner })
     }
   }
+}
+
+// ---- sending a match to another device (online play: the host's state wins).
+const SETS = ['hitDone', 'hit']
+/** A match as plain JSON: things that point at each other become names and numbers. */
+export function packMatch(m) {
+  return JSON.stringify({ ...m, events: [], stage: m.stage.id }, function (key, value) {
+    if (value instanceof Set) return { set: [...value] }
+    if (key === 'def') return value.id
+    if (key === 'ground') return value ? m.platforms.indexOf(value) : null
+    if (key === 'ledge' && value && value.p) return { p: m.platforms.indexOf(value.p), side: value.side }
+    return value
+  })
+}
+export function unpackMatch(text) {
+  const m = JSON.parse(text, (key, value) => value && value.set && SETS.includes(key) ? new Set(value.set) : value)
+  m.stage = stageById(m.stage)
+  for (const f of m.fighters) {
+    f.def = fighterById(f.def)
+    f.ground = f.ground == null ? null : m.platforms[f.ground]
+    if (f.ledge) f.ledge = { p: m.platforms[f.ledge.p], side: f.ledge.side }
+  }
+  return m
 }
