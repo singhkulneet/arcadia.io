@@ -123,6 +123,23 @@ test('the list can be narrowed, and a long list still works', async () => {
   assert.deepEqual(errors, []); await ctx.close()
 })
 
+test('code hidden in a tampered save does not run', async () => {
+  const { ctx, page } = await open(FILE)
+  const evil = '<img src=x onerror="window.pwned=1"><svg onload="window.pwned=1"></svg>'
+  await page.evaluate(evil => {
+    const data = { cash: evil, car: 'kestrel', owned: { kestrel: true }, up: {}, paint: {}, glow: {}, done: {}, best: {} }
+    __shell.S.writeSave('neon-apex', 'auto', { data, summary: evil, name: evil })
+    __shell.S.writeSave('neon-apex', '1', { data, summary: evil, name: evil })
+  }, evil)
+  await page.reload()
+  await page.click('[data-id=neon-apex].window'); await page.waitForFunction(() => window.__shell.session && window.__shell.session.running, null, { timeout: 60000 })
+  await page.keyboard.press('Escape'); await page.click('text=Save to a slot'); await page.waitForTimeout(200)
+  assert.equal(await page.evaluate(() => window.pwned), undefined)
+  // The page's own policy is what stops it, so check that directly too.
+  assert.equal(await page.evaluate(async evil => { document.body.insertAdjacentHTML('beforeend', evil); await new Promise(r => setTimeout(r, 200)); return window.pwned }, evil), undefined)
+  await ctx.close()
+})
+
 test('touch buttons and stick drive the game', async () => {
   const { ctx, page } = await open(FILE, { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true })
   await page.tap('.window:last-child'); await page.tap('.big'); await page.waitForFunction(() => window.__shell.session && window.__shell.session.running)

@@ -56,7 +56,9 @@ const script = js.outputFiles[0].text.replace(/<\/script/gi, '<\\/script').repla
 const style = css.outputFiles[0].text
 const template = await readFile('src/index.html', 'utf8')
 const fill = (head, csp) => template.replace('%HEAD%', () => head).replace('%CSP%', () => csp).replace('%STYLE%', () => style).replace('%SCRIPT%', () => script)
-const csp = extra => `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src data: blob: ${extra}; media-src data: blob:; connect-src https://api.github.com ${extra}; worker-src ${extra || "'none'"}; manifest-src ${extra || "'none'"}; base-uri 'none'; form-action 'none'`
+// Only this exact script may run. If markup from a tampered save file ever reached the page, its code would be refused.
+const scriptHash = `'sha256-${createHash('sha256').update(script).digest('base64')}'`
+const csp = extra => `default-src 'none'; script-src ${scriptHash}; style-src 'unsafe-inline'; font-src data:; img-src data: blob: ${extra}; media-src data: blob:; connect-src https://api.github.com ${extra}; worker-src ${extra || "'none'"}; manifest-src ${extra || "'none'"}; base-uri 'none'; form-action 'none'`
 
 await mkdir('dist', { recursive: true })
 const single = fill('', csp(''))
