@@ -24,7 +24,7 @@ const shortFuse = {
       holder = (holder + 1) % env.players.length; lock = [1, 1.4, 1.8][lv]; show(); env.sound('whoosh', { volume: 0.5 })
     })
     show()
-    title.style.cssText = 'margin-bottom:auto;padding:6px 16px;border-radius:99px;background:rgba(38,20,42,.9)'
+    title.style.cssText = 'margin:max(44px,7vh) 0 auto;padding:6px 16px;border-radius:99px;background:rgba(38,20,42,.9)'
     env.layout({ left: [who, h('p.soft', 'is holding the lantern')], mid: [title], right: [pass] })
     return {
       moving: true,
@@ -229,7 +229,7 @@ const straightFace = {
     function look() {
       env.sound('click')
       step(h('p.soft', 'Your card (1 to ' + max + ')'), h('div.secret', String(card)), h('p', 'Say any number out loud, then tap it. Truth or lie, keep a straight face.'),
-        h('div.chips', Array.from({ length: max }, (_, i) => env.plainTap(h('button', String(i + 1)), () => say(i + 1)))))
+        h('div.picks', Array.from({ length: max }, (_, i) => env.plainTap(h('button', String(i + 1)), () => say(i + 1)))))
     }
     function say(v) {
       claim = v; env.sound('confirm')

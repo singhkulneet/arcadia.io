@@ -98,15 +98,20 @@ export default {
         return b
       })
       const lengths = LENGTHS.map(([n, label]) => h('button', { 'aria-pressed': String(data.length === n), onclick(e) { data.length = n; for (const b of lengths) b.setAttribute('aria-pressed', String(b === e.currentTarget)); ctx.audio.play('click') } }, label))
+      // The list scrolls on small screens and the start buttons stay put below it, so nothing hides behind them.
       card(
-        h('div', h('h2', 'Last Straw'), h('p.soft', 'Pass the phone. Every round, someone comes up short.')),
-        m ? h('button.go', { 'data-first': true, onclick: () => { ctx.audio.play('confirm'); intro() } }, `Carry on: round ${m.round + 1} with ${m.players.join(', ')}`) : null,
-        h('div.stepper', h('button', { 'aria-label': 'Fewer players', onclick: () => change(-1) }, '−'), count, h('button', { 'aria-label': 'More players', onclick: () => change(1) }, '+')),
-        names,
-        h('label.wide', h('span.soft', 'The loser of each round…'), h('input', { type: 'text', value: data.penalty, maxLength: 60, placeholder: DEFAULT_PENALTY + ' (write your own house rule)', oninput(e) { data.penalty = e.target.value } })),
-        h('div.chips', lengths), h('p.soft', 'Mini-games'), h('div.chips', toggles),
-        h('div.startbar', h('button.go.start', { 'data-first': m ? null : true, onclick: newMatch }, m ? 'Start a new match' : 'Start')),
+        h('div.scroll',
+          h('div.title', h('h2', 'Last Straw'), h('p.soft', 'Pass the phone. Every round, someone comes up short.')),
+          h('div.col',
+            h('div.stepper', h('button', { 'aria-label': 'Fewer players', onclick: () => change(-1) }, '−'), count, h('button', { 'aria-label': 'More players', onclick: () => change(1) }, '+')),
+            names,
+            h('label.house', h('span.soft', 'The loser of each round…'), h('input', { type: 'text', value: data.penalty, maxLength: 60, placeholder: DEFAULT_PENALTY, oninput(e) { data.penalty = e.target.value } }))),
+          h('div.col', h('p.soft', 'Rounds'), h('div.picks', lengths), h('p.soft', 'Mini-games (tap to leave one out)'), h('div.picks', toggles))),
+        h('div.startbar',
+          m ? h('button.go', { 'data-first': true, onclick: () => { ctx.audio.play('confirm'); intro() } }, `Carry on: round ${m.round + 1} with ${m.players.join(', ')}`) : null,
+          h('button.go.start', { 'data-first': m ? null : true, onclick: newMatch }, m ? 'Start a new match' : 'Start')),
       )
+      root.firstChild.classList.add('setup')
     }
 
     function newMatch() {
