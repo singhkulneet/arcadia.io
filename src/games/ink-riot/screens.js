@@ -19,7 +19,8 @@ const CSS = `
 .ik .ik-btn:disabled { opacity:.38; }
 .ik .ik-card { width:min(29vw, 220px); min-height:112px; display:grid; gap:4px; align-content:center; text-align:center; border-bottom-width:6px; }
 .ik .ik-card b { font-size:clamp(19px, 3.4vmin, 26px); } .ik .ik-card span { font-size:12px; opacity:.8; font-weight:500; }
-.ik-pages { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px; width:min(640px, 100%); }
+.ik-pages { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px; width:min(640px, 100% - 104px); }
+@media (max-width:520px) { .ik-pages { width:100%; } }
 @media (min-width:720px) { .ik-pages { grid-template-columns:repeat(4, minmax(0, 1fr)); width:min(820px, 100%); } }
 .ik .ik-page { display:grid; gap:2px; text-align:left; padding:6px 10px; font-size:14px; line-height:1.2; } .ik .ik-page i { font-style:normal; color:#ffd23f; letter-spacing:2px; font-size:13px; }
 .ik .ik-page.boss { border-color:#ff6b5e99; }

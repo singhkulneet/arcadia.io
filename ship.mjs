@@ -21,6 +21,8 @@ if (shared || touched.length) {
   console.log(shared ? 'Shared code changed: running the quality gate on every game' : 'Running the quality gate on ' + touched.join(', '))
   execFileSync('node', ['build.mjs', '--dev'], { stdio: 'inherit' })
   try { execFileSync('node', ['gate.mjs', ...(shared ? [] : touched)], { stdio: 'inherit' }) } catch (e) { console.error('The quality gate failed, so nothing was released. Fix what it reports, or run `npm run gate -- <id>` to see it again.'); process.exit(1) }
+  // Then the fit check walks the menus of the touched games at seven screen sizes: nothing may be off screen, cut off or overlapping.
+  if (touched.length) try { execFileSync('node', ['test/fit-games.mjs', ...touched], { stdio: 'inherit' }) } catch (e) { console.error('The fit check failed, so nothing was released. Run `npm run fit -- <id>` to see it again.'); process.exit(1) }
 }
 
 for (let i = 0; i < 6; i++) {

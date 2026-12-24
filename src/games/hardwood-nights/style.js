@@ -57,5 +57,7 @@ export const CSS = `
 .hn-bar i{display:block;height:100%;background:#5ee07a;transform-origin:left}
 .hn-score{font-size:clamp(28px,10vh,60px);font-weight:900;font-style:italic;line-height:1.1}
 @keyframes hn-slam{from{transform:scale(2);opacity:0}}
-@media (max-width:700px){.hn-teams{grid-template-columns:repeat(2,minmax(0,1fr))}.hn-screen.side>*{max-width:70%}}
+@media (max-height:430px){.hn-screen{gap:6px;padding-top:calc(8px + var(--st,0px));padding-bottom:calc(6px + var(--sb,0px))}.hn-screen p{font-size:13px;line-height:1.3}.hn-screen button{min-height:38px;padding-block:4px}.hn-col{gap:5px}.hn-teams~.hn-col{flex-flow:row wrap;gap:5px 16px;align-items:center}.hn-screen .hn-teams button{padding:3px 8px;font-size:12px}}
+@media (max-width:700px) and (min-height:431px){.hn-teams{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:700px){.hn-screen.side>*{max-width:70%}}
 `

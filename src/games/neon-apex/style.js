@@ -35,7 +35,10 @@ export const CSS = `
 .na-cash{color:#ffd319;font-weight:700}
 .na-grid{display:grid;gap:10px;grid-template-columns:1fr}
 @media (max-height:520px){
-  .na-screen{gap:6px}
+  .na-screen{gap:6px;padding-bottom:calc(6px + var(--sb,0px))}
+  .na-screen>*{max-width:min(600px,100% - 56px)}
+  .na-screen p{font-size:13px;line-height:1.3}
+  .na-screen h2{margin:0;font-size:16px}
   .na-screen h1{font-size:24px}
   .na-screen button{padding:5px 12px;min-height:40px}
   .na-grid{grid-template-columns:1fr 1fr;gap:6px}

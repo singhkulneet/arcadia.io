@@ -18,7 +18,7 @@ every push and stops it if it finds one. Don't bypass it with `--no-verify`.
 ## Quality gate
 
 Nothing reaches the site without passing it. `npm run ship` runs it for every game your change touches (all games if shared code
-changed) and stops if it fails. Run it yourself with `npm run gate -- <id>`.
+changed) and stops if it fails. Run it yourself with `npm run gate -- <id>`. For the touched games it then runs the fit check (`npm run fit -- <id>`, see "Everything has to fit").
 
 - The shared part, `test/gate.mjs`, needs nothing from a game. It opens the game at iPhone sideways, iPhone upright (if `orientation`
   allows), Android sideways and computer sizes, takes the default button on each menu until play starts, mashes the controls with real
@@ -75,7 +75,7 @@ makes `src/games/my-game/` with a small game that already runs. Every folder wit
   upright between two people, where the far half is turned around and "up" on its stick is away from that player.
 - `pause: 'side'` on a control set moves the pause button to the middle of the right edge. The default is the top right corner.
 - Up to four controllers: `pad`, `pad2`, `pad3`, `pad4` on actions and axes. `input.padCount` says how many are connected.
-- The version line shows by itself whenever the current control set has `ui: true`. Keep the bottom 18 px of your menus clear.
+- The version line shows by itself whenever the current control set has `ui: true`. In those sets `ctx.ui` ends above it, and `--sb` is 0 inside.
 
 ## A game module: `src/games/<id>/index.js`
 
@@ -216,6 +216,17 @@ Pad names: `A B X Y LB RB LT RT BACK L3 R3 UP DOWN LEFT RIGHT`, axes `LX LY RX R
   loops a song, crossfading from the previous one; `audio.song(null)` stops. `audio.intensity(0..1)` opens the music filter.
 
 `audio.ctx` is null until the first tap or key press, so guard for it. In a session started from the menu it always exists.
+
+## Everything has to fit
+
+The owner plays on an iPhone, upright and sideways, and asked that nothing is ever cut off. After `npm run dev`:
+
+- `npm run fit my-game` opens your game at phone, tablet-window and desktop sizes with the notch and home bar in place, presses its way through
+  the menus, and lists text and buttons that are off the screen, cut off or covered by another button. It has to say `ok` before you ship.
+  It can't read what is drawn on a canvas, so look at screenshots too: `SHOTS=1` puts them in `/tmp`.
+- `test/fit.test.mjs` does the same for Arcadia's own menus, as part of `npm test`.
+- The usual causes: a grid without `minmax(0, 1fr)` (one long line then widens the whole panel), padding that ignores `--st --sr --sb --sl`,
+  and a sticky footer over a list. Put the list in its own scrolling box above the footer.
 
 ## Saves
 

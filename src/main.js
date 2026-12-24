@@ -21,6 +21,13 @@ const gameIds = catalog.map(g => g.id)
 const sync = new Sync(gameIds)
 const input = new Input()
 document.documentElement.dataset.input = input.device
+/** Home Screen apps on iOS 27 may open shorter than the screen (WebKit bug 313800). */
+function findStrip() {
+  const sideways = innerWidth > innerHeight, full = sideways ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height)
+  document.documentElement.toggleAttribute('data-strip', navigator.standalone === true && full - innerHeight > 30)
+}
+findStrip()
+window.addEventListener('resize', findStrip)
 let session = null, menu = null, baseLayer = null
 let selected = null // the game whose panel is open, if any
 let filter = 'all'
@@ -37,7 +44,7 @@ const ICONS = {
 
 function buildMenu() {
   const windows = h('div.windows', { role: 'group', 'aria-label': 'Games' })
-  const chips = h('div.chips', { role: 'group', 'aria-label': 'Show' })
+  const chips = h('div.chips', { role: 'group', 'aria-label': 'Show', 'data-swipe': '' })
   const info = h('div.info')
   const signs = h('div.signs')
 
@@ -69,12 +76,14 @@ function buildMenu() {
     showEdges()
   }
 
-  /** Fades whichever end of the category row has more to scroll to. */
+  /** Fades the ends of the list and of the category row that have more to scroll to. */
   const showEdges = () => {
+    windows.classList.toggle('more-above', windows.scrollTop > 6)
+    windows.classList.toggle('more-below', windows.scrollTop < windows.scrollHeight - windows.clientHeight - 16)
     chips.classList.toggle('more-left', chips.scrollLeft > 4)
     chips.classList.toggle('more-right', chips.scrollLeft < chips.scrollWidth - chips.clientWidth - 4)
   }
-  chips.onscroll = showEdges
+  chips.onscroll = windows.onscroll = showEdges
   chips.onwheel = e => { if (chips.scrollWidth > chips.clientWidth && !e.deltaX) { chips.scrollLeft += e.deltaY; e.preventDefault() } }
 
   const select = g => {
@@ -84,6 +93,7 @@ function buildMenu() {
     drawInfo()
     const tile = g && windows.querySelector('[aria-pressed=true]')
     if (tile) tile.scrollIntoView({ block: 'nearest' }) // the panel may just have covered it
+    showEdges()
   }
 
   /** With no game chosen: carry on where you were, and today's challenges. Upright phones show only the games. */
@@ -108,7 +118,7 @@ function buildMenu() {
         h('button.heart', { 'aria-pressed': String(fav), 'aria-label': fav ? 'Remove from favorites' : 'Add to favorites', html: ICONS.heart, onclick() { audio.play('click'); setFavorite(g.id, !fav); drawWindows(); drawInfo(); const again = info.querySelector('.heart'); if (again) again.focus({ preventScroll: true }) } }),
         h('button', { 'aria-label': 'Close', onclick() { audio.play('back'); unselect() } }, '✕')),
       h('span.frame.hero', h('span.view', { html: g.art })),
-      h('div.about', h('p.kind', `${g.kind} · ${playersText(g)}`), h('h2', g.title), h('p', g.text)),
+      h('div.about', h('h2', g.title), h('p.kind', `${g.kind} · ${playersText(g)}`), h('p', g.text)),
       ...g.ready ? [
         h('div.actions',
           save ? h('button.primary.big', { onclick: play }, h('b', 'Continue'), h('span', saveLine(save))) : h('button.primary.big', { onclick: () => start(g.id, null) }, h('b', 'Play')),
@@ -379,7 +389,7 @@ if (!followAddress()) welcome(gameIds)
 
 if (__DEV__) {
   window.__shell = {
-    get session() { return session }, profile, sync, S, input, audio, start,
+    get session() { return session }, openInstall, profile, sync, S, input, audio, start,
     step(n = 1) { session.stopLoop(); for (let i = 0; i < n; i++) session.step(); session.instance.render(0, n / 60) },
     press(action, on) { input.touchPress(action, on) },
   }

@@ -62,5 +62,5 @@ export const CSS = `
 .ic-table td{padding:3px 14px 3px 0;border-bottom:1px solid rgba(255,255,255,.14);vertical-align:top}
 .ic-screen.wide>*{max-width:760px}
 .ic-screen.wide{background:rgba(12,6,28,.93)}
-@media (max-height:430px){.ic-screen{gap:6px}.ic-screen p{font-size:12.5px}.ic-screen button{min-height:38px;padding:5px 12px}}
+@media (max-height:430px){.ic-screen{gap:5px;padding-top:calc(8px + var(--st,0px));padding-bottom:calc(6px + var(--sb,0px))}.ic-row{gap:6px}.ic-stats{font-size:11px;gap:0 8px;grid-template-columns:repeat(3,auto 1fr);max-width:none}.ic-screen p{font-size:12.5px}.ic-screen button{min-height:38px;padding:5px 12px}.ic-screen .ic-swatch{min-height:36px;padding:3px 8px;font-size:11px}.ic-screen:not(.wide)>.ic-row{max-width:min(560px,80%)}}
 `
