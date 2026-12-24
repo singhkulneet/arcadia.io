@@ -18,7 +18,7 @@ every push and stops it if it finds one. Don't bypass it with `--no-verify`.
 ## Quality gate
 
 Nothing reaches the site without passing it. `npm run ship` runs it for every game your change touches (all games if shared code
-changed) and stops if it fails. Run it yourself with `npm run gate -- <id>`.
+changed) and stops if it fails. Run it yourself with `npm run gate -- <id>`. For the touched games it then runs the fit check (`npm run fit -- <id>`, see "Everything has to fit").
 
 - The shared part, `test/gate.mjs`, needs nothing from a game. It opens the game at iPhone sideways, iPhone upright (if `orientation`
   allows), Android sideways and computer sizes, takes the default button on each menu until play starts, mashes the controls with real
