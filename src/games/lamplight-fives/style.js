@@ -40,6 +40,11 @@ export const CSS = `
 .lf-col{display:flex;flex-direction:column;gap:7px}
 .lf-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .lf-row.tight button{min-width:44px;text-align:center;padding:8px 10px}
+.lf-row.len button{min-width:52px;padding:8px 6px;font-size:13px}
+.lf-squad{display:grid;grid-template-columns:minmax(120px,1.4fr) repeat(4,minmax(0,1fr));gap:6px 8px;align-items:center;max-width:760px}
+.lf-squad p b{display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.lf-squad p small{font-size:11px;opacity:.75}
+.lf-squad button{min-height:42px;padding:3px 8px;font-size:13px}
+.lf-squad .lf-bar{display:block;width:100%;margin:3px 0 0}
 .lf-pick{display:flex;align-items:center;gap:10px}
 .lf-pick canvas{width:64px;height:64px;flex:none}
 .lf-pick div{min-width:0}.lf-pick b{display:block;font-size:17px}.lf-pick small{display:block;font-size:12px;opacity:.8}
@@ -52,8 +57,8 @@ export const CSS = `
 .lf-table tr.me td{color:#ffd76a;font-weight:800}
 .lf-table tr.line td{border-top:1px dashed rgba(255,255,255,.3)}
 .lf-table i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
-.lf-final{display:flex;align-items:center;gap:16px;font-size:clamp(30px,10vh,60px);font-weight:900}
-.lf-final canvas{width:clamp(44px,13vh,76px);height:clamp(44px,13vh,76px)}
+.lf-final{display:flex;align-items:center;gap:16px;font-size:clamp(28px,9vh,60px);font-weight:900}
+.lf-final canvas{width:clamp(40px,11vh,76px);height:clamp(40px,11vh,76px);display:block;margin:auto}
 .lf-final small{font-size:13px;font-weight:700;display:block;text-align:center;opacity:.85}
 .lf-stats{display:grid;grid-template-columns:auto auto auto;gap:2px 16px;font-size:13px;justify-content:start}
 .lf-stats span:nth-child(3n+2){text-align:center;opacity:.75}.lf-stats span:nth-child(3n){text-align:left}.lf-stats span:nth-child(3n+1){text-align:right}

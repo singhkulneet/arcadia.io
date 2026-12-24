@@ -79,7 +79,7 @@ export class View {
     const pg = new THREE.BufferGeometry()
     pg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAX_BITS * 3), 3))
     pg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(MAX_BITS * 3), 3))
-    this.points = new THREE.Points(pg, new THREE.PointsMaterial({ size: 0.2, map: this.spark, vertexColors: true, transparent: true, depthWrite: false, toneMapped: false }))
+    this.points = new THREE.Points(pg, new THREE.PointsMaterial({ size: 0.3, map: this.spark, vertexColors: true, transparent: true, depthWrite: false, toneMapped: false }))
     this.points.frustumCulled = false; this.points.renderOrder = 5
     this.scene.add(this.points)
 

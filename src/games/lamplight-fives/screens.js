@@ -27,12 +27,12 @@ export function createScreens(root, api) {
   const bar = v => { const i = el('i'); i.style.width = `${Math.max(0, Math.min(100, (v - 40) / 55 * 100))}%`; return el('span.lf-bar', i) }
   const teamCard = (t, boosts) => el('div.lf-pick', crestCanvas(t), el('div', el('b', fullName(t)), el('small', `${t.ground} · rated ${teamRating(t.id, boosts)}`)))
   const cycle = (id, step) => TEAMS[(TEAMS.findIndex(t => t.id === id) + step + TEAMS.length) % TEAMS.length].id
-  const lengthRow = (now, set) => el('div.lf-row.tight', el('span', 'Each half'), HALVES.map(m => { const b = btn(`${m} min`, () => set(m)); if (m === now) b.classList.add('go'); return b }))
+  const lengthRow = (now, set) => el('div.lf-row.tight.len', el('span', 'Half'), HALVES.map(m => { const b = btn(`${m} min`, () => set(m)); if (m === now) b.classList.add('go'); return b }))
 
   function statsGrid(sim) {
     const [a, b] = sim.stats, total = a.poss + b.poss || 1
     const rows = [['Shots', a.shots, b.shots], ['On target', a.onTarget, b.onTarget], ['Possession', `${Math.round(a.poss / total * 100)}%`, `${Math.round(b.poss / total * 100)}%`], ['Passes', a.passes, b.passes], ['Tackles won', a.tackles, b.tackles], ['Saves', a.saves, b.saves], ['Fouls', a.fouls, b.fouls]]
-    return el('div.lf-stats', rows.map(([name, x, y]) => [el('span', String(x)), el('span', name), el('span', String(y))]))
+    return el('div.lf-stats', rows.flatMap(([name, x, y]) => [el('span', String(x)), el('span', name), el('span', String(y))]))
   }
   const scoreLine = sim => el('div.lf-final', el('div', crestCanvas(sim.teams[0]), el('small', sim.teams[0].abbr)), `${sim.score[0]} – ${sim.score[1]}`, el('div', crestCanvas(sim.teams[1]), el('small', sim.teams[1].abbr)))
   const scorers = sim => sim.goals.length ? el('p', sim.goals.map(g => `${g.name}${g.own ? ' (own goal)' : ''} ${clockText(g.sec)} (${sim.teams[g.team].abbr})`).join(' · ')) : null
@@ -119,37 +119,38 @@ export function createScreens(root, api) {
           btn('New cup', h.another, 'go'), el('div.lf-row', btn('Change club', h.quit), btn('Back', h.back)))
       }
       const right = el('div.lf-col')
-      if (tie) right.append(el('h3', `${ROUNDS[cup.round]} draw`), cup.ties.map(([a, b]) => el('p', `${fullName(teamById(a))} v ${fullName(teamById(b))}`)))
-      for (const round of cup.history.slice(-2).reverse()) right.append(el('h3', ROUNDS[round.round]), round.ties.map(([a, b, x, y]) => el('p', `${teamById(a).abbr} ${x}–${y} ${teamById(b).abbr}`)))
-      const grid = el('div.lf-row', left, right); grid.style.alignItems = 'flex-start'; left.style.flex = '1 1 240px'; left.style.maxWidth = '340px'
+      if (tie) right.append(el('h3', `${ROUNDS[cup.round]} draw`), ...cup.ties.map(([a, b]) => el('p', `${fullName(teamById(a))} v ${fullName(teamById(b))}`)))
+      for (const round of cup.history.slice(-2).reverse()) right.append(el('h3', ROUNDS[round.round]), el('p', round.ties.map(([a, b, x, y]) => `${teamById(a).abbr} ${x}–${y} ${teamById(b).abbr}`).join(', ')))
+      const grid = el('div.lf-row', left, right); grid.style.alignItems = 'flex-start'; left.style.flex = '1 1 240px'; left.style.maxWidth = '340px'; right.style.flex = '1 1 260px'
       return show(el('div.lf-screen', grid))
     },
 
     squad(teamId, boosts, pointsLeft, train, change, back) {
-      const s = el('div.lf-screen', el('h2', `${fullName(teamById(teamId))} squad`),
-        el('p', pointsLeft ? `${pointsLeft} training point${pointsLeft === 1 ? '' : 's'} to spend: tap a rating to raise it by ${BOOST_STEP}.` : 'Win league and cup matches to earn training points.'))
-      const base = squad(teamId)
+      const head = el('div.lf-row.tight', el('h2', `${teamById(teamId).name} squad`), btn('‹', () => change(cycle(teamId, -1))), btn('›', () => change(cycle(teamId, 1))), btn('Back', back, 'go'))
+      const s = el('div.lf-screen', head,
+        el('p', pointsLeft ? `${pointsLeft} training point${pointsLeft === 1 ? '' : 's'} to spend: tap a rating to raise it by ${BOOST_STEP}.` : 'Win league and cup matches to earn training points, then spend them here.'))
+      const base = squad(teamId), grid = el('div.lf-squad')
       squad(teamId, boosts).forEach((d, i) => {
         const keys = d.role === 'GK' ? ['keep', 'pass'] : RATINGS
-        s.append(el('div.lf-row', el('p', `${d.num} ${d.first} ${d.last} · ${ROLE_NAMES[d.role]}`), keys.map(key => {
+        grid.append(el('p', el('b', `${d.num} ${d.first} ${d.last.split('-')[0]}`), el('small', ROLE_NAMES[d.role])), ...keys.map(key => {
           const done = ((boosts[d.id] || {})[key] || 0) >= BOOST_MAX
           const b = btn(`${RATING_NAMES[key]} ${d[key]}${d[key] > base[i][key] ? ' ↑' : ''}`, () => train(d.id, key))
           b.disabled = !pointsLeft || done || d[key] >= 99
           b.append(bar(d[key]))
           return b
-        })))
+        }), ...(keys.length < 4 ? [el('span'), el('span')] : []))
       })
-      s.append(el('div.lf-row.tight', btn('‹', () => change(cycle(teamId, -1))), btn('›', () => change(cycle(teamId, 1))), btn('Back', back, 'go')))
-      return show(s)
+      s.append(grid)
+      return show(s, head.querySelector('button.go'))
     },
 
     halftime(sim, h) {
-      return show(el('div.lf-screen', el('h2', 'Half time'), scoreLine(sim), scorers(sim), statsGrid(sim), el('div.lf-row', btn('Continue', h.next, 'go'), btn('Finish later', h.quit))))
+      return show(el('div.lf-screen', el('div.lf-row', el('h2', 'Half time'), btn('Continue', h.next, 'go'), btn('Finish later', h.quit)), scoreLine(sim), scorers(sim), statsGrid(sim)))
     },
 
     result(sim, note, done) {
       const [a, b] = sim.score
-      return show(el('div.lf-screen', el('h2', a > b ? 'You win!' : a < b ? 'Beaten' : 'A draw'), scoreLine(sim), scorers(sim), note && el('p.lf-note', note), statsGrid(sim), el('div.lf-row', btn('Continue', done, 'go'))))
+      return show(el('div.lf-screen', el('div.lf-row', el('h2', a > b ? 'You win!' : a < b ? 'Beaten' : 'A draw'), btn('Continue', done, 'go')), scoreLine(sim), scorers(sim), note && el('p.lf-note', note), statsGrid(sim)))
     },
 
     confirm(title, body, yes, no) {

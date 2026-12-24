@@ -3,7 +3,7 @@ export function el(spec, ...kids) {
   const [tag, ...cls] = spec.split('.')
   const e = document.createElement(tag || 'div')
   if (cls.length) e.className = cls.join(' ')
-  e.append(...kids.flat().filter(k => k != null && k !== false && k !== ''))
+  e.append(...kids.flat(Infinity).filter(k => k != null && k !== false && k !== ''))
   return e
 }
 export function button(spec, onclick, ...kids) {
