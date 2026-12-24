@@ -34,5 +34,8 @@ describe('everything fits', { concurrency: 4 }, () => { for (const name of Objec
   await page.evaluate(() => __shell.openInstall()); await look('install'); await page.keyboard.press('Escape')
   await page.click('.window:last-child'); await page.click('.big'); await page.waitForFunction(() => __shell.session && __shell.session.running)
   await page.keyboard.press('Escape'); await page.waitForSelector('.pause'); await look('pause'); if (await page.locator('.pause summary').count()) { await page.click('.pause summary'); await look('pause with controls') }
+  // Back in the menu with no game chosen, the button that carries on with the last game is there at every size.
+  await page.evaluate(() => { __shell.S.writeSave(__shell.session.game.id, 'auto', { data: __shell.session.game.newSave(), summary: 'A long line about how far you got in this game so far', name: '', playSeconds: 60 }) })
+  await page.reload(); await page.waitForSelector('.idle .primary'); await look('carry on')
   assert.deepEqual(bad, []); await ctx.close()
 }) })

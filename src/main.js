@@ -96,7 +96,7 @@ function buildMenu() {
     showEdges()
   }
 
-  /** With no game chosen: carry on where you were, and today's challenges. Upright phones show only the games. */
+  /** With no game chosen: carry on where you were, and today's challenges. Upright phones show only the button to carry on. */
   const idle = () => {
     const last = (settings.recent || []).map(infoOf).find(g => g && g.ready), save = last && S.getSave(last.id, 'auto')
     return [
@@ -110,7 +110,7 @@ function buildMenu() {
     info.scrollTop = 0
     info.classList.toggle('idle', !g)
     if (baseLayer) baseLayer.onBack = g ? unselect : null
-    if (!g) return info.replaceChildren(...idle())
+    if (!g) { info.replaceChildren(...idle()); info.classList.toggle('resume', !!info.querySelector('.primary')); return }
     const save = S.getSave(g.id, 'auto') || S.latestSave(g.id), fav = isFavorite(g.id)
     adoptDifficulty(save)
     info.replaceChildren(...[
@@ -395,5 +395,5 @@ if (__DEV__) {
   }
   const p = new URLSearchParams(location.hash.slice(1))
   if (p.get('quality')) settings.quality = p.get('quality')
-  if (infoOf(p.get('play'))) { if (p.get('difficulty')) setDifficulty(p.get('play'), p.get('difficulty')); start(p.get('play'), null) }
+  if (infoOf(p.get('play'))) { if (p.get('difficulty')) setDifficulty(p.get('play'), +p.get('difficulty') || p.get('difficulty')); start(p.get('play'), null) }
 }

@@ -146,7 +146,7 @@ details { margin-top: 6px; } summary { cursor: pointer; padding: 6px 0; } table 
   .top, .signs { gap: 6px; } .sign { padding-inline: 9px; } .top > button { padding-inline: 11px; }
   .windows { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .info { gap: 10px; padding-top: 12px; border-top: 1px solid var(--line); } .about p:last-child:not(.kind), .difficulty .dimtext { display: none; }
-  .info.idle { display: none; } .tools { margin-bottom: -54px; }
+  .info.idle:not(.resume), .idle section { display: none; } .idle .actions span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .tools { margin-bottom: -54px; }
   .choices { grid-template-columns: 1fr; }
 }
 @media (max-width: 640px) and (min-height: 481px) and (max-height: 720px) { .info .line { display: none; } .info { gap: 8px; } .windows { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 10px; } .name { font-size: 11px; } }
