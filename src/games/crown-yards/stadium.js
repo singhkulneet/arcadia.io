@@ -25,7 +25,7 @@ function paintField(g, home, snow) {
     g.font = `700 ${5.6 * PX}px B612, sans-serif`; g.lineWidth = 8; g.strokeStyle = 'rgba(0,0,0,.45)'
     g.strokeText(text, 0, 0, 48 * PX); g.fillStyle = home.trim; g.fillText(text, 0, 0, 48 * PX); g.restore()
   }
-  word(home.city.toUpperCase(), -5, 0); word(home.name.toUpperCase(), 105, Math.PI)
+  word(home.city.toUpperCase(), -5, Math.PI); word(home.name.toUpperCase(), 105, 0)
   // midfield crest: a crown over a diamond
   g.save(); g.translate(X(0), Y(50)); g.globalAlpha = 0.85
   g.fillStyle = home.color; g.beginPath(); g.moveTo(0, -8 * PX); g.lineTo(8 * PX, 0); g.lineTo(0, 8 * PX); g.lineTo(-8 * PX, 0); g.closePath(); g.fill()
@@ -125,6 +125,9 @@ export function makeStadium(scene, renderer, level) {
   const mm = new THREE.Matrix4()
   for (let i = 0; i < 44; i++) bench.setMatrixAt(i, mm.makeTranslation((i < 22 ? -30.5 : 30.5) + (i % 3) * 0.35, 0.8, -28 - (i % 22) * 2.1))
   group.add(bench); keep(bench)
+  const heads = new THREE.InstancedMesh(keep(new THREE.SphereGeometry(0.28, 10, 8)), keep(new THREE.MeshStandardMaterial({ roughness: 0.3, metalness: 0.3 })), 44)
+  for (let i = 0; i < 44; i++) heads.setMatrixAt(i, mm.makeTranslation((i < 22 ? -30.5 : 30.5) + (i % 3) * 0.35, 1.75, -28 - (i % 22) * 2.1))
+  group.add(heads); keep(heads)
 
   // Sky
   const skyC = canvas(2, 256), skyTex = texture(skyC)
@@ -165,6 +168,8 @@ export function makeStadium(scene, renderer, level) {
     glowMat.opacity = sky.lamps
     for (let i = 0; i < 44; i++) bench.setColorAt(i, new THREE.Color(i < 22 ? home.color : '#e8eaee'))
     bench.instanceColor.needsUpdate = true
+    for (let i = 0; i < 44; i++) heads.setColorAt(i, new THREE.Color(i < 22 ? home.helmet : '#c9ced6'))
+    heads.instanceColor.needsUpdate = true
     snow.visible = weather === 'snow'
   }
 

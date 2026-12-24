@@ -54,7 +54,7 @@ export function applyPlay(m, r, { los, offPlay, playTime }) {
   const off = m.poss, def = 1 - off
   const gain = Math.round(r.y != null ? r.y - los : 0)
   const running = m.clock < m.quarter && m.q >= 4 && m.score[off] < m.score[def]
-  let seconds = playTime + (r.type === 'incomplete' || r.type === 'out' ? 3 : running ? 8 : 18)
+  let seconds = playTime + (r.type === 'incomplete' || r.type === 'out' ? 2 : running ? 4 : 9)
   const bank = yards => { m.stats[off][offPlay && offPlay.type === 'run' ? 'rush' : 'pass'] += yards }
   let out
   m.runoff = r.type === 'incomplete' || r.type === 'out' || r.intercepted || r.type === 'td' ? 0 : seconds - playTime
@@ -144,17 +144,17 @@ export function cpuOffense(m, rng = Math.random) {
   const me = teamOf(m.teams[m.poss]), behind = m.score[1 - m.poss] - m.score[m.poss]
   const late = m.q >= 4 && m.clock < m.quarter * 0.5
   if (m.down === 4) {
-    const goForIt = late && behind > 0 && (behind > 3 || fgDistance(m.ball) > 50) || m.toGo <= 1 && m.ball > 45
+    const goForIt = late && behind > 0 && (behind > 3 || fgDistance(m.ball) > 50) || m.toGo <= 2 && m.ball > 45 || m.toGo <= 6 && m.ball > 55 && fgDistance(m.ball) > 50
     if (!goForIt) return fgDistance(m.ball) <= 50 ? 'fg' : 'punt'
   }
-  const pick = ids => PLAYS.find(p => p.id === ids[Math.floor(rng() * ids.length)])
+  const pick = ids => { const id = ids[Math.floor(rng() * ids.length)]; return PLAYS.find(p => p.id === id) }
   if (m.toGo >= 8 || late && behind > 0) return pick(['cross', 'deep', 'cross', 'screen', 'quick'])
   if (m.toGo <= 3) return pick(['dive', 'dive', 'sweep', 'quick'])
   return rng() < 0.3 + me.run * 0.06 ? pick(['dive', 'sweep']) : pick(['quick', 'cross', 'deep', 'screen'])
 }
 
 export function cpuDefense(m, level, rng = Math.random) {
-  const pick = ids => DEFENSES.find(d => d.id === ids[Math.floor(rng() * ids.length)])
+  const pick = ids => { const id = ids[Math.floor(rng() * ids.length)]; return DEFENSES.find(d => d.id === id) }
   if (m.toGo >= 12) return pick(['prevent', 'cover', 'cover'])
   if (m.toGo <= 2) return pick(['wall', 'wall', 'man', level ? 'blitz' : 'cover'])
   return pick(level ? ['cover', 'man', 'cover', 'blitz', 'wall', 'prevent'] : ['cover', 'cover', 'man', 'prevent', 'wall'])
