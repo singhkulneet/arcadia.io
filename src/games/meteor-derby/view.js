@@ -318,8 +318,8 @@ export class View {
         const far = V3.length()
         if (far > 2.5) this.camDir.lerp(V3.divideScalar(far), Math.min(1, dt * 7)).normalize()
         const lift = Math.max(0, Math.min(1, (b.y - v.pos.y) / 14))
-        V.copy(v.pos).addScaledVector(this.camDir, -(9.4 - lift * 2)).add(V2.set(0, 3.5 - lift * 1.6 + wall * 1.5, 0))
-        V2.copy(v.pos).lerp(b, Math.min(0.5, 9 / Math.max(far, 1))); V2.y += 1.7 + lift * 2
+        V.copy(v.pos).addScaledVector(this.camDir, -(9.6 - lift * 1.2)).add(V2.set(0, 3.6 - lift * 0.7 + wall * 1.5, 0))
+        V2.copy(v.pos).lerp(b, Math.min(0.35, 6 / Math.max(far, 1))); V2.y += 1.5 + lift * 1.1   // the car stays in the picture when the ball is overhead
       } else {
         V3.set(c.fx, c.fy * 0.4, c.fz).normalize()
         this.camDir.lerp(V3, Math.min(1, dt * 5)).normalize()
