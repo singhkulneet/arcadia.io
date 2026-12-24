@@ -11,7 +11,7 @@ import { Sync } from './core/sync.js'
 import { Input } from './core/input.js'
 import { audio } from './core/audio.js'
 import { askForProtectedStorage, read, write, remove } from './core/store.js'
-import { readAddress } from './core/link.js'
+import { readAddress, pack, unpack } from './core/link.js'
 import { settings, setSetting, setDifficulty, adoptDifficulty } from './core/settings.js'
 import { profile, onProfile, isFavorite, setFavorite, addSeconds, readSave, followDaily } from './core/profile.js'
 import { difficultyControl } from './shell/difficulty.js'
@@ -389,7 +389,7 @@ if (!followAddress()) welcome(gameIds)
 
 if (__DEV__) {
   window.__shell = {
-    get session() { return session }, openInstall, profile, sync, S, input, audio, start,
+    get session() { return session }, openInstall, profile, sync, S, input, audio, start, link: { pack, unpack },
     step(n = 1) { session.stopLoop(); for (let i = 0; i < n; i++) session.step(); session.instance.render(0, n / 60) },
     press(action, on) { input.touchPress(action, on) },
   }

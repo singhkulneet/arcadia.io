@@ -28,7 +28,8 @@ export function pack(sdp) {
   }
   const fp = line('fingerprint').replace(/^sha-256 /i, '')
   if (!line('ice-ufrag') || !fp || !cands.length) throw new Error('This device gave no address to connect to. Check that it is online, or on the same Wi-Fi as your friend.')
-  const body = b64.to([line('ice-ufrag'), line('ice-pwd'), hexToBin(fp), cands.join(',')].join('\n'))
+  // The fingerprint is 32 raw bytes, any of which may look like a line break, so it goes last and is read by position.
+  const body = b64.to([line('ice-ufrag'), line('ice-pwd'), cands.join(',')].join('\n') + '\n' + hexToBin(fp))
   return VERSION + body + check(body)
 }
 
@@ -38,10 +39,10 @@ export function unpack(code, type) {
   if (code[0] !== VERSION || code.length > 1200 || !/^[\w-]+$/.test(code)) throw new Error('That is not a code from this game, or it was cut short.')
   const body = code.slice(1, -4)
   if (code.length < 30 || check(body) !== code.slice(-4)) throw new Error('That code was cut short. Copy all of it.')
-  let parts
-  try { parts = b64.from(body).split('\n') } catch (e) { throw new Error('That code was cut short. Copy all of it.') }
-  const [ufrag, pwd, fp, list] = parts
-  if (parts.length !== 4 || fp.length !== 32 || !/^[\w+/]{4,256}$/.test(ufrag) || !/^[\w+/]{22,256}$/.test(pwd)) throw new Error('That code was cut short. Copy all of it.')
+  let parts, fp
+  try { const raw = b64.from(body); fp = raw.slice(-32); parts = raw.slice(0, -33).split('\n') } catch (e) { throw new Error('That code was cut short. Copy all of it.') }
+  const [ufrag, pwd, list] = parts
+  if (parts.length !== 3 || fp.length !== 32 || !/^[\w+/]{4,256}$/.test(ufrag) || !/^[\w+/]{22,256}$/.test(pwd)) throw new Error('That code was cut short. Copy all of it.')
   const cands = list.split(',').map((c, i) => {
     const m = /^([hs])([0-9a-fA-F.:-]+(?:\.local)?)\/(\d{1,5})$/.exec(c)
     if (!m) throw new Error('That code was cut short. Copy all of it.')
