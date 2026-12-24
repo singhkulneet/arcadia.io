@@ -153,7 +153,7 @@ export function step(sim, dt) {
     for (let team = 0; team < 2; team++) chasers.push(...sim.court[team].slice().sort((a, c) => dist(a, land) - dist(c, land)).slice(0, 3))
   }
   for (const p of all) {
-    if (p === sim.controlled && sim.phase === 'live') continue
+    if (p === sim.controlled && sim.phase === 'live' && (sim.hands > 0 || b.holder === p)) continue
     if (sim.phase === 'dead') {
       const d = dirOf(sim.possession), slot = sim.court[p.team].indexOf(p)
       if (p === sim.spot.p) goTo(p, sim.spot.x, sim.spot.z, true)

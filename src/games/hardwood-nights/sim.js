@@ -277,7 +277,9 @@ export class Sim {
     const p = this.controlled, b = this.ball
     if (!p || !this.court[this.human].includes(p)) return this.control(this.nearest(this.human, b))
     const has = b.holder === p && b.state === 'held'
-    p.want = { x: input.x, z: input.z, turbo: input.turbo }
+    // Leave the stick alone off the ball and your player guards and chases like the others, so nobody is left standing.
+    this.hands = Math.hypot(input.x, input.z) > 0.2 ? 0.35 : Math.max(0, (this.hands || 0) - dt)
+    if (has || this.hands > 0) p.want = { x: input.x, z: input.z, turbo: input.turbo }
     if (p.act === 'shoot' && has && !p.released) {
       if (!input.shootDown) this.release(p)
       return
