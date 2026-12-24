@@ -1,6 +1,7 @@
 // npm run ship: puts your committed work on main together with fresh builds of games.html and docs/.
 // Several people push here, and built files can't be merged, so they are always rebuilt on top of the latest main.
 import { execFileSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
 const git = (...a) => execFileSync('git', a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
 const fetchMain = () => git('fetch', 'origin', '+refs/heads/main:refs/remotes/origin/main')
 const BUILT = ['games.html', 'docs']
@@ -16,7 +17,7 @@ if (git('log', 'origin/main..HEAD', '--format=%h', '--', ...BUILT)) { console.er
 git('rebase', 'origin/main')
 const changed = git('diff', '--name-only', 'origin/main', 'HEAD').split('\n').filter(Boolean)
 const shared = changed.some(f => /^src\/(core|shell|main\.js|index\.html)|^src\/games\/(_|arcade-kit\/)|^build\.mjs|^test\/gate\.mjs|^package/.test(f))
-const touched = [...new Set(changed.map(f => (/^src\/games\/([^_/][^/]*)\//.exec(f) || [])[1]).filter(Boolean))]
+const touched = [...new Set(changed.map(f => (/^src\/games\/([^_/][^/]*)\//.exec(f) || [])[1]).filter(id => id && existsSync(`src/games/${id}/info.js`)))] // a shared folder such as arcade-kit has no menus to fit
 if (shared || touched.length) {
   console.log(shared ? 'Shared code changed: running the quality gate on every game' : 'Running the quality gate on ' + touched.join(', '))
   execFileSync('node', ['build.mjs', '--dev'], { stdio: 'inherit' })
