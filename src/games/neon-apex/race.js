@@ -109,7 +109,8 @@ export function makeRace(event, diffId, playerStats, opts) {
   const crew = CREWS.find(c => c.id === event.crew) || CREWS[0];
   const grid = k => ({ s: -6 - Math.floor(k / 2) * 9, lat: k % 2 ? 3.6 : -3.6 });
   const rivalCount = event.type === 'circuit' || event.type === 'knockout' ? 5 : event.type === 'duel' ? 1 : 0;
-  const names = DRIVERS.slice().sort(() => rand() - 0.5);
+  // A cup keeps the same drivers from race to race.
+  const names = event.field || DRIVERS.slice().sort(() => rand() - 0.5);
   const tiers = [['kestrel', 'kestrel', 'mako'], ['mako', 'lumen', 'kestrel'], ['lumen', 'vanta', 'mako'], ['vanta', 'vanta', 'lumen']][event.level];
   for (let k = 0; k < rivalCount; k++) {
     const boss = event.type === 'duel';
@@ -362,7 +363,9 @@ function endRace(race, win, reason) {
   if (race.over) return;
   race.over = true;
   race.endIn = 2.2;
-  race.result = { win, reason, place: position(race), time: race.time, score: Math.round(race.drift.score + race.drift.chain * race.drift.mult), bestLap: race.bestLap, style: race.style, takedowns: race.takedowns };
+  // Finishers in the order they crossed the line, then everyone else by distance covered.
+  const order = [race.player, ...race.rivals].sort((a, b) => (a.time - b.time) || (b.prog - a.prog)).map(c => c.name);
+  race.result = { win, reason, order, place: position(race), time: race.time, score: Math.round(race.drift.score + race.drift.chain * race.drift.mult), bestLap: race.bestLap, style: race.style, takedowns: race.takedowns };
   race.events.push({ type: win ? 'win' : 'lose', reason });
 }
 
@@ -395,6 +398,7 @@ export function stepRace(race, input, dt) {
     const w = diff.assist * (Math.abs(input.steer) < 0.1 ? 0.75 : clamp((edge - 0.55) * 1.6, 0, 0.6)) * (p.drifting ? 0.35 : 1);
     pin = Object.assign({}, input, { steer: input.steer + (want - input.steer) * w });
   }
+  if (green && !race.over) slipstream(race, dt);
   if (green) stepCar(p, pin, track, dt, env);
 
   for (const r of race.rivals) {
@@ -484,7 +488,8 @@ export function stepRace(race, input, dt) {
       if (race.integrity <= 0) { race.integrity = 0; endRace(race, false, 'Busted'); }
       else if (p.finished) endRace(race, true, 'Escaped');
     } else if (p.finished) {
-      if (race.type === 'drift') {
+      if (race.type === 'trial') endRace(race, true, 'Time trial');
+      else if (race.type === 'drift') {
         race.drift.score += Math.round(race.drift.chain * race.drift.mult); race.drift.chain = 0; race.drift.mult = 1;
         endRace(race, race.drift.score >= race.target, 'Run complete');
       } else {
@@ -497,6 +502,26 @@ export function stepRace(race, input, dt) {
   }
   if (race.over) race.endIn -= dt;
   p.hitNow = p.hit; p.hit = 0;
+}
+
+// Sit close behind another car for a moment and the gap in the air slings you forward.
+function slipstream(race, dt) {
+  for (const c of [race.player, ...race.rivals]) {
+    let tucked = false;
+    if (c.speed > 35 && !c.air && !c.wreck) {
+      const fx = Math.sin(c.h), fz = Math.cos(c.h);
+      for (const o of race.cars) {
+        if (o === c || o.air) continue;
+        const dx = o.x - c.x, dz = o.z - c.z, ahead = dx * fx + dz * fz;
+        if (ahead > 4 && ahead < 22 && Math.abs(dz * fx - dx * fz) < 2.2) { tucked = true; break; }
+      }
+    }
+    c.draft = tucked ? (c.draft || 0) + dt : Math.max(0, (c.draft || 0) - dt * 2);
+    if (c.draft > 1.3) {
+      c.draft = 0; c.turbo = Math.max(c.turbo, 1.1);
+      if (c === race.player) race.events.push({ type: 'slip' });
+    }
+  }
 }
 
 // Put the player back on the road centre.

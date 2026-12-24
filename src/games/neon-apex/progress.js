@@ -11,6 +11,8 @@ export default {
     { id: 'hard', title: 'No safety net', text: 'Win 5 events on Hard or above', of: d => Object.values(d.done || {}).filter(x => x > 1).length, goal: 5 },
     { id: 'garage', title: 'Room for one more', text: 'Own 3 cars', of: d => count(d.owned), goal: 3 },
     { id: 'tracks', title: 'Local knowledge', text: 'Set a lap time on 6 courses', of: d => count(d.best), goal: 6 },
+    { id: 'cup', title: 'Silverware', text: 'Finish a cup in the top three', of: d => Object.values(d.cups || {}).filter(x => x <= 3).length, goal: 1 },
+    { id: 'ghost', title: 'Chasing yourself', text: 'Set a time-trial ghost on 3 courses', of: d => count(d.ghost), goal: 3 },
     { id: 'wins', title: 'Creature of habit', text: 'Win 25 races of any kind', of: d => d.wins, goal: 25 },
   ],
   daily: [

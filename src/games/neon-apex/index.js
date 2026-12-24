@@ -1,17 +1,19 @@
 // Neon Apex: the game module the arcade shell loads.
 import { clamp, lerp, damp, wrapAngle, hex, rng, M4 } from './core.js';
-import { TRACKS, EVENTS, CARS, carStats } from './data.js';
+import { TRACKS, EVENTS, CARS, CREWS, carStats } from './data.js';
 import { buildTrack } from './track.js';
 import { makeCar } from './drive.js';
 import { makeRace, stepRace, resetPlayer, placeFeatures } from './race.js';
 import { buildCity } from './city.js';
 import { buildCar, buildWheel, wheelSpots } from './cars.js';
 import { createView, themeOf } from './render.js';
-import { buildPod, buildMine, buildDrone } from './props.js';
+import { buildPod, buildMine, buildDrone, buildBird } from './props.js';
 import { createSound, SONGS } from './sound.js';
 import { createHud } from './hud.js';
 import { createScreens, newSave, ownedStats, paintOf, glowOf, settle, cleanSave } from './screens.js';
 import { CSS } from './style.js';
+import { RADIO } from './story.js';
+import { createRecorder, ghostAt } from './ghost.js';
 
 const controls = {
   sets: {
@@ -73,7 +75,10 @@ function create(ctx) {
   }
   const wheels = [view.upload(buildWheel(0.4, 0.32, -1)), view.upload(buildWheel(0.4, 0.32, 1))];
 
-  const props = { pod: view.upload(buildPod()), mine: view.upload(buildMine()), drone: view.upload(buildDrone()) };
+  const props = { pod: view.upload(buildPod()), mine: view.upload(buildMine()), drone: view.upload(buildDrone()), bird: view.upload(buildBird()) };
+  const recorder = createRecorder();
+  let radioWait = 0, ghost = null, flocks = [];
+  const aheadOf = new Map();
   const WHITE = [1, 1, 1];
   function prop(list, handle, x, y, z, h) {
     if (Math.abs(x - cam.eye[0]) + Math.abs(z - cam.eye[2]) > 240) return;
@@ -125,6 +130,11 @@ function create(ctx) {
       c.glowRgb = c === race.player ? c.glow : c.glow ? hex(c.glow) : null;
     }
     state = 'race'; wrongT = 0; particles.length = 0; prev = new Map();
+    radioWait = 5; aheadOf.clear(); recorder.restart();
+    ghost = ev.type === 'trial' ? save.ghost[ev.track] || null : null;
+    race.ghostTime = ghost ? ghost.t : 0;
+    // Birds over the daylight courses, in a few loose flocks along the way.
+    flocks = world.theme.day > 0.5 ? [0.04, 0.37, 0.71].map(k => race.track.at(race.track.length * k, 0)) : [];
     cam.yaw = race.player.h;
     ctx.setControls('drive'); hud.setTrack(race.track); hud.show(true);
     ctx.audio.song(SONGS.race); ctx.audio.intensity(0.35);
@@ -142,11 +152,45 @@ function create(ctx) {
   // Leaving the results or a menu for another screen always returns to the menu state.
   const hub = () => { toMenu(); screens.hub(); };
 
+  function chatter(who, kind, now) {
+    if (!who || (radioWait > 0 && !now) || race.over) return;
+    const lines = (RADIO[who.name] || RADIO.any)[kind];
+    const crew = CREWS.find(c => c.boss === who.name);
+    hud.radio(who.name, lines[Math.floor(Math.random() * lines.length)], crew ? crew.color : who.paint);
+    radioWait = 7;
+  }
+  // A word from a rival when the two of you swap places.
+  function watchRivals() {
+    const p = race.player;
+    for (const r of race.rivals) {
+      const gap = r.prog - p.prog, was = aheadOf.get(r);
+      if (Math.abs(gap) < 2.5) continue;
+      const is = gap > 0;
+      if (was !== undefined && was !== is && Math.abs(gap) < 20 && race.time > 4) chatter(r, is ? 'passedYou' : 'youPassed');
+      aheadOf.set(r, is);
+    }
+  }
+  // Keeps this lap's path, and saves it as the new ghost when it is the fastest yet.
+  function trial(lap) {
+    const p = race.player;
+    if (lap) {
+      const save = saved(), old = save.ghost[event.track];
+      if (!old || lap.time < old.t) {
+        save.ghost[event.track] = recorder.take(lap.time); ctx.save.commit();
+        hud.message(old ? `NEW GHOST −${(old.t - lap.time).toFixed(2)}s` : 'GHOST SET', 1.8);
+      } else hud.message(`+${(lap.time - old.t).toFixed(2)}s`, 1.4);
+      ghost = save.ghost[event.track]; race.ghostTime = ghost.t;
+      recorder.restart();
+    }
+    if (race.time >= 0 && !p.finished) recorder.sample(race.time - p.lapStart, p);
+  }
+
   function handleEvents() {
     const p = race.player;
     for (const e of race.events) {
       if (e.type === 'count') { hud.message(e.n ? String(e.n) : 'GO!', 0.85); ctx.audio.play(e.n ? 'countdown' : 'go'); }
-      else if (e.type === 'lap' && e.lap < race.laps) { hud.message(e.lap === Math.ceil(race.laps) - 1 ? 'FINAL LAP' : `LAP ${e.lap + 1}`); ctx.audio.play('coin'); }
+      else if (e.type === 'lap' && e.lap < race.laps) {
+        if (e.lap === Math.ceil(race.laps) - 1 && race.rivals.length) chatter(race.rivals[0], 'final', true); hud.message(e.lap === Math.ceil(race.laps) - 1 ? 'FINAL LAP' : `LAP ${e.lap + 1}`); ctx.audio.play('coin'); }
       else if (e.type === 'bank') { hud.message(`+${e.pts.toLocaleString('en')}`, 0.9); ctx.audio.play('coin', { volume: 0.6 }); }
       else if (e.type === 'chainlost') { hud.message('CHAIN LOST', 0.9); ctx.audio.play('error'); }
       else if (e.type === 'near') { hud.message('NEAR MISS', 0.6); ctx.audio.play('whoosh'); }
@@ -154,10 +198,11 @@ function create(ctx) {
       else if (e.type === 'launch') { hud.message('PERFECT START', 1); ctx.audio.play('power'); }
       else if (e.type === 'jump') ctx.audio.play('jump');
       else if (e.type === 'pickup') ctx.audio.play('coin');
+      else if (e.type === 'slip') { hud.message('SLIPSTREAM', 0.8); ctx.audio.play('whoosh'); }
       else if (e.type === 'used') ctx.audio.play(e.item === 'charge' ? 'power' : e.item === 'pulse' ? 'explode' : e.item === 'drone' ? 'whoosh' : 'confirm', { volume: 0.7 });
       else if (e.type === 'blocked') { hud.message('BLOCKED', 0.9); ctx.audio.play('hit'); }
       else if (e.type === 'zapped') { hud.message('ZAPPED', 1); ctx.audio.play('explode', { volume: 0.7 }); ctx.input.rumble(0.8, 220); shake = 0.9; flash = 0.6; }
-      else if (e.type === 'hitrival') hud.message(`HIT ${e.name.toUpperCase()}`, 1);
+      else if (e.type === 'hitrival') { hud.message(`HIT ${e.name.toUpperCase()}`, 1); chatter(race.rivals.find(r => r.name === e.name), 'hit'); }
       else if (e.type === 'incoming') { hud.message('INCOMING', 0.9); ctx.audio.play('error'); }
       else if (e.type === 'boom') burst(e.x, e.y, e.z);
       else if (e.type === 'land') { hud.message(e.roll ? 'BARREL ROLL' : `AIR ${e.air.toFixed(1)}s`, 0.9); ctx.audio.play('land'); shake = 0.5; spark(p, 10); }
@@ -257,7 +302,11 @@ function create(ctx) {
     if (input.pressed('reset') || (wrongT > 2.5 && ctx.difficulty.assist > 0 && !race.over)) { resetPlayer(race); wrongT = 0; }
     for (const c of race.cars) prev.set(c, [c.x, c.y, c.z, c.h]);
     stepRace(race, { steer: input.axis('steer'), throttle: gas, brake, drift: input.down('drift'), nitro: input.down('nitro'), item: input.down('item') }, dt);
+    radioWait -= dt;
+    const lap = race.events.find(e => e.type === 'lap');
     handleEvents();
+    if (race.type === 'trial') trial(lap);
+    watchRivals();
     effects(dt);
     sirenNear = 0;
     if (!race.over) for (const c of race.cops) sirenNear = Math.max(sirenNear, 1 - Math.hypot(c.x - p.x, c.z - p.z) / 90);
@@ -308,6 +357,15 @@ function create(ctx) {
       for (const pod of race.pods) if (pod.cool <= 0) prop(cars, props.pod, pod.x, pod.y + 1.35 + Math.sin(time * 3 + pod.lat) * 0.15, pod.z, time * 1.8);
       for (const m of race.mines) prop(cars, props.mine, m.x, m.y, m.z, time);
       for (const d of race.drones) if (d.x !== undefined) prop(cars, props.drone, d.x, d.y, d.z, d.h);
+      flocks.forEach((f, k) => {
+        for (let i = 0; i < 5; i++) {
+          const a = time * (0.22 + k * 0.03) + i * 0.33 + k * 2, r = 34 + i * 3;
+          prop(cars, props.bird, f.x + Math.cos(a) * r, f.y + 17 + Math.sin(time * 2.3 + i) * 0.7 + i * 0.5, f.z + Math.sin(a) * r, -a);
+        }
+      });
+      // The ghost car runs your best lap alongside you, drawn see-through and never solid.
+      const g = ghost && race.time > 0 && !race.over ? ghostAt(ghost, race.time - race.player.lapStart) : null;
+      if (g) cars.push({ handle: target.c.mesh.full, x: g.x, y: g.y, z: g.z, h: g.h, pitch: 0, roll: 0, paint: [0.55, 0.9, 1], brake: 0, part: true, ghost: true });
       for (const s of shown) {
         if (s.c !== race.player || camMode !== 1) carScene(cars, s.c, s.x, s.y, s.z, s.h, s.c === race.player ? ctx.input.value('brake') : 0);
       }

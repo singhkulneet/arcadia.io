@@ -46,3 +46,13 @@ export function buildDrone() {
   for (const s of [-1, 1]) m.tri([s * 0.35, 0, -0.1], [s * 1.0, 0.05, -0.7], [s * 0.2, 0, -0.55], [0.85, 0.87, 0.95], MAT.LIT);
   return m;
 }
+
+// Two swept wings; scaling them is not needed, the flock just banks and bobs.
+export function buildBird() {
+  const m = new Mesh(), col = [0.16, 0.18, 0.24];
+  for (const s of [-1, 1]) {
+    m.tri([0, 0, 0.35], [s * 0.7, 0.22, 0], [0, 0, -0.15], col, MAT.LIT);
+    m.tri([s * 0.7, 0.22, 0], [s * 1.35, 0.05, -0.35], [0, 0, -0.15], col, MAT.LIT);
+  }
+  return m;
+}
