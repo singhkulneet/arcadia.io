@@ -19,6 +19,7 @@ export const duelControls = () => ({
   sets: {
     menu: { ui: true },
     play: {
+      touches: true, // without this the shell reports no fingers at all
       actions: {
         p1a: { label: 'Blue action', keys: ['Space', 'KeyF'], pad: ['A', 'RT'] },
         p1b: { label: 'Blue second', keys: ['KeyG', 'ShiftLeft'], pad: ['B'] },
@@ -89,6 +90,8 @@ export function createDuel(ctx, spec) {
     get phase() { return phase },
     get time() { return time },
     get level() { return ctx.difficulty.level },
+    /** True when the screen is held upright, so the table is turned. */
+    get rotated() { return rotated },
     /** True when two people face each other over a touchscreen, so text must face each end. */
     get facing() { return !kit.solo && ctx.input.device === 'touch' },
     isCpu: p => kit.solo && p === 1,
@@ -225,8 +228,9 @@ export function createDuel(ctx, spec) {
   }
   function countdown() {
     phase = 'ready'; clock = kit.scores[0] + kit.scores[1] ? 0.9 : 2.1; lastCount = 0
-    pointers.clear()
     game.reset(starter)
+    // A thumb that stayed down between points carries on working.
+    for (const v of pointers.values()) { v.sx = v.x; v.sy = v.y; if (game.down) game.down(v.player, v) }
   }
   function finish() {
     phase = 'over'; clock = 0; pointers.clear()

@@ -158,13 +158,20 @@ function build(kit) {
     }
   }
 
-  // Solo: the fire button sits under the right thumb. Two players: under each one's right hand.
-  const button = p => kit.solo ? { x: W - 135, y: H - 135 } : p ? { x: W - 125, y: 125 } : { x: 125, y: H - 125 }
+  // Solo: stick under the left thumb and fire under the right, whichever way the screen is held.
+  // Two players: at each end, fire under that player's right hand and the stick under the left.
+  const button = p => kit.solo ? (kit.rotated ? { x: 135, y: H - 135 } : { x: W - 135, y: H - 135 }) : p ? { x: W - 125, y: 125 } : { x: 125, y: H - 125 }
+  const home = p => kit.solo ? (kit.rotated ? { x: 140, y: 140 } : { x: 160, y: H - 160 }) : p ? { x: W - 160, y: H - 160 } : { x: 160, y: 160 }
 
   function down(p, v) {
     const b = button(p)
     if (!v.mouse && Math.hypot(v.x - b.x, v.y - b.y) < FIRE_R * 1.3) { v.fire = true; if (kit.phase === 'play') shoot(tanks[p]); return }
     if (v.mouse) { if (kit.phase === 'play') shoot(tanks[p]); return }
+    // While one thumb is steering, any other finger on that side fires, so a near miss of the button still shoots.
+    if (sticks[p] && sticks[p] !== v && kit.pointersOf(p).includes(sticks[p])) { if (kit.phase === 'play') shoot(tanks[p]); return }
+    // A thumb that lands on the drawn stick steers from its centre; anywhere else, from where it landed.
+    const h = home(p)
+    if (Math.hypot(v.x - h.x, v.y - h.y) < 150) { v.sx = h.x; v.sy = h.y }
     sticks[p] = v
   }
   function up(p, v) { if (sticks[p] === v) sticks[p] = null }
@@ -292,10 +299,28 @@ function build(kit) {
       g.beginPath(); g.arc(b.x, b.y, FIRE_R, 0, 7); g.fill(); g.stroke()
       kit.text('FIRE', b.x, b.y, p, 40)
       g.globalAlpha = 1
-      const v = sticks[p]
-      if (v) {
-        g.globalAlpha = 0.4; g.beginPath(); g.arc(v.sx, v.sy, 100, 0, 7); g.stroke()
-        g.fillStyle = '#fff'; g.beginPath(); g.arc(v.x, v.y, 42, 0, 7); g.fill(); g.globalAlpha = 1
+      // The stick is always on show, so it is clear there is something to drag.
+      const v = sticks[p], at = v ? { x: v.sx, y: v.sy } : home(p)
+      let dx = v ? v.x - v.sx : 0, dy = v ? v.y - v.sy : 0
+      const far = Math.max(1, Math.hypot(dx, dy) / 100)
+      dx /= far; dy /= far
+      g.globalAlpha = v ? 0.75 : 0.55
+      g.fillStyle = COLORS[p].deep; g.strokeStyle = '#fff'; g.lineWidth = 5
+      g.beginPath(); g.arc(at.x, at.y, 112, 0, 7); g.fill(); g.stroke()
+      g.fillStyle = '#fff'
+      for (let i = 0; i < 4; i++) {
+        const a = i * Math.PI / 2, c = Math.cos(a), s = Math.sin(a)
+        g.beginPath(); g.moveTo(at.x + c * 100, at.y + s * 100); g.lineTo(at.x + c * 74 - s * 18, at.y + s * 74 + c * 18); g.lineTo(at.x + c * 74 + s * 18, at.y + s * 74 - c * 18); g.fill()
+      }
+      g.fillStyle = COLORS[p].main; g.beginPath(); g.arc(at.x + dx, at.y + dy, 52, 0, 7); g.fill(); g.stroke()
+      g.globalAlpha = 1
+      // Say what each one does until the round is under way.
+      if (kit.phase === 'ready') {
+        const h = home(p)
+        for (const [label, q] of [['DRAG TO DRIVE', h], ['TAP TO FIRE', b]]) {
+          // Labels sit toward the middle of the yard, clear of the thumb.
+          kit.text(label, q.x + (q.x < W / 2 ? 190 : -190), q.y, p, 34, '#ffd166')
+        }
       }
     }
   }
@@ -314,7 +339,7 @@ function build(kit) {
       g.drawImage(painted, -20, -20)
       draw(g, a)
     },
-    background() {}, update, reset, down, up,
+    background() {}, update, reset, down, up, tanks: () => tanks,
     tick(dt) { for (const t of tanks) t.recoil = Math.max(0, t.recoil - dt * 6) },
   }
 }
@@ -326,7 +351,7 @@ export default {
     return createDuel(ctx, {
       title: 'Tread Duel',
       how: {
-        touch: 'Drag anywhere on your side to drive; your tank fires the way it faces. Press FIRE with your other hand. Shells bounce, and can come back.',
+        touch: 'Drag the round stick to drive, and tap FIRE with your other thumb. Your tank fires the way it faces. Shells bounce, and can come back.',
         keys: 'Blue: WASD to drive, Space to fire. Red: arrows to drive, Enter to fire. Shells bounce, and can come back.',
       },
       table: { w: W, h: H }, toWin: 5, build,

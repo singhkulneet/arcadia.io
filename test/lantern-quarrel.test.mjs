@@ -58,3 +58,13 @@ test('computer archers finish rounds and get through the first waves in every ar
     assert.ok(watch.wave >= 2, `${arena.id} reached wave ${watch.wave}`)
   }
 })
+
+test('a quick tap of jump clears a four-row ledge', () => {
+  const sim = new Sim({ arena: ARENAS[0], seats: seats(1), charms: false, random: seeded() })
+  run(sim, [], 90)
+  const p = sim.players[0], floor = p.y
+  let top = floor
+  run(sim, i => [{ ...noCommand(), jumpPressed: i === 0, jump: i === 0 }], 1)
+  for (let i = 0; i < 40; i++) { sim.step([noCommand()]); top = Math.min(top, p.y) }
+  assert.ok(floor - top > 4 * 40, `rose ${floor - top}`)
+})

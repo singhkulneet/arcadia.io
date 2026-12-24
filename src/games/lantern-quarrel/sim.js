@@ -3,7 +3,7 @@
 import { T, COLS, ROWS, W, H, CHARMS } from './data.js'
 
 export const PW = 22, PH = 34
-const GRAVITY = 1900, RUN = 290, JUMP = 700, FALL_MAX = 760, DASH_SPEED = 760, DASH_TIME = 0.17, DASH_REST = 0.55
+const GRAVITY = 1900, RUN = 290, JUMP = 830, FALL_MAX = 760, DASH_SPEED = 760, DASH_TIME = 0.17, DASH_REST = 0.55
 export const ARROW_SPEED = 980, ARROW_STRAIGHT = 0.16, ARROW_GRAVITY = 1150
 export const MAX_ARROWS = 6, START_ARROWS = 3
 
@@ -148,9 +148,8 @@ export class Sim {
       const target = x * RUN * (p.drawing && p.ground ? 0.35 : 1)
       const grip = p.ground ? 16 : 9
       p.vx += (target - p.vx) * Math.min(1, grip * dt)
-      // letting go of jump early makes a short hop
-      const g = p.vy < 0 && !cmd.jump ? GRAVITY * 2 : GRAVITY
-      p.vy = Math.min(p.wall ? 130 : FALL_MAX, p.vy + g * dt)
+      // every jump goes full height, so a quick tap on a touchscreen is enough
+      p.vy = Math.min(p.wall ? 130 : FALL_MAX, p.vy + GRAVITY * dt)
     }
 
     if (p.buffer > 0) {
@@ -161,6 +160,7 @@ export class Sim {
       if (jumped) { p.buffer = p.coyote = 0; p.dash = 0; this.emit('jump', { x: p.x, y: p.y + hh, seat: p.seat }) }
     }
 
+    this.forgive(p, x, dt)
     const wasGround = p.ground, fell = p.vy
     const hit = move(s, p, p.vx * dt, p.vy * dt, hw, hh)
     if (hit.x) p.vx = 0
@@ -169,6 +169,28 @@ export class Sim {
     if (p.ground) { p.air = 0; if (!wasGround && fell > 300) this.emit('land', { x: p.x, y: p.y + hh, seat: p.seat }) }
 
     this.stepBow(p, cmd, dt)
+  }
+
+  /** Jumps that very nearly make it, make it. */
+  forgive(p, x, dt) {
+    const s = this.solid, hw = PW / 2, hh = PH / 2
+    // head about to clip the corner of a ledge: slip around it
+    const up = p.y + p.vy * dt
+    if (p.vy < 0 && boxHits(s, p.x, up, hw, hh)) {
+      for (let n = 2; n <= 14; n += 2) {
+        const side = [n, -n].find(d => !boxHits(s, p.x + d, up, hw, hh) && !boxHits(s, p.x + d, p.y, hw, hh))
+        if (side) { p.x = mod(p.x + side, W); break }
+      }
+    }
+    // steering into a ledge with feet just short of its top: clamber up
+    if (p.ground || p.vy < -250 || Math.abs(x) < 0.3) return
+    const ahead = p.x + Math.sign(x) * 6
+    if (!boxHits(s, ahead, p.y, hw, hh)) return
+    for (let n = 2; n <= 18; n += 2) {
+      if (boxHits(s, p.x, p.y - n, hw, hh) || boxHits(s, ahead, p.y - n, hw, hh)) continue
+      p.x = mod(ahead, W); p.y = mod(p.y - n, H); p.vy = Math.min(p.vy, 0)
+      return
+    }
   }
 
   stepBow(p, cmd, dt) {

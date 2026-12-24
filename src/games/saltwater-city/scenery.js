@@ -6,6 +6,14 @@ import { clamp, lerp, rng } from './util.js'
 
 const NOISE = 'float swHash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }\n'
 
+/** With the camera fixed to the north, anything standing between it and you is cut away. */
+const CUT = `if (uCut.w > 0.5 && vW.y > 2.2) {
+    vec3 sight = uCut.xyz - cameraPosition; float len = length(sight); sight /= len;
+    float along = dot(vW - cameraPosition, sight);
+    if (along < len - 1.5 && length(vW - cameraPosition - sight * along) < 7.5) discard;
+  }
+`
+
 /** Windows, shopfronts and trim drawn in the shader, so every wall stays crisp at any distance. */
 function facadeMaterial(uniforms) {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true })
@@ -13,9 +21,10 @@ function facadeMaterial(uniforms) {
     Object.assign(s.uniforms, uniforms)
     s.vertexShader = 'attribute vec2 aFacade; attribute float aStyle; varying vec2 vF; varying float vS; varying vec3 vW;\n' +
       s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vF = aFacade; vS = aStyle; vW = position;')
-    s.fragmentShader = 'varying vec2 vF; varying float vS; varying vec3 vW; uniform float uNight; uniform vec3 uSkyTop, uSkyLow;\n' + NOISE +
+    s.fragmentShader = 'varying vec2 vF; varying float vS; varying vec3 vW; uniform float uNight; uniform vec3 uSkyTop, uSkyLow; uniform vec4 uCut;\n' + NOISE +
       s.fragmentShader
         .replace('#include <color_fragment>', `#include <color_fragment>
+  ${CUT}
   vec3 glow = vec3(0.0);
   if (vS > -0.5) {
     int st = int(vS + 0.5);
@@ -57,6 +66,15 @@ function facadeMaterial(uniforms) {
 }
 
 /** Vertex colours with a little grain, for roads, pavements, sand and grass. */
+function cutaway(m, uniforms) {
+  m.onBeforeCompile = s => {
+    s.uniforms.uCut = uniforms.uCut
+    s.vertexShader = 'varying vec3 vW;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vW = position;')
+    s.fragmentShader = 'varying vec3 vW; uniform vec4 uCut;\n' + s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>\n  ${CUT}`)
+  }
+  return m
+}
+
 function groundMaterial() {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true })
   m.onBeforeCompile = s => {
@@ -87,9 +105,9 @@ function signAtlas(texts) {
 }
 
 export function createScenery(scene, map) {
-  const uniforms = { uNight: { value: 0 }, uSkyTop: { value: new THREE.Color() }, uSkyLow: { value: new THREE.Color() } }
+  const uniforms = { uNight: { value: 0 }, uSkyTop: { value: new THREE.Color() }, uSkyLow: { value: new THREE.Color() }, uCut: { value: new THREE.Vector4() } }
   const facadeMat = facadeMaterial(uniforms), groundMat = groundMaterial()
-  const propMat = new THREE.MeshLambertMaterial({ vertexColors: true })
+  const propMat = cutaway(new THREE.MeshLambertMaterial({ vertexColors: true }), uniforms)
   const r = rng(11)
 
   const CH = 3, chunks = new Map()
@@ -265,7 +283,7 @@ export function createScenery(scene, map) {
   const signGeo = new THREE.BufferGeometry()
   signGeo.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3))
   signGeo.setAttribute('uv', new THREE.Float32BufferAttribute(su, 2))
-  const signMat = new THREE.MeshBasicMaterial({ map: atlas })
+  const signMat = cutaway(new THREE.MeshBasicMaterial({ map: atlas }), uniforms)
   group.add(new THREE.Mesh(signGeo, signMat))
 
   // Lamp glows and the pools of light under them.
@@ -398,6 +416,10 @@ void main(){
       lampPoints.visible = pools.visible = night > 0.02
       signMat.color.setScalar(lerp(0.75, 1.25, night))
       return night
+    },
+    /** target: the point to keep in sight, or null for no cutaway. */
+    cut(target) {
+      uniforms.uCut.value.set(target ? target.x : 0, target ? target.y : 0, target ? target.z : 0, target ? 1 : 0)
     },
     follow(cam) {
       sky.position.copy(cam.position)

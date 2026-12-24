@@ -16,11 +16,11 @@ export function buildNav(solid) {
       // walking off a ledge: fall straight down the next column
       else if (open(c + dir, r)) for (let d = 1; d < ROWS; d++) if (stand(c + dir, r + d)) { out.push([id(c + dir, r + d), 1 + d * 0.3]); break }
     }
-    for (let up = -2; up <= 3; up++) for (let dx = -5; dx <= 5; dx++) {
+    for (let up = -2; up <= 4; up++) for (let dx = -5; dx <= 5; dx++) {
       if (!dx || (up === 0 && Math.abs(dx) === 1) || !stand(c + dx, r - up)) continue
-      if (up < 3 && Math.abs(dx) > 5 - Math.max(0, up - 1)) continue
+      if (up < 4 && Math.abs(dx) > 5 - Math.max(0, up - 1)) continue
       // rise above both ends, then cross
-      const top = r - Math.max(up, 0) - (up < 3 ? 1 : 0)
+      const top = r - Math.max(up, 0) - (up < 4 ? 1 : 0)
       let clear = true
       for (let y = r - 1; y >= top && clear; y--) clear = open(c, y)
       for (let y = top; y <= r - up && clear; y++) clear = open(c + dx, y)
@@ -88,7 +88,7 @@ export class Bot {
     const enemies = [...sim.players.filter(o => o.alive && o.team !== p.team), ...sim.foes]
     let foe = null, near = 1e9
     // on Fun they'd rather squabble among themselves than gang up on a person
-    for (const o of enemies) { const d = dist(p.x, p.y, o.x, o.y) * (this.level === 0 && o.bot === false ? 1.6 : 1); if (d < near) { near = d; foe = o } }
+    for (const o of enemies) { const d = dist(p.x, p.y, o.x, o.y) * (this.level === 0 && o.bot === false ? 2 : 1); if (d < near) { near = d; foe = o } }
 
     // an arrow coming: dash into it
     for (const a of sim.arrows) {

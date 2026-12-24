@@ -131,7 +131,7 @@ function build(kit) {
         } else if (rule === 'ink') word(INKS[shown.word][0], INKS[shown.ink][1], kit.facing ? 62 : 100)
         else { g.fillStyle = SHAPE_COLORS[shown.k]; shape(g, shown.k, cx, cy, 160); g.fill() }
         g.restore()
-      } else word('Wait…', '#c3ccec', kit.facing ? 46 : 80)
+      } else if (kit.phase === 'play') word('Wait…', '#c3ccec', kit.facing ? 46 : 80)
       // The rule for this round, readable from both ends.
       const at = kit.facing ? [[cx - 320, 0], [cx + 320, 1]] : [[cx, 0]]
       for (const [x, p] of at) kit.text(RULES[rule], x, kit.facing ? cy : 90, p, 40, '#ffd166')
