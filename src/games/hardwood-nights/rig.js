@@ -148,6 +148,7 @@ export class Player {
     this.scale = def.height / 1.9
     this.group.scale.setScalar(this.scale)
     this.pose = {}
+    this.hold = [0, 0]
     this.cycle = Math.random() * 6
   }
 
@@ -161,30 +162,40 @@ export class Player {
   /** p: the simulated player. has: holds the ball. guard: is defending. ball: the ball. */
   animate(p, dt, { has, guard, ball, x, z, y, cheer }) {
     const speed = Math.hypot(p.vx, p.vz)
-    this.cycle += dt * (2.2 + speed * 1.75)
+    // How much of the movement is forwards and how much sideways, seen from the way the player faces.
+    const fx = Math.cos(p.face), fz = Math.sin(p.face)
+    const ahead = speed > 0.05 ? (p.vx * fx + p.vz * fz) / speed : 1, side = speed > 0.05 ? (p.vz * fx - p.vx * fz) / speed : 0
+    const run = Math.min(1, speed / 4.5)
+    // Stride length grows with speed, so feet keep up with the floor instead of skating over it.
+    const stride = guard ? 0.9 : 1.2 + run * 1.1
+    this.cycle += dt * (speed < 0.15 ? 2.2 : speed / stride * Math.PI * 2) * (ahead < -0.3 ? -1 : 1)
     const t = POSE
     for (const k of KEYS) t[k] = 0
-    const run = Math.min(1, speed / 4.5), s = Math.sin(this.cycle), c = Math.cos(this.cycle)
-    // Standing and running.
-    t.lean = 0.07 + run * 0.2
-    t.lTh = s * 0.75 * run + 0.06; t.rTh = -s * 0.75 * run + 0.06
-    t.lKn = -0.12 - run * (0.35 + Math.max(0, c) * 0.9); t.rKn = -0.12 - run * (0.35 + Math.max(0, -c) * 0.9)
-    t.lSf = -s * 0.7 * run + 0.05; t.rSf = s * 0.7 * run + 0.05
-    t.lEl = 0.35 + run * 0.8; t.rEl = 0.35 + run * 0.8
+    const s = Math.sin(this.cycle), c = Math.cos(this.cycle)
+    const straight = Math.min(1, Math.abs(ahead)), across = Math.min(1, Math.abs(side))
+    const back = ahead < -0.3 ? 1 : 0
+    t.lean = 0.07 + run * (back ? -0.05 : 0.22 * straight)
+    const swing = run * (0.25 + straight * 0.55) * (back ? 0.6 : 1)
+    t.lTh = s * swing + 0.06; t.rTh = -s * swing + 0.06
+    t.lKn = -0.12 - run * (0.25 + Math.max(0, c) * 1.1 * straight); t.rKn = -0.12 - run * (0.25 + Math.max(0, -c) * 1.1 * straight)
+    // Moving sideways is a shuffle: the legs open and close instead of swinging through.
+    t.spread = across * run * (0.12 + s * 0.14)
+    t.lSf = -s * 0.7 * run * straight + 0.05; t.rSf = s * 0.7 * run * straight + 0.05
+    t.lEl = 0.35 + run * 0.9; t.rEl = 0.35 + run * 0.9
     t.lSo = t.rSo = 0.1
-    t.hip = -Math.abs(c) * 0.04 * run + Math.sin(this.cycle * 0.5) * 0.008 * (1 - run)
+    t.hip = -Math.abs(c) * 0.05 * run + Math.sin(this.cycle * 0.5) * 0.008 * (1 - run)
+    t.twist = s * 0.14 * run * straight
     let rate = 16
     if (guard && !p.act && y === 0) {
       // Low stance, arms wide.
       const low = 0.55 - run * 0.25
       t.lTh += low; t.rTh += low; t.lKn -= low * 1.8; t.rKn -= low * 1.8; t.hip -= low * low * 0.42
-      t.lean = 0.3; t.lSo = t.rSo = 1.15; t.lSf = t.rSf = 0.35; t.lEl = t.rEl = 0.7; t.spread = 0.2 * (1 - run * 0.7)
+      t.lean = 0.3; t.lSo = t.rSo = 1.15; t.lSf = t.rSf = 0.35; t.lEl = t.rEl = 0.7; t.spread += 0.2 * (1 - run * 0.7)
+      if (p.handsUp) { t.rSf = 2.7; t.rEl = 0.2; t.rSo = 0.25; t.lean = 0.14 }
     }
     if (has && !p.act) {
-      // Dribble: the right hand rides the ball.
-      const h = Math.max(0, Math.min(1, (ball.y - 0.12) / 0.82))
-      t.rSf = 0.2 + h * 0.32; t.rEl = 0.2 + h * 1.15; t.rSo = 0.22
-      t.lSf = 0.35; t.lEl = 1.1; t.lSo = 0.35
+      // Dribble: low and balanced, the free arm out to shield the ball.
+      if (p.hand > 0) { t.lSf = 0.5; t.lEl = 1.25; t.lSo = 0.45 } else { t.rSf = 0.5; t.rEl = 1.25; t.rSo = 0.45 }
       t.lean += 0.14; t.lTh += 0.18; t.rTh += 0.18; t.lKn -= 0.34; t.rKn -= 0.34; t.hip -= 0.04
     }
     const k = p.act ? Math.min(1, p.t / p.dur) : 0
@@ -205,6 +216,12 @@ export class Player {
       t.lTh = 1.15; t.lKn = -1.6; t.rTh = -0.2; t.rKn = p.act === 'dunk' ? -1.2 : -0.5
       if (after) { t.rSf = 1.5; t.lSf = p.act === 'dunk' ? 1.5 : 0.4; t.rEl = 0.5; t.lTh = 0.35; t.lKn = -0.6 }
       rate = 24
+    } else if (p.act === 'fake') {
+      // Everything a shot has except the jump.
+      const up = Math.sin(k * Math.PI)
+      t.lSf = t.rSf = 0.7 + up * 1.4; t.lEl = t.rEl = 1.7 - up * 0.5; t.lSo = t.rSo = 0.18
+      t.lTh = t.rTh = 0.55 - up * 0.4; t.lKn = t.rKn = -0.95 + up * 0.7; t.hip = -0.12 * (1 - up); t.lean = 0.12
+      rate = 28
     } else if (p.act === 'block') {
       t.rSf = 2.95; t.rEl = 0.1; t.rSo = 0.2; t.lSf = 2.6; t.lEl = 0.25; t.lSo = 0.3; t.lean = 0.02
       t.lTh = 0.15; t.rTh = -0.1; t.lKn = -0.4; t.rKn = -0.2; rate = 24
@@ -217,8 +234,14 @@ export class Player {
       t.lean = 0.3 + jab * 0.25; t.rSf = 0.6 + jab * 0.9; t.rEl = 0.6 - jab * 0.45; t.rSo = 0.2; t.twist = -jab * 0.4
       t.lTh = 0.5; t.lKn = -0.7; t.rKn = -0.5; t.hip = -0.1; rate = 26
     } else if (p.act === 'move') {
+      const bump = Math.sin(k * Math.PI), way = p.hand || 1
       t.lean = 0.42; t.hip = -0.16; t.lTh += 0.45; t.rTh += 0.45; t.lKn -= 0.9; t.rKn -= 0.9
-      t.spin = p.spin ? k * Math.PI * 2 : 0; t.rSf = 0.2; t.rEl = 0.5; t.rSo = 0.6; t.lSo = 0.7; t.twist = p.spin ? 0 : Math.sin(k * Math.PI) * 0.5
+      t.lSo = t.rSo = 0.6; t.lSf = t.rSf = 0.3; t.lEl = t.rEl = 0.8
+      if (p.style === 'spin') { t.spin = -way * k * Math.PI * 2; t.hip = -0.14 }
+      else if (p.style === 'stepback') { t.lean = -0.02; t.lTh = 0.95; t.lKn = -0.7; t.rTh = -0.35 * bump; t.rKn = -0.8; t.hip = -0.14 }
+      else if (p.style === 'hesi') { if (k < 0.45) { t.lean = 0.02; t.hip = -0.03; t.lTh = 0.2; t.rTh = 0; t.lKn = -0.3; t.rKn = -0.15 } else t.lean = 0.52 }
+      else if (p.style === 'between') { t.lTh = 0.85; t.rTh = -0.35; t.lKn = -0.9; t.rKn = -0.8; t.hip = -0.24; t.spread = 0.12 }
+      else { t.twist = way * bump * 0.55; t.spread = 0.24 * bump }
       rate = 30
     } else if (p.act === 'stumble') {
       t.lean = -0.25; t.lTh = 0.9; t.lKn = -0.4; t.rTh = -0.4; t.rKn = -1.1; t.hip = -0.22; t.lSo = t.rSo = 1.4; t.lSf = -0.4; t.rSf = 0.8; t.twist = 0.5
@@ -227,6 +250,9 @@ export class Player {
     if (cheer > 0 && !p.act && !has) {
       t.rSf = 2.7 + Math.sin(this.cycle * 2) * 0.25; t.rEl = 0.5; t.lSf = 0.4; t.lEl = 1.4; t.lean = -0.05
     }
+    if (p.act === 'layup' && p.style === 'floater' && k < 0.6) { t.lSf = 0.6; t.lEl = 1.1 }
+    if (p.act === 'layup' && p.style === 'euro' && k < 0.5) t.twist = Math.sin(k * 2 * Math.PI) * 0.6
+    if (p.act === 'dunk' && p.style === 'two') { t.lSf = t.rSf; t.lEl = t.rEl }
     const q = this.pose, ease = 1 - Math.exp(-dt * rate)
     for (const key of KEYS) q[key] = q[key] === undefined || (key === 'spin') ? t[key] : q[key] + (t[key] - q[key]) * ease
     const b = this.b
@@ -243,11 +269,61 @@ export class Player {
       b[k2 + 'F'].rotation.set(side * q.spread, 0, -(q[k2 + 'Th'] + q[k2 + 'Kn']))
     }
     this.group.position.set(x, y, z)
+    // Turn the shortest way, so a sudden change of facing doesn't pop.
     this.group.rotation.y = -p.face + q.spin
     this.group.updateMatrixWorld(true)
+    if (ball) this.reachFor(p, dt, ball, has, guard)
     this.mirror.updateMatrixWorld()
+  }
+
+  /** Puts the hands on the ball: dribbling, shooting, catching, stealing and blocking all reach for where it really is. */
+  reachFor(p, dt, ball, has, guard) {
+    let left = false, right = false, lift = 0
+    const k = p.act ? p.t / p.dur : 0
+    const near = Math.hypot(ball.x - p.x, ball.z - p.z)
+    if (has) {
+      if (!p.act) { if (p.hand > 0) right = true; else left = true; lift = 0.13 }
+      else if (p.act === 'move') { if ((k < 0.45 ? p.from : p.hand) > 0) right = true; else left = true; lift = 0.13; if (p.style === 'between' || p.style === 'behind') left = right = k > 0.3 && k < 0.6 ? true : left || false }
+      else if (p.act === 'shoot' || p.act === 'ft') { right = !p.released; left = !p.released && p.t < 0.45 }
+      else if (p.act === 'fake' || p.act === 'pass') left = right = true
+      else if (p.act === 'dunk' || p.act === 'layup') { if (p.released) {} else if (p.style === 'two' || k < 0.25) left = right = true; else if (p.hand > 0) right = true; else left = true }
+    } else if (ball.state === 'pass' && ball.target === p && near < 2.6) left = right = true
+    else if (ball.state === 'loose' && near < 1.3) left = right = true
+    else if (p.act === 'steal' && near < 2) right = true
+    else if (p.act === 'block' && near < 1.6 && ball.y > 1.8) right = true
+    this.reach(-1, left, dt, ball, lift)
+    this.reach(1, right, dt, ball, lift)
+  }
+
+  reach(side, on, dt, ball, lift) {
+    const i = side < 0 ? 0 : 1
+    const w = this.hold[i] = Math.max(0, Math.min(1, this.hold[i] + (on ? dt * 14 : -dt * 7)))
+    if (w <= 0) return
+    const S = this.b[side < 0 ? 'lS' : 'rS'], E = this.b[side < 0 ? 'lE' : 'rE']
+    // Both hands sit either side of the ball; a dribbling hand sits on top of it.
+    AIM.set(ball.x, ball.y + lift, ball.z)
+    this.b.chest.worldToLocal(AIM).sub(S.position)
+    if (!lift) AIM.z += side * 0.09
+    const d = Math.max(0.16, Math.min(UPPER + FORE - 0.005, AIM.length()))
+    AIM.normalize()
+    // The elbow points back and out.
+    POLE.set(-1, -0.5, side * 0.8)
+    POLE.addScaledVector(AIM, -POLE.dot(AIM)).normalize()
+    const a = Math.acos(Math.max(-1, Math.min(1, (UPPER * UPPER + d * d - FORE * FORE) / (2 * UPPER * d))))
+    U.copy(AIM).multiplyScalar(Math.cos(a)).addScaledVector(POLE, Math.sin(a))
+    F.copy(AIM).multiplyScalar(d).addScaledVector(U, -UPPER).normalize()
+    Z.crossVectors(U, F)
+    if (Z.lengthSq() < 1e-6) Z.set(0, 0, 1)
+    Z.normalize(); Y.copy(U).negate(); X.crossVectors(Y, Z)
+    TURN.setFromRotationMatrix(BASIS.makeBasis(X, Y, Z))
+    S.quaternion.slerp(TURN, w)
+    E.rotation.z += (Math.acos(Math.max(-1, Math.min(1, U.dot(F)))) - E.rotation.z) * w
+    S.updateMatrixWorld(true)
   }
 }
 
+const UPPER = 0.33, FORE = 0.35
+const AIM = new THREE.Vector3(), POLE = new THREE.Vector3(), U = new THREE.Vector3(), F = new THREE.Vector3(), X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3()
+const TURN = new THREE.Quaternion(), BASIS = new THREE.Matrix4()
 const KEYS = ['lean', 'twist', 'spin', 'hip', 'spread', 'lSf', 'lSo', 'lEl', 'lHa', 'rSf', 'rSo', 'rEl', 'rHa', 'lTh', 'lKn', 'rTh', 'rKn']
 const POSE = {}

@@ -160,11 +160,16 @@ export function createScreens(root, app) {
     },
 
     help(goBack) {
-      const rows = [['Move', 'Stick', 'WASD or arrows', 'Left stick'], ['Turbo', 'Turbo', 'Shift', 'RT or RB'], ['Shoot / jump to block', 'Shoot', 'J or Space', 'X'], ['Pass / switch player', 'Pass', 'K', 'A'], ['Dribble move / steal', 'Move', 'L', 'B']]
+      const rows = [['Move', 'Stick', 'WASD or arrows', 'Left stick'], ['Turbo', 'Turbo', 'Shift', 'RT or RB'], ['Shoot / block', 'Shoot, Block', 'J or Space', 'X'], ['Pass / switch player', 'Pass, Switch', 'K', 'A'], ['Dribble move / steal', 'Moves, Steal', 'L', 'B']]
       show('help', '', el('h2', 'How to play'),
-        el('p', 'For a jump shot, hold Shoot and let go when the bar reaches the green. Drive at the basket and press Shoot for a layup or dunk.'),
-        el('p', 'Pass goes to the teammate you point the stick at, or the most open one. Turbo drains the bar over your head, so save it for the break.'),
-        el('p', 'On defence, stay between your player and the basket, press Shoot as they shoot to block, and poke for steals without overdoing it: a missed swipe can be a foul.'),
+        el('h3', 'With the ball'),
+        el('p', 'Hold Shoot and let go when the bar reaches the green. Tap it for a pump fake and get your defender in the air.'),
+        el('p', 'Drive at the basket and press Shoot for a layup or dunk; Turbo makes a dunk more likely. Press Moves in mid-air for a euro step.'),
+        el('p', 'Moves reads the stick: sideways crosses over, away from the basket steps back, no direction hesitates and bursts, and with Turbo held you spin.'),
+        el('p', 'Pass goes where you point. Keep it held for a lob: to a dunker cutting near the rim that is an alley-oop.'),
+        el('h3', 'On defence'),
+        el('p', 'Switch takes the player in the blue ring, or the one the stick points at. Your player has a yellow ring.'),
+        el('p', 'Block as they go up, or hold it for a hand in their face. Steal from the side the ball is on; a missed swipe can be a foul.'),
         table(['', 'Touch', 'Keyboard', 'Controller'], rows.map(cells => ({ cells }))),
         el('div.hn-row', first(back(goBack))))
     },

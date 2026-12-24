@@ -49,7 +49,9 @@ function handler(sim, p, dt) {
     const near = sim.nearest(1 - p.team, p), gap = dist(p, near)
     if (urgent && dr < 11) return void sim.shootStart(p)
     if (!back) {
-      if (dr < 3.6 && lane(sim, p, rim.x, rim.z) > 0.4 && sim.random() < 0.85) return void sim.shootStart(p)
+      if (dr < 3.6 && lane(sim, p, rim.x, rim.z) > 0.4 && sim.random() < 0.85) return void sim.shootStart(p, p.stamina > 0.5)
+      // Sell a shot to get a close defender off their feet.
+      if (gap < 1.5 && dr < 7.6 && sim.shotClock > 7 && !p.act && sim.random() < 0.07) { sim.fake(p); ai.think = 0.45; return }
       // The longer a possession goes, the less fussy the shooter gets.
       const enough = clamp(0.3 + (sim.shotClock - 6) * 0.042, 0.42, 1.02)
       if (mine > enough && ai.held > 0.3 && sim.random() < 0.7) return void sim.shootStart(p)
@@ -68,7 +70,10 @@ function handler(sim, p, dt) {
     if (best && (gain > 0.22 || (ai.held > 3.5 && gain > 0.02)) && sim.random() < 0.7) return void sim.passTo(p, best)
     if (!back && lane(sim, p, rim.x, rim.z) > (sim.shotClock < 14 ? 0.5 : 0.85) && sim.random() < 0.6) ai.drive = 1.3
     if (gap < 1.3 && p.cool <= 0 && sim.random() < 0.07 + p.def.hnd / 900) {
-      sim.dribbleMove(p, d * 0.5, p.z > near.z ? 1 : -1)
+      const away = p.z > near.z ? 1 : -1, pick = sim.random()
+      if (pick < 0.2 && dr > 4) sim.dribbleMove(p, -d, away * 0.2)
+      else if (pick < 0.4) sim.dribbleMove(p, d, 0)
+      else sim.dribbleMove(p, d * 0.5, away, pick > 0.88)
       ai.drive = 0.8
     }
   }
@@ -88,12 +93,14 @@ function handler(sim, p, dt) {
 function offBall(sim, p, slot, dt) {
   const ai = p.ai, b = sim.ball, d = dirOf(p.team), rim = rimOf(p.team)
   ai.guard = false
-  if (ai.expect && b.state === 'pass' && b.target === p) return goTo(p, p.x + b.vx * 0.1, p.z + b.vz * 0.1, false)
+  if (b.state === 'pass' && b.target === p) return p.run ? goTo(p, p.run.x, p.run.z, true, 0.2) : goTo(p, p.x + b.vx * 0.1, p.z + b.vz * 0.1, false)
   ai.cut = (ai.cut || 0) - dt
   if (ai.cut <= -5 - slot && sim.random() < 0.012 && sim.ball.x * d > 0) ai.cut = 1.3
   if (ai.cut > 0) return goTo(p, rim.x - d * 0.9, clamp(p.z * 0.3, -1.5, 1.5), true)
-  const table = Math.floor((sim.time + slot * 2.7) / 9) % 2 ? SPOTS : MIRROR
-  let [out, side] = table[slot]
+  // Each player picks a new spot in their own time, then holds it, so the floor isn't forever on the move.
+  if (ai.until == null || sim.time > ai.until || ai.until - sim.time > 12) { ai.until = sim.time + 3.5 + sim.random() * 5; ai.table = sim.random() < 0.5 ? 0 : 1; ai.nx = (sim.random() - 0.5) * 1.4; ai.nz = (sim.random() - 0.5) * 1.4 }
+  let [out, side] = (ai.table ? SPOTS : MIRROR)[slot]
+  out += ai.nx; side += ai.nz
   // In transition the wings run ahead and the big trails.
   if (b.x * d < 0) { out += slot < 3 ? 0 : 4 }
   let x = rim.x - d * out, z = side
@@ -123,6 +130,7 @@ function defend(sim, p, man, dt) {
   }
   goTo(p, x, z, dist(p, { x, z }) > 3 || b.x * dirOf(man.team) < 0, 0.6)
   if (p === sim.controlled || p.act) return
+  p.handsUp = onBall && man.act === 'shoot'
   const side = p.team === sim.human ? 0.7 : sim.tune.cpuBlock
   // Contest the shot.
   for (const s of sim.court[man.team]) {

@@ -74,9 +74,10 @@ export class View {
       const m = new THREE.Mesh(new THREE.RingGeometry(inner, outer, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, toneMapped: false }))
       this.scene.add(m); return m
     }
-    this.marker = ring(0.46, 0.58, '#ffd23f', 0.95)
+    this.marker = ring(0.48, 0.66, '#ffd23f', 0.95)
+    this.next = ring(0.46, 0.54, '#38e0ff', 0.8)
     this.target = ring(0.44, 0.5, '#ffffff', 0.6)
-    this.arrow = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.26, 4).rotateX(Math.PI), new THREE.MeshBasicMaterial({ color: '#ffd23f', toneMapped: false }))
+    this.arrow = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.36, 4).rotateX(Math.PI), new THREE.MeshBasicMaterial({ color: '#ffd23f', toneMapped: false }))
     this.scene.add(this.arrow)
 
     this.spark = glowTexture('rgba(255,255,255,1)', 'rgba(255,255,255,0)')
@@ -231,6 +232,8 @@ export class View {
     const c = sim && sim.controlled && !menu && sim.phase !== 'over' ? sim.controlled : null
     this.marker.visible = this.arrow.visible = !!c
     this.target.visible = false
+    this.next.visible = false
+    if (c && this.switchHint) { this.next.visible = true; this.next.position.set(this.switchHint.x, 0.022, this.switchHint.z) }
     if (c) {
       const x = c.x + c.vx * ahead, z = c.z + c.vz * ahead
       this.marker.position.set(x, 0.02, z)
@@ -302,7 +305,7 @@ export class View {
     if (this.arena) this.arena.dispose()
     this.material.dispose()
     this.ball.geometry.dispose(); this.ball.material.dispose(); this.ballMap.dispose()
-    for (const m of [this.marker, this.target, this.arrow, this.shadows, this.points]) { m.geometry.dispose(); m.material.dispose() }
+    for (const m of [this.marker, this.next, this.target, this.arrow, this.shadows, this.points]) { m.geometry.dispose(); m.material.dispose() }
     this.shadows.dispose(); this.flat.dispose(); this.shadowMap.dispose(); this.spark.dispose()
     this.renderer.dispose()
   }

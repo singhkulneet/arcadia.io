@@ -18,7 +18,7 @@ const controls = {
       actions: {
         shoot: { keys: ['KeyJ', 'Space'], pad: ['X'], label: 'Shoot or block' },
         pass: { keys: ['KeyK'], pad: ['A'], label: 'Pass or switch' },
-        move: { keys: ['KeyL'], pad: ['B'], label: 'Move or steal' },
+        move: { keys: ['KeyL'], pad: ['B'], label: 'Dribble move or steal' },
         turbo: { keys: ['ShiftLeft', 'ShiftRight'], pad: ['RT', 'RB'], label: 'Turbo' },
       },
       axes: {
@@ -30,7 +30,7 @@ const controls = {
         right: [
           { action: 'shoot', label: 'Shoot', size: 'l' },
           { action: 'pass', label: 'Pass' },
-          { action: 'move', label: 'Move' },
+          { action: 'move', label: 'Moves' },
           { action: 'turbo', label: 'Turbo', size: 's' },
         ],
       },
@@ -303,6 +303,11 @@ async function create(ctx) {
     view.event(e, sim)
     const p = e.p, mine = p && p.team === 0
     switch (e.type) {
+      case 'switch': ctx.audio.play('click'); break
+      case 'jump': sound.squeak(pan(p)); break
+      case 'fake': sound.squeak(pan(p)); break
+      case 'alley': excite = 1; hud.big('ALLEY-OOP!', `${p.def.first} ${p.def.last}`, sim.teams[p.team].main); break
+      case 'stumble': if (!mine) { hud.say(`${p.def.last} is left stumbling!`); excite = Math.max(excite, 0.7) } break
       case 'dribble': sound.dribble(pan(p)); break
       case 'bounce': sound.dribble(0); break
       case 'whistle': sound.whistle(); break
@@ -342,8 +347,8 @@ async function create(ctx) {
     if (s.phase === 'ft') return s.ft.p.team === 0 && s.ft.stage === 'set' ? 'Free throw: hold Shoot, let go in the green' : ''
     if (s.phase !== 'live' || ctx.input.device !== 'touch' && ctx.input.device !== 'keys') return ''
     const keys = ctx.input.device === 'keys'
-    if (s.possession === 0) return hintsSeen.offence < 25 ? (keys ? 'J shoot (hold), K pass, L move, Shift turbo' : 'Hold Shoot, let go in the green') : ''
-    return hintsSeen.defence < 25 ? (keys ? 'Defence: J block, K switch, L steal' : 'Defence: Shoot blocks, Pass switches, Move steals') : ''
+    if (s.possession === 0) return hintsSeen.offence < 40 ? (keys ? 'J hold to shoot, tap to fake · K pass, hold to lob · L with a direction for moves' : 'Hold Shoot, tap to fake · Moves follows the stick · hold Pass to lob') : ''
+    return hintsSeen.defence < 40 ? (keys ? 'Defence: J block (hold for hands up), K switch to the blue ring, L steal' : 'Block: hold for hands up · Switch takes the blue ring · Steal from the ball side') : ''
   }
 
   function inputs() {
@@ -352,13 +357,26 @@ async function create(ctx) {
     if (held && !down) held = false
     return {
       x: i.axis('moveX'), z: i.axis('moveY'), turbo: i.down('turbo'),
-      shootDown: down && !held, shootPressed: i.pressed('shoot') && !held, pass: i.pressed('pass'), move: i.pressed('move'),
+      shootDown: down && !held, shootPressed: i.pressed('shoot') && !held, pass: i.pressed('pass'), passDown: i.down('pass'), move: i.pressed('move'),
     }
   }
 
   function passHint(input) {
     const p = sim.controlled
+    const ours = sim.ball.holder && sim.ball.holder.team === 0
     view.passHint = p && sim.ball.holder === p && sim.phase === 'live' ? sim.passTarget(p, input) : null
+    view.switchHint = p && sim.phase === 'live' && !ours && sim.possession === 1 ? sim.switchTarget(input) : null
+  }
+
+  // The touch buttons say what they will do right now. The shell draws them, in the order of the control set.
+  const LABELS = { offence: ['Shoot', 'Pass', 'Moves', 'Turbo'], layup: ['Shoot', 'Pass', 'Euro', 'Turbo'], defence: ['Block', 'Switch', 'Steal', 'Turbo'], loose: ['Jump', 'Switch', 'Steal', 'Turbo'] }
+  function relabel() {
+    if (mode !== 'game' || !sim) return
+    const h = sim.ball.holder, p = sim.controlled
+    const set = h ? (h.team !== 0 ? LABELS.defence : h.act === 'layup' ? LABELS.layup : LABELS.offence)
+      : sim.ball.state === 'loose' ? LABELS.loose : sim.possession === 0 ? LABELS.offence : LABELS.defence
+    const buttons = ctx.ui.parentElement ? ctx.ui.parentElement.querySelectorAll('.touch .tbtn') : []
+    buttons.forEach((b, i) => { if (set[i] && b.textContent !== set[i]) b.textContent = set[i] })
   }
 
   toMenu()
@@ -372,6 +390,7 @@ async function create(ctx) {
       if (!ctx.difficulty.mix) sim.tune = tune()
       sim.step(dt, input)
       passHint(input)
+      relabel()
       if (sim.phase === 'live') hintsSeen[sim.possession === 0 ? 'offence' : 'defence'] += dt
       for (const e of sim.events.splice(0)) hear(e)
       // Sneakers on hard changes of direction.

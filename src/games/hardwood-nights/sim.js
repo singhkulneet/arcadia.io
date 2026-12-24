@@ -5,6 +5,8 @@ export const COURT = { hx: 14, hz: 7.5, rimX: 12.42, rimY: 3.05, rimR: 0.23, thr
 export const G = 9.8
 export const SHOT_CLOCK = 24
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v
+// Let go of Shoot sooner than this and it's a pump fake rather than a shot.
+const FAKE = 0.2
 export const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
 /** +1 or -1: which end a team scores at. The home side (0) always attacks to the right. */
 export const dirOf = team => team === 0 ? 1 : -1
@@ -29,11 +31,11 @@ export function tuning(t) {
   return Object.fromEntries(Object.keys(a).map(key => [key, a[key] + (b[key] - a[key]) * k]))
 }
 
-export const IDLE = { x: 0, z: 0, turbo: false, shootDown: false, shootPressed: false, pass: false, move: false }
+export const IDLE = { x: 0, z: 0, turbo: false, shootDown: false, shootPressed: false, pass: false, passDown: false, move: false }
 
 const makePlayer = (def, team) => ({
   def, team, x: 0, z: 0, y: 0, vx: 0, vz: 0, vy: 0, face: dirOf(team) > 0 ? 0 : Math.PI,
-  act: null, t: 0, dur: 0, cool: 0, stamina: 1, fouls: 0, out: false, ai: {},
+  act: null, t: 0, dur: 0, cool: 0, hand: 1, style: '', stamina: 1, fouls: 0, out: false, ai: {},
   stats: { pts: 0, reb: 0, ast: 0, stl: 0, blk: 0, tov: 0, fgm: 0, fga: 0, tpm: 0, tpa: 0, ftm: 0, fta: 0, sec: 0 },
 })
 
@@ -55,6 +57,7 @@ export class Sim {
     this.ball = { x: 0, y: 1.2, z: 0, vx: 0, vy: 0, vz: 0, state: 'dead', holder: null, from: null }
     this.controlled = null
     this.meter = null      // the shot timing bar of whoever a person is shooting with
+    this.passHeld = 0
     this.run = [0, 0]
     this.wantSubs = []
     this.tipoff()
@@ -66,7 +69,7 @@ export class Sim {
   onCourt() { return this.court[0].concat(this.court[1]) }
 
   // ---- stoppages
-  setSpot(p, x, z) { Object.assign(p, { x, z, y: 0, vx: 0, vz: 0, vy: 0, act: null, t: 0 }) }
+  setSpot(p, x, z) { Object.assign(p, { x, z, y: 0, vx: 0, vz: 0, vy: 0, act: null, t: 0, handsUp: false, run: null }) }
 
   tipoff() {
     const spots = [[-0.7, 0.0], [-3, -3], [-3, 3], [-1.6, -1.6], [-6, 0]]
@@ -281,35 +284,50 @@ export class Sim {
     this.hands = Math.hypot(input.x, input.z) > 0.2 ? 0.35 : Math.max(0, (this.hands || 0) - dt)
     if (has || this.hands > 0) p.want = { x: input.x, z: input.z, turbo: input.turbo }
     if (p.act === 'shoot' && has && !p.released) {
-      if (!input.shootDown) this.release(p)
+      // A quick tap is a pump fake; holding and letting go shoots.
+      if (!input.shootDown) p.t < FAKE ? this.fake(p) : this.release(p)
       return
     }
+    // On defence, holding the button keeps a hand up in the shooter's face.
+    p.handsUp = !has && input.shootDown
     if (input.shootPressed) {
-      if (has) this.shootStart(p)
-      else if (!p.act && p.y === 0) this.jump(p, 'block', 0.62, this.jumpPower(p))
+      if (has) this.shootStart(p, input.turbo)
+      else if (!p.act && p.y === 0) this.block(p)
     }
     if (input.pass) {
-      if (has && !p.act) this.passTo(p, this.passTarget(p, input))
+      if (has && (!p.act || p.act === 'fake')) this.passTo(p, this.passTarget(p, input))
       else if (b.holder && b.holder.team === this.human && b.holder !== p) this.control(b.holder)
       else if (!has) this.switchPlayer(input)
     }
+    // Keep Pass held to turn it into a lob, which a dunker near the rim finishes in the air.
+    this.passHeld = input.passDown ? this.passHeld + dt : 0
+    if (this.passHeld > 0.16 && b.state === 'pass' && !b.tip && b.age < 0.3 && b.kind !== 'lob' && b.last.team === this.human) this.lob()
     if (input.move) {
-      if (has) this.dribbleMove(p, input.x, input.z)
+      if (has) p.act === 'layup' ? this.euroStep(p, input) : this.dribbleMove(p, input.x, input.z, input.turbo)
       else this.steal(p)
     }
   }
 
-  switchPlayer(input) {
+  /** Who Switch would hand you next: the best placed team-mate to the ball, or the one the stick points at. */
+  switchTarget(input = IDLE) {
     const b = this.ball, cur = this.controlled
-    const aim = input.x || input.z
+    if (!cur) return null
+    const aim = Math.hypot(input.x, input.z) > 0.4
     let best = null, score = 1e9
     for (const q of this.court[this.human]) {
       if (q === cur) continue
-      let s = dist(q, b)
-      if (aim) { const dx = q.x - cur.x, dz = q.z - cur.z, l = Math.hypot(dx, dz) || 1; s -= 6 * (dx * input.x + dz * input.z) / l }
+      // Being between the ball and your basket counts for more than just being close.
+      const rim = rimOf(this.other(this.human))
+      let s = dist(q, b) + Math.hypot(q.x - rim.x, q.z - rim.z) * 0.15
+      if (aim) { const dx = q.x - cur.x, dz = q.z - cur.z, l = Math.hypot(dx, dz) || 1; s -= 7 * (dx * input.x + dz * input.z) / l }
       if (s < score) { score = s; best = q }
     }
-    this.control(best)
+    return best
+  }
+
+  switchPlayer(input) {
+    const q = this.switchTarget(input)
+    if (q) { this.control(q); this.emit('switch', { p: q }) }
   }
 
   passTarget(p, input) {
@@ -330,26 +348,71 @@ export class Sim {
   jumpPower(p) { return 3.1 + p.def.dnk / 100 * 0.6 }
   jump(p, act, dur, power) { this.begin(p, act, dur); p.vy = power }
 
-  shootStart(p) {
-    if (p.act) return
-    const d = rimDist(p, p.team), rim = rimOf(p.team)
+  shootStart(p, turbo) {
+    if (p.act && p.act !== 'fake' && p.act !== 'move') return
+    const d = rimDist(p, p.team), rim = rimOf(p.team), dir = dirOf(p.team)
     const speed = Math.hypot(p.vx, p.vz)
-    const toward = speed > 1.2 && ((rim.x - p.x) * p.vx + (rim.z - p.z) * p.vz) / (speed * (d || 1)) > 0.45
-    if (d < 1.7 || (d < 3.6 && toward)) {
-      const dunk = p.def.dnk > 58 && p.stamina > 0.3 && d > 0.5 && this.random() < (p.def.dnk - 45) / 40
-      this.begin(p, dunk ? 'dunk' : 'layup', dunk ? 0.78 : 0.68)
-      const side = dunk ? 0.42 : 0.7
-      p.leap = { x0: p.x, z0: p.z, x1: rim.x - dirOf(p.team) * side, z1: clamp(p.z, -0.55, 0.55), h: dunk ? 1.2 : 0.75 }
+    const heading = speed > 0.1 ? ((rim.x - p.x) * p.vx + (rim.z - p.z) * p.vz) / (speed * (d || 1)) : 0
+    const toward = speed > 1.2 && heading > 0.45
+    p.face = Math.atan2(rim.z - p.z, rim.x - p.x)
+    if (d < 1.7 || (d < (turbo ? 4.4 : 3.6) && toward)) {
+      const crowd = dist(p, this.nearest(this.other(p.team), p)) < 1.3
+      const can = p.def.dnk > 58 && p.stamina > 0.25 && d > 0.5
+      const dunk = can && this.random() < (p.def.dnk - 45) / 40 + (turbo ? 0.35 : -0.1)
+      const floater = !dunk && d > 2.4 && crowd
+      // Coming along the baseline, carry it under the rim and finish on the far side.
+      const reverse = !dunk && !floater && Math.abs(p.z) > 1 && (rim.x - p.x) * dir < 0.9
+      this.begin(p, dunk ? 'dunk' : 'layup', dunk ? 0.8 : floater ? 0.62 : 0.72)
+      p.style = dunk ? (p.def.dnk > 74 && this.random() < 0.45 ? 'tomahawk' : this.random() < 0.5 ? 'two' : 'one') : floater ? 'floater' : reverse ? 'reverse' : 'layup'
+      const side = dunk ? 0.42 : floater ? Math.min(d - 0.3, 2.1) : 0.7
+      p.leap = { x0: p.x, z0: p.z, x1: rim.x - dir * side, z1: clamp(p.z, -0.55, 0.55), h: dunk ? 1.2 : floater ? 0.55 : 0.75 }
+      if (reverse) Object.assign(p.leap, { x1: rim.x + dir * 0.25, z1: -Math.sign(p.z) * 0.75 })
       p.face = Math.atan2(rim.z - p.z, rim.x - p.x)
       this.emit('leap', { p })
     } else {
       this.jump(p, 'shoot', 0.95, 2.9)
-      p.face = Math.atan2(rim.z - p.z, rim.x - p.x)
+      // Going away from the basket makes it a fadeaway: harder to block, a little harder to hit.
+      p.style = speed > 1.5 && heading < -0.4 ? 'fade' : 'set'
       p.moving = speed
-      p.vx *= 0.25; p.vz *= 0.25
+      const keep = p.style === 'fade' ? 0.45 : 0.22
+      p.vx *= keep; p.vz *= keep
       if (p === this.controlled) this.meter = { v: 0, green: this.greenFor(p), at: 0.72, result: null, shown: 0 }
       this.emit('leap', { p })
     }
+  }
+
+  fake(p) {
+    this.begin(p, 'fake', 0.38)
+    p.y = 0; p.vy = 0
+    if (p === this.controlled) this.meter = null
+    this.emit('fake', { p })
+    // Defenders near enough may leave their feet for it.
+    for (const q of this.court[this.other(p.team)]) {
+      if (q.act || q.y > 0 || dist(p, q) > 1.9 || q === this.controlled && this.hands > 0) continue
+      if (this.random() < 0.75 - this.tune.react - q.def.def / 500 + (p.team === this.human ? 0.3 : 0)) this.jump(q, 'block', 0.62, this.jumpPower(q))
+    }
+  }
+
+  /** Jumping on defence: turn to the shooter and go up at the ball. */
+  block(p) {
+    const h = this.ball.holder
+    this.jump(p, 'block', 0.66, this.jumpPower(p))
+    const at = h && h.team !== p.team ? h : this.ball
+    const d = dist(p, at)
+    if (d < 2.8 && d > 0.5) { p.face = Math.atan2(at.z - p.z, at.x - p.x); const v = Math.min(3.4, (d - 0.5) * 3); p.vx = (at.x - p.x) / d * v; p.vz = (at.z - p.z) / d * v }
+    this.emit('jump', { p })
+  }
+
+  /** Move during a layup: step across to the other side of the rim in mid-air. */
+  euroStep(p, input) {
+    const L = p.leap
+    if (p.released || p.t / p.dur > 0.4 || L.stepped) return
+    const side = Math.abs(input.z) > 0.3 ? Math.sign(input.z) : p.z > 0 ? -1 : 1
+    L.stepped = true
+    L.z1 = clamp(L.z1 + side * 1.1, -1.2, 1.2)
+    p.hand = side * dirOf(p.team) > 0 ? 1 : -1
+    p.style = 'euro'; p.dur += 0.08
+    this.emit('move', { p })
   }
 
   greenFor(p) {
@@ -366,7 +429,7 @@ export class Sim {
       const rim = rimOf(p.team)
       const front = ((q.x - p.x) * (rim.x - p.x) + (q.z - p.z) * (rim.z - p.z)) / ((d || 1) * (rimDist(p, p.team) || 1))
       const k = (1 - clamp((d - 0.6) / 1.6, 0, 1)) * (0.65 + 0.35 * Math.max(0, front)) * (q.y > 0.15 ? 1.25 : 0.85) * (0.6 + q.def.def / 200)
-      c = Math.max(c, k)
+      c = Math.max(c, q.handsUp ? k * 1.22 : k)
     }
     return Math.min(1, c)
   }
@@ -391,7 +454,8 @@ export class Sim {
     const off = Math.abs(timing)
     const contest = this.contest(p)
     const side = p.team === this.human ? this.tune.youShot : this.human == null ? 1 : this.tune.cpuShot
-    let k = this.odds(p) * side * (1 - contest * 0.52) * (1 - Math.min(0.18, (p.moving || 0) * 0.04))
+    const fade = p.style === 'fade'
+    let k = this.odds(p) * side * (1 - contest * (fade ? 0.36 : 0.52)) * (fade ? 0.93 : 1 - Math.min(0.18, (p.moving || 0) * 0.04))
     const perfect = off <= green
     if (perfect) k = Math.min(0.97, k * 1.55 + 0.12 * (1 - contest))
     else k *= clamp(1.12 - (off - green) * 2.6, 0.2, 1.05)
@@ -405,10 +469,11 @@ export class Sim {
     const points = kind === 'jump' && isThree(p, team) ? 3 : 2
     const from = { x: p.x + Math.cos(p.face) * 0.28, y: p.def.height + p.y + 0.35, z: p.z + Math.sin(p.face) * 0.28 }
     for (const q of this.court[this.other(team)]) {
-      if (dist(p, q) > (kind === 'jump' ? 1.15 : 1.35) || q.y < 0.18) continue
+      const mine = q === this.controlled
+      if (dist(p, q) > (kind === 'jump' ? 1.15 : 1.35) + (mine ? 0.45 : 0) || q.y < (mine ? 0.08 : 0.18) || q.act !== 'block') continue
       const side = q.team === this.human ? 1 : this.tune.cpuBlock
       const reach = q.def.height + q.y - (p.def.height + p.y)
-      const chance = clamp((0.08 + q.def.blk / 400 + reach * 0.45) * (kind === 'dunk' ? 0.45 : perfect ? 0.45 : 1) * side, 0, 0.75)
+      const chance = clamp((0.08 + (mine ? 0.14 : 0) + q.def.blk / 400 + reach * 0.45) * (kind === 'dunk' ? 0.45 : perfect ? 0.45 : 1) * (p.style === 'fade' || p.style === 'floater' ? 0.55 : 1) * side, 0, 0.8)
       if (this.random() < chance) {
         const dx = from.x - rim.x, l = Math.abs(dx) || 1
         Object.assign(b, from, { state: 'loose', holder: null, vx: dx / l * (2 + this.random() * 3), vy: 1 + this.random() * 2, vz: (this.random() - 0.5) * 5, last: q, lock: 0.25, live: true })
@@ -433,7 +498,7 @@ export class Sim {
       const a = this.random() * Math.PI * 2, r = COURT.rimR * (0.95 + this.random() * 0.5)
       tx += Math.cos(a) * r; tz += Math.sin(a) * r; ty += 0.05
     }
-    const T = kind === 'jump' ? 0.62 + d * 0.062 : kind === 'dunk' ? 0.08 : 0.34
+    const T = kind === 'jump' ? 0.62 + d * 0.062 : kind === 'dunk' ? 0.08 : p.style === 'floater' ? 0.72 : 0.34
     Object.assign(b, from, {
       state: 'shot', holder: null, T, age: 0, make, points, kind, perfect, shooter: p, fouled, assist: this.assistBy && this.assistBy !== p && this.assistBy.team === team && this.time - this.assistAt < 4 ? this.assistBy : null,
       vx: (tx - from.x) / T, vz: (tz - from.z) / T, vy: (ty - from.y + 0.5 * G * T * T) / T,
@@ -463,49 +528,113 @@ export class Sim {
   passTo(from, to, tip) {
     if (!to) return
     const b = this.ball
-    const d = dist(from, to), T = Math.max(0.16, d / (tip ? 8 : 12 + from.def.pas / 20))
-    const y0 = tip ? b.y : from.y + from.def.height * 0.62
+    const d = dist(from, to)
+    // Through traffic up close goes off the floor; long ones go over the top.
+    let kind = 'chest'
+    if (!tip) {
+      const dx = to.x - from.x, dz = to.z - from.z, len2 = dx * dx + dz * dz || 1
+      const traffic = this.court[this.other(from.team)].some(q => { const k = ((q.x - from.x) * dx + (q.z - from.z) * dz) / len2; return k > 0.15 && k < 0.85 && Math.hypot(from.x + dx * k - q.x, from.z + dz * k - q.z) < 0.8 })
+      if (d > 10) kind = 'over'
+      else if (traffic && d < 7.5) kind = 'bounce'
+    }
+    const T = Math.max(0.18, d / (tip ? 8 : (kind === 'over' ? 11 : 12.5) + from.def.pas / 22))
+    const y0 = tip ? b.y : from.y + from.def.height * (kind === 'over' ? 0.95 : 0.62)
     const x0 = tip ? b.x : from.x + (to.x - from.x) / (d || 1) * 0.35, z0 = tip ? b.z : from.z + (to.z - from.z) / (d || 1) * 0.35
     const tx = clamp(to.x + to.vx * T * 0.7, -13.8, 13.8), tz = clamp(to.z + to.vz * T * 0.7, -7.3, 7.3)
-    Object.assign(b, { x: x0, y: y0, z: z0, state: 'pass', holder: null, target: to, last: from, age: 0, T, tried: new Set(), tip,
-      vx: (tx - x0) / T, vz: (tz - z0) / T, vy: (1.25 - y0 + 0.5 * G * T * T) / T })
-    if (!tip) { this.begin(from, 'pass', 0.28); from.face = Math.atan2(to.z - from.z, to.x - from.x); this.emit('pass', { p: from }) }
+    // A bounce pass is aimed at the floor a little over half way.
+    const t1 = kind === 'bounce' ? T * 0.58 : T, y1 = kind === 'bounce' ? 0.12 : 1.25
+    Object.assign(b, { x: x0, y: y0, z: z0, state: 'pass', holder: null, target: to, last: from, age: 0, T, tried: new Set(), tip, kind, bounced: false,
+      vx: (tx - x0) / T, vz: (tz - z0) / T, vy: (y1 - y0 + 0.5 * G * t1 * t1) / t1 })
+    this.passHeld = 0
+    if (!tip) { this.begin(from, 'pass', 0.3); from.style = kind; from.face = Math.atan2(to.z - from.z, to.x - from.x); this.emit('pass', { p: from }) }
     if (to.team === this.human) this.control(to)
+    // Stay with the ball on defence: if your player is nowhere near the catch, take the one who is.
+    else if (!tip && this.human != null && dist(this.controlled, to) > 5) this.control(this.nearest(this.human, to))
     to.ai.expect = true
   }
 
-  dribbleMove(p, mx, mz) {
-    if (p.act || p.cool > 0 || p.stamina < 0.12) return
-    const speed = Math.hypot(mx, mz)
+  /** Turns the pass in the air into a high one. */
+  lob() {
+    const b = this.ball, to = b.target, rim = rimOf(to.team)
+    const alley = rimDist(to, to.team) < 5.5 && to.def.dnk > 55
+    const tx = alley ? rim.x - dirOf(to.team) * 1 : clamp(to.x + to.vx * 0.4, -13.8, 13.8), tz = alley ? clamp(to.z, -1, 1) : clamp(to.z + to.vz * 0.4, -7.3, 7.3)
+    const T = alley ? 0.75 : Math.max(0.7, b.T * 1.5), y1 = alley ? 2.9 : 1.6
+    Object.assign(b, { kind: 'lob', alley, age: 0, T, vx: (tx - b.x) / T, vz: (tz - b.z) / T, vy: (y1 - b.y + 0.5 * G * T * T) / T })
+    b.tried = new Set(this.court[this.other(to.team)].filter(q => dist(q, b) < 3))
+    if (alley) to.run = { x: tx - dirOf(to.team) * 0.2, z: tz }
+  }
+
+  /** The other half of an alley-oop: catch it and put it down in one go. */
+  finishLob(to) {
+    const rim = rimOf(to.team), dir = dirOf(to.team)
+    this.begin(to, 'dunk', 0.62)
+    to.style = 'two'
+    to.leap = { x0: to.x, z0: to.z, x1: rim.x - dir * 0.42, z1: clamp(to.z, -0.4, 0.4), h: 1.25 }
+    to.t = 0.62 * 0.3
+    to.face = Math.atan2(rim.z - to.z, rim.x - to.x)
+    this.emit('alley', { p: to })
+    this.emit('leap', { p: to })
+  }
+
+  /** The stick, read against where the rim is, picks the move. */
+  dribbleMove(p, mx, mz, turbo) {
+    if ((p.act && p.act !== 'fake') || p.cool > 0 || p.stamina < 0.1) return
+    const push = Math.hypot(mx, mz)
     const rim = rimOf(p.team)
-    let dx = speed > 0.3 ? mx / speed : (rim.x - p.x), dz = speed > 0.3 ? mz / speed : (rim.z - p.z)
-    const l = Math.hypot(dx, dz) || 1
-    dx /= l; dz /= l
-    this.begin(p, 'move', 0.34); p.cool = 1; p.stamina = Math.max(0, p.stamina - 0.07)
-    p.burst = { x: dx * 6.6, z: dz * 6.6 }
-    p.spin = p.def.hnd > 70 && this.random() < 0.4
+    let fx = rim.x - p.x, fz = rim.z - p.z
+    const l = Math.hypot(fx, fz) || 1
+    fx /= l; fz /= l
+    const along = push > 0.3 ? (mx * fx + mz * fz) / push : 0
+    const across = push > 0.3 ? (mz * fx - mx * fz) / push : 0 // positive is to the handler's right
+    const side = across > 0 ? 1 : -1
+    let style, dx, dz, speed = 5.4, dur = 0.42
+    if (turbo && push > 0.3) { style = 'spin'; dx = mx / push; dz = mz / push; speed = 5.6; dur = 0.5 }
+    else if (push > 0.3 && along < -0.55) { style = 'stepback'; dx = -fx; dz = -fz; speed = 6.2; dur = 0.4 }
+    else if (push > 0.3 && Math.abs(across) > 0.5) {
+      style = p.hand === side ? 'inout' : ['crossover', 'between', 'behind'][Math.floor(this.random() * 3)]
+      dx = mx / push; dz = mz / push
+    } else { style = 'hesi'; dx = fx; dz = fz; speed = 6.4; dur = 0.55 }
+    this.begin(p, 'move', dur); p.cool = dur + 0.2; p.stamina = Math.max(0, p.stamina - 0.045)
+    p.style = style
+    p.from = p.hand
+    if (['crossover', 'between', 'behind'].includes(style)) p.hand = side
+    if (style === 'spin') p.hand = -p.hand
+    p.burst = { x: dx * speed, z: dz * speed }
+    p.face = Math.atan2(fz, fx)
     this.emit('move', { p })
     const q = this.nearest(this.other(p.team), p)
-    const chance = 0.2 + (p.def.hnd - q.def.def) / 160 + (p.team === this.human ? (this.tune.youShot - 1) : 0)
-    if (dist(p, q) < 1.6 && !q.act && this.random() < chance) { this.begin(q, 'stumble', 0.6); this.emit('stumble', { p: q }) }
+    const chance = 0.14 + (p.def.hnd - q.def.def) / 170 + (p.team === this.human ? (this.tune.youShot - 1) : 0) + (this.time - (p.lastMove || -9) < 1.3 ? 0.14 : 0)
+    p.lastMove = this.time
+    if (dist(p, q) < 1.7 && !q.act && this.random() < chance) { this.begin(q, 'stumble', 0.75); this.emit('stumble', { p: q }) }
   }
 
   steal(q) {
     if (q.act || q.cool > 0) return
-    this.begin(q, 'steal', 0.34); q.cool = 0.75
+    this.begin(q, 'steal', 0.36); q.cool = 0.7
     const p = this.ball.holder
-    if (!p || p.team === q.team || dist(p, q) > 1.35) return
+    const mine = q === this.controlled
+    if (!p || p.team === q.team || dist(p, q) > (mine ? 1.9 : 1.35)) return
+    const d = dist(p, q) || 1
     q.face = Math.atan2(p.z - q.z, p.x - q.x)
+    // Lunge at the ball.
+    if (d > 0.7) { q.vx = (p.x - q.x) / d * 3.6; q.vz = (p.z - q.z) / d * 3.6 }
     if (['shoot', 'dunk', 'layup'].includes(p.act)) return
     const side = q.team === this.human ? this.tune.youSteal : this.human == null ? 1 : this.tune.cpuSteal
-    const chance = clamp((0.1 + (q.def.stl - p.def.hnd) / 250) * side * (p.act === 'move' ? 0.4 : 1), 0.02, 0.45)
+    // Reach for the hand the ball is in and it comes loose far more often than through the body.
+    const open = (this.ball.x - p.x) * (q.x - p.x) + (this.ball.z - p.z) * (q.z - p.z) > 0 ? 1.35 : 0.8
+    const chance = clamp((0.11 + (q.def.stl - p.def.hnd) / 250 + (mine ? 0.05 : 0)) * side * open * (p.act === 'move' ? 0.5 : 1), 0.02, 0.5)
     const r = this.random()
     if (r < chance) {
       q.stats.stl++; p.stats.tov++
       this.emit('steal', { p: q })
       this.assistBy = null
-      this.give(q)
-    } else if (r > 1 - (q.team === this.human ? 0.07 : 0.06)) {
+      if (this.random() < 0.55) this.give(q)
+      else {
+        // Poked loose: a scramble, with the thief closest to it.
+        const b = this.ball
+        Object.assign(b, { state: 'loose', holder: null, live: false, last: q, lock: 0.16, vx: (q.x - p.x) / d * 2.6 + (this.random() - 0.5) * 2, vz: (q.z - p.z) / d * 2.6 + (this.random() - 0.5) * 2, vy: 1.6 })
+      }
+    } else if (r > 1 - (q.team === this.human ? 0.055 : 0.05)) {
       this.whistleFoul(q)
       if (this.teamFouls[q.team] > 4) this.freeThrows(p, 2)
       else this.inbound(p.team, { x: p.x, z: p.z > 0 ? 6.9 : -6.9 }, { fresh: false, wait: 1.5 })
@@ -613,27 +742,38 @@ export class Sim {
     let top = (3.4 + p.def.spd / 100 * 2.4) * (0.82 + 0.18 * p.stamina) * (turbo ? 1.28 : 1) * (has ? 0.91 : 1)
     if (p.team !== this.human && this.human != null) top *= this.tune.cpuSpeed
     if (p.act === 'stumble' || p.act === 'pass' || p.act === 'ft') top *= 0.15
-    else if (p.act === 'steal' || p.act === 'shoot') top *= 0.35
-    if (p.act === 'move') { p.vx = p.burst.x * (1 - p.t / p.dur * 0.5); p.vz = p.burst.z * (1 - p.t / p.dur * 0.5) }
-    else if (!air) {
-      const k = Math.min(1, dt * (p === this.controlled ? 11 : 8))
-      p.vx += (mx * top - p.vx) * k; p.vz += (mz * top - p.vz) * k
+    else if (p.act === 'steal' || p.act === 'shoot' || p.act === 'fake') top *= 0.25
+    else if (p.handsUp) top *= 0.7
+    if (p.act === 'move') {
+      // Each move has its own rhythm: a hesitation stalls and then goes, a step back stops dead.
+      const k = p.t / p.dur
+      const pace = p.style === 'hesi' ? (k < 0.45 ? 0.12 : 1) : p.style === 'stepback' ? (k < 0.65 ? 1 : 0.15) : p.style === 'inout' ? (k < 0.3 ? 0.3 : 0.9) : 1 - k * 0.45
+      const ease = Math.min(1, dt * 16)
+      p.vx += (p.burst.x * pace - p.vx) * ease; p.vz += (p.burst.z * pace - p.vz) * ease
+    } else if (!air) {
+      // Legs have only so much push: getting going takes a few steps, and turning round means stopping first.
+      const dx = mx * top - p.vx, dz = mz * top - p.vz, need = Math.hypot(dx, dz)
+      const slowing = mx * p.vx + mz * p.vz <= 0
+      const max = (slowing ? 26 : 13 + p.def.spd / 14) * (p === this.controlled ? 1.2 : 1) * dt
+      const k = need > max ? max / need : 1
+      p.vx += dx * k; p.vz += dz * k
     }
     p.x = clamp(p.x + p.vx * dt, -13.8, 13.8); p.z = clamp(p.z + p.vz * dt, -7.3, 7.3)
     const speed = Math.hypot(p.vx, p.vz)
     p.stamina = clamp(p.stamina + dt * (turbo ? -0.075 : speed > 3 ? -0.0035 : 0.022), 0, 1)
     if (!p.act) {
       let aim = null
-      if (speed > 1.3 && !p.ai.guard) aim = Math.atan2(p.vz, p.vx)
+      if (speed > (p.ai.guard ? 5 : 1.4)) aim = Math.atan2(p.vz, p.vx)
       else if (has) { const r = rimOf(p.team); aim = Math.atan2(r.z - p.z, r.x - p.x) }
-      else if (this.ball) aim = Math.atan2(this.ball.z - p.z, this.ball.x - p.x)
-      if (aim != null) { let d = aim - p.face; d = Math.atan2(Math.sin(d), Math.cos(d)); p.face += d * Math.min(1, dt * 12) }
+      else aim = Math.atan2(this.ball.z - p.z, this.ball.x - p.x)
+      let d = aim - p.face; d = Math.atan2(Math.sin(d), Math.cos(d))
+      p.face += clamp(d * Math.min(1, dt * 12), -10 * dt, 10 * dt)
     }
   }
 
   stepLeap(p, dt) {
     const L = p.leap, k = Math.min(1, p.t / p.dur)
-    const e = k < 0.75 ? k / 0.75 : 1
+    const e = k < 0.75 ? (1 - Math.cos(k / 0.75 * Math.PI * 0.72)) / (1 - Math.cos(Math.PI * 0.72)) : 1
     p.x = L.x0 + (L.x1 - L.x0) * e; p.z = L.z0 + (L.z1 - L.z0) * e
     p.y = Math.max(0, Math.sin(Math.min(1, k * 1.04) * Math.PI) * L.h)
     p.vx = (L.x1 - L.x0) / p.dur * 0.4; p.vz = 0; p.vy = 0
@@ -642,7 +782,8 @@ export class Sim {
       const dunk = p.act === 'dunk', contest = this.contest(p)
       const side = p.team === this.human ? this.tune.youShot : this.human == null ? 1 : this.tune.cpuShot
       const base = dunk ? 0.96 - contest * 0.22 : (0.5 + p.def.ins / 100 * 0.42) * (1 - contest * 0.42)
-      this.launch(p, clamp(base * side, 0.05, 0.98), { contest, foulRisk: contest > 0.35 ? 0.2 * contest : 0, kind: p.act, perfect: false })
+      const tough = p.style === 'floater' ? 0.85 : p.style === 'euro' || p.style === 'reverse' ? 1.06 : 1
+      this.launch(p, clamp(base * side * tough, 0.05, 0.98), { contest: p.style === 'euro' ? contest * 0.6 : contest, foulRisk: contest > 0.35 ? 0.2 * contest : 0, kind: p.act, perfect: false })
     }
     if (k >= 1) { p.act = null; p.y = 0; p.vx = p.vz = 0; this.emit('land', { p }) }
   }
@@ -661,23 +802,47 @@ export class Sim {
     }
   }
 
+  /** The ball relative to its holder: forward and to the right of the way they face. */
   holdBall(p) {
-    const b = this.ball
-    const c = Math.cos(p.face), s = Math.sin(p.face)
+    const b = this.ball, h = p.def.height
+    let f = 0.36, r = 0.3, y
     if (p.act === 'shoot' || p.act === 'ft') {
       const k = clamp(p.t / 0.5, 0, 1)
-      b.x = p.x + c * 0.28; b.z = p.z + s * 0.28; b.y = p.y + p.def.height * (0.6 + 0.52 * k)
+      f = 0.26 + 0.04 * k; r = 0.16 * (1 - k * 0.6); y = p.y + h * (0.6 + 0.52 * k)
     } else if (p.act === 'dunk' || p.act === 'layup') {
       const k = clamp(p.t / p.dur / 0.56, 0, 1)
-      b.x = p.x + c * (0.3 + 0.1 * k); b.z = p.z + s * 0.3; b.y = p.y + 1 + k * (p.act === 'dunk' ? 1.55 : 1.35)
-    } else if (this.phase === 'ft') {
+      const hand = p.style === 'two' ? 0 : p.hand
+      f = 0.3 + 0.1 * k; r = hand * 0.24
+      if (p.style === 'tomahawk') f = 0.35 - Math.sin(k * Math.PI) * 0.75
+      y = p.y + 1 + k * (p.act === 'dunk' ? 1.5 : p.style === 'floater' ? 1.55 : 1.35)
+    } else if (p.act === 'fake') {
+      const k = Math.sin(clamp(p.t / p.dur, 0, 1) * Math.PI)
+      f = 0.27; r = 0.14; y = h * (0.6 + 0.4 * k)
+    } else if (p.act === 'pass') { f = 0.3; r = 0.1; y = h * 0.64 }
+    else if (this.phase === 'ft') {
       // Bouncing at the line while getting ready.
-      b.x = p.x + c * 0.4; b.z = p.z + 0.15; b.y = 0.12 + Math.abs(Math.cos(this.time * 5.5)) * 0.85
+      f = 0.4; r = 0.15; y = 0.12 + Math.abs(Math.cos(this.time * 5.5)) * 0.85
     } else {
       p.bounce = (p.bounce || 0) + (1 / 60) * (1.9 + Math.hypot(p.vx, p.vz) * 0.22)
-      const k = Math.abs(Math.cos(p.bounce * Math.PI))
-      b.x = p.x + c * 0.34 - s * 0.3; b.z = p.z + s * 0.34 + c * 0.3; b.y = 0.12 + Math.pow(k, 0.8) * 0.82
+      let k = Math.abs(Math.cos(p.bounce * Math.PI))
+      r = 0.3 * p.hand
+      let top = 0.82
+      if (p.act === 'move') {
+        const t = clamp(p.t / p.dur, 0, 1), from = 0.3 * (p.from || p.hand)
+        const swap = clamp((t - 0.15) / 0.5, 0, 1), dip = 1 - Math.sin(swap * Math.PI)
+        r = from + (0.3 * p.hand - from) * swap
+        if (p.style === 'crossover') { f = 0.45; k = dip }
+        else if (p.style === 'between') { f = 0.05; k = dip * 0.8; top = 0.6 }
+        else if (p.style === 'behind') { f = 0.36 - Math.sin(swap * Math.PI) * 0.72; k = 0.55 + dip * 0.2 }
+        else if (p.style === 'spin') { f = 0.05; k = 0.8 }
+        else if (p.style === 'inout') { r = from - Math.sin(t * Math.PI) * from * 1.1; f = 0.45 }
+        else if (p.style === 'hesi' && t < 0.45) { f = 0.3; k = 1; top = 0.95 }
+        else if (p.style === 'stepback') { f = 0.3; top = 0.6 }
+      }
+      y = 0.12 + Math.pow(k, 0.8) * top
     }
+    const c = Math.cos(p.face), sn = Math.sin(p.face)
+    b.x = p.x + c * f - sn * r; b.z = p.z + sn * f + c * r; b.y = y
   }
 
   stepBall(dt) {
@@ -743,7 +908,7 @@ export class Sim {
     if (!b.tip) for (const q of this.court[this.other(b.last.team)]) {
       if (b.tried.has(q) || Math.hypot(q.x - b.x, q.z - b.z) > 0.66 || b.y > q.def.height + 0.3 + q.y) continue
       b.tried.add(q)
-      const side = q.team === this.human ? this.tune.youSteal * 1.3 : this.human == null ? 1 : this.tune.cpuSteal
+      const side = (q.team === this.human ? this.tune.youSteal * (q === this.controlled ? 1.8 : 1.2) : this.human == null ? 1 : this.tune.cpuSteal) * (b.kind === 'bounce' ? 0.6 : 1)
       if (this.random() < clamp((0.1 + (q.def.stl - b.last.def.pas) / 220) * side, 0.02, 0.5)) {
         q.stats.stl++; b.last.stats.tov++
         this.emit('steal', { p: q })
@@ -752,18 +917,25 @@ export class Sim {
       }
     }
     // Steer onto the receiver for the last stretch, so a pass to a running teammate arrives.
+    if (b.kind === 'bounce' && !b.bounced && b.y <= 0.13 && b.vy < 0) {
+      const rest = Math.max(0.1, b.T - b.age)
+      Object.assign(b, { bounced: true, y: 0.12, vy: (1.15 - 0.12 + 0.5 * G * rest * rest) / rest })
+      this.emit('bounce', { speed: 3 })
+    }
     const left = Math.max(0.05, b.T - b.age)
-    if (left < 0.3 && this.court[to.team].includes(to)) { b.vx += ((to.x - b.x) / left - b.vx) * 0.25; b.vz += ((to.z - b.z) / left - b.vz) * 0.25 }
-    if (b.age >= b.T * 0.9 && Math.hypot(to.x - b.x, to.z - b.z) < 0.8) {
+    if (left < 0.3 && !b.alley && (b.kind !== 'bounce' || b.bounced) && this.court[to.team].includes(to)) { b.vx += ((to.x - b.x) / left - b.vx) * 0.25; b.vz += ((to.z - b.z) / left - b.vz) * 0.25 }
+    if (b.age >= b.T * (b.alley ? 0.75 : 0.9) && Math.hypot(to.x - b.x, to.z - b.z) < (b.alley ? 1.7 : 0.8)) {
       to.ai.expect = false
       const passer = b.tip ? null : b.last
       if (to.act && to.act !== 'move') to.act = null
       this.give(to)
       this.assistBy = passer; this.assistAt = this.time
+      to.run = null
       this.emit('catch', { p: to })
+      if (b.alley) this.finishLob(to)
       return
     }
-    if (b.age > b.T + 0.25 || b.y < 0.15) Object.assign(b, { state: 'loose', lock: 0, live: false, vx: b.vx * 0.5, vz: b.vz * 0.5 })
+    if (b.age > b.T + 0.25 || (b.y < 0.15 && !(b.kind === 'bounce' && !b.bounced))) Object.assign(b, { state: 'loose', lock: 0, live: false, vx: b.vx * 0.5, vz: b.vz * 0.5 })
   }
 
   stepShot(dt) {
