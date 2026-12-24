@@ -1,5 +1,6 @@
 import { h } from '../../shell/dom.js'
 import { ARENAS, ARCHERS, W, H } from './data.js'
+import { STAGES, CHAPTERS, unlocked, nextStage } from './story.js'
 import { parseArena } from './sim.js'
 import { paintBackdrop, paintStone } from './render.js'
 
@@ -32,10 +33,15 @@ export function setupScreen({ setup, records, device, pads, sound, onStart, onEx
   const note = h('p')
   const arenas = h('div.lq-arenas')
   const extras = h('div.lq-row')
-  const change = (key, value) => { setup[key] = value; sound(); clamp(); refresh() }
+  const change = (key, value) => { setup[key] = value; sound(); clamp(); refresh(); if (key === 'mode') onPreview(ARENAS.find(a => a.id === shown())) }
+  const stars = records.story
+  let pick = nextStage(stars)
+  const shown = () => (setup.mode === 'story' ? STAGES[pick].arena : setup.arena)
+  const trials = h('div.lq-story')
+  const startButton = h('button.primary', { 'data-first': true, onclick: () => { clamp(); onStart(setup.mode === 'story' ? STAGES[pick] : null) } })
   const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => [a + i, String(a + i)])
 
-  const mode = seg('Game', () => [['duel', 'Duel'], ['watch', 'Night Watch']], () => setup.mode, v => change('mode', v))
+  const mode = seg('Game', () => [['story', 'The Long Night'], ['duel', 'Duel'], ['watch', 'Night Watch']], () => setup.mode, v => change('mode', v))
   const humans = seg('People', () => range(1, maxPeople()), () => setup.humans, v => change('humans', v))
   const cpus = seg('Computer archers', () => range(setup.humans === 1 ? 1 : 0, 4 - setup.humans), () => setup.cpus, v => change('cpus', v))
   const allies = seg('Computer helpers', () => range(0, 4 - setup.humans), () => setup.allies, v => change('allies', v))
@@ -47,9 +53,17 @@ export function setupScreen({ setup, records, device, pads, sound, onStart, onEx
   function refresh() {
     const focused = document.activeElement, box = focused && focused.parentElement, at = box ? [...box.children].indexOf(focused) : -1
     for (const f of fields) f.draw()
-    cpus.el.hidden = setup.mode !== 'duel'; allies.el.hidden = setup.mode === 'duel'
+    const story = setup.mode === 'story'
+    humans.el.hidden = story; arenas.hidden = story; extras.hidden = story; trials.hidden = !story
+    cpus.el.hidden = setup.mode !== 'duel'; allies.el.hidden = setup.mode !== 'watch'
+    startButton.textContent = story ? `Play: ${STAGES[pick].name}` : 'Light the lanterns'
+    trials.replaceChildren(...CHAPTERS.map((name, c) => h('div.lq-chapter', h('span', name), STAGES.slice(c * 3, c * 3 + 3).map((s, j) => {
+      const i = c * 3 + j, open = unlocked(stars, i), n = stars[s.id] || 0
+      return h('button', { disabled: !open, 'aria-pressed': String(i === pick), onclick() { pick = i; sound(); onPreview(ARENAS.find(a => a.id === s.arena)); refresh() } },
+        h('b', open ? s.name : 'Locked'), h('small', n ? '★'.repeat(n) + '☆'.repeat(3 - n) : open ? '☆☆☆' : '•'))
+    }))))
     extras.replaceChildren(...(setup.mode === 'duel' ? [goal.el, charms.el, ...(setup.humans + setup.cpus === 4 ? [teams.el] : [])] : [charms.el]))
-    note.textContent = setup.mode === 'duel'
+    note.textContent = story ? STAGES[pick].text : setup.mode === 'duel'
       ? 'One arrow knocks an archer out. Pick arrows back up, stomp heads, and dash into a shot to catch it.'
       : 'Stand together against the creatures that put out lanterns. Every arrow counts, and you share the spare lanterns.'
     arenas.replaceChildren(...ARENAS.map((a, i) => h('button', { 'aria-pressed': String(setup.arena === a.id), title: a.note, onclick() { setup.arena = a.id; sound(); onPreview(a); refresh() } },
@@ -61,14 +75,26 @@ export function setupScreen({ setup, records, device, pads, sound, onStart, onEx
     'Keyboard: one person uses arrows or WASD, Space jump, J shoot, K dash. Two people: WASD with F G H, and arrows with , . /'
   const el = h('div.lq-screen', h('div.lq-card', h('div.lq-body',
     h('h2', 'Lantern Quarrel'),
-    h('p.lq-intro', note),
     h('div.lq-row', mode.el, humans.el, cpus.el, allies.el),
+    h('p', note),
+    trials,
     extras,
     arenas,
     touchTip ? h('p.lq-intro', touchTip) : null),
-    h('div.lq-actions', h('button', { onclick: onExit }, 'Back to menu'), h('button.primary', { 'data-first': true, onclick: () => { clamp(); onStart() } }, 'Light the lanterns'))))
+    h('div.lq-actions', h('button', { onclick: onExit }, 'Back to menu'), startButton)))
   refresh()
   return el
+}
+
+export function stageResult({ title, line, won, stars, stage, falls, time, onNext, onAgain, onSetup, onExit }) {
+  const mark = (ok, text) => h('li' + (ok ? '.got' : ''), `${ok ? '★' : '☆'} ${text}`)
+  return h('div.lq-screen', h('div.lq-card', h('div.lq-body',
+    h('h2', title), h('p', line),
+    won ? h('div.lq-stars', '★'.repeat(stars) + '☆'.repeat(3 - stars)) : null,
+    won ? h('ul.lq-marks', mark(true, 'Stage cleared'), mark(falls === 0, 'Never knocked out'), mark(time <= stage.par, `Under ${stage.par} seconds (${Math.round(time)})`)) : null),
+    h('div.lq-actions', h('button', { onclick: onExit }, 'Back to menu'), h('button', { onclick: onSetup }, 'All stages'),
+      onNext ? [h('button', { onclick: onAgain }, 'Replay'), h('button.primary', { 'data-first': true, onclick: onNext }, 'Next stage')]
+        : h('button.primary', { 'data-first': true, onclick: onAgain }, won ? 'Replay' : 'Try again'))))
 }
 
 export function resultScreen({ title, line, players, mode, onAgain, onSetup, onExit }) {

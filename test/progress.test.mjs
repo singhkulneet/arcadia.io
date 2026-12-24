@@ -45,9 +45,9 @@ test('every game describes its progress, and copes with an empty or old save', (
 test('the totals in progress.js match the games', async () => {
   const max = id => infos.find(g => g.id === id).progress.stars.max
   const load = f => import(`../src/games/${f}`)
-  const neon = await load('neon-apex/data.js'), ink = await load('ink-riot/data.js'), lantern = await load('lantern-quarrel/data.js'), ember = await load('emberwatch/data.js')
+  const neon = await load('neon-apex/data.js'), ink = await load('ink-riot/data.js'), lantern = await load('lantern-quarrel/data.js'), ember = await load('emberwatch/data.js'), story = await load('lantern-quarrel/story.js')
   assert.equal(max('neon-apex'), neon.EVENTS.length * 3); assert.equal(max('ink-riot'), ink.TOUR.length * 3)
-  assert.equal(max('lantern-quarrel'), lantern.ARENAS.length * 3); assert.equal(max('emberwatch'), ember.MAPS.length * 9)
+  assert.equal(max('lantern-quarrel'), (lantern.ARENAS.length + story.STAGES.length) * 3); assert.equal(max('emberwatch'), ember.MAPS.length * 9)
 })
 
 test('daily challenges: three a day, counted from what is played, done once', () => {

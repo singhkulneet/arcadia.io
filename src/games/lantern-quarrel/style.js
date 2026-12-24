@@ -20,5 +20,14 @@ export const CSS = `
 .lq-banner small { display: block; font-size: 14px; color: #e6dcf5; }
 .lq-banner.off { opacity: 0; }
 .lq-table { width: 100%; border-collapse: collapse; font-size: 14px; } .lq-table td, .lq-table th { padding: 4px 8px; text-align: left; border-bottom: 1px solid rgba(255,255,255,.1); }
-@media (max-height: 430px) { .lq-card, .lq-body { gap: 6px; } .lq-card { padding: 8px 14px 10px; } .lq-card h2 { font-size: 18px; } .lq-card .lq-intro { display: none; } .lq-card .seg button, .lq-card button { min-height: 36px; padding-block: 4px; } .lq-arenas canvas { max-height: 40px; object-fit: cover; } }
+.lq-story { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; } .lq-story[hidden], .lq-arenas[hidden], .lq-row[hidden] { display: none; }
+.lq-chapter { display: grid; grid-template-columns: minmax(0, .8fr) repeat(3, minmax(0, 1fr)); gap: 6px; align-items: center; } .lq-chapter > span { font-size: 12px; color: #b9aed0; }
+.lq-chapter button { padding: 4px 6px; min-height: 40px; display: grid; gap: 0; line-height: 1.2; } .lq-chapter b { font-size: 12px; } .lq-chapter small { color: #ffc873; font-size: 11px; }
+.lq-chapter button[aria-pressed=true] { border-color: #ffc873; box-shadow: 0 0 0 2px #ffc873; }
+.lq-stars { font-size: 34px; color: #ffc873; letter-spacing: 6px; } .lq-marks { list-style: none; padding: 0; margin: 0; font-size: 13px; color: #a89fc0; display: grid; gap: 3px; } .lq-marks .got { color: #ffe3ad; }
+.lq-boss { position: absolute; top: calc(var(--st) + 32px); left: 50%; translate: -50%; width: min(320px, 46vw); text-align: center; font-size: 12px; font-weight: 700; color: #ffd0d8; text-shadow: 0 1px 3px #000; }
+.lq-boss i { display: block; height: 7px; border-radius: 4px; background: rgba(14,10,28,.7); overflow: hidden; margin-top: 2px; } .lq-boss b { display: block; height: 100%; background: linear-gradient(90deg, #ff5a6e, #ffb648); transform-origin: left; }
+.lq-boss[hidden] { display: none; }
+@media (max-height: 430px) and (max-width: 780px) { .lq-screen { padding-right: calc(var(--sr) + 66px); } }
+@media (max-height: 430px) { .lq-story { gap: 3px; } .lq-chapter button { min-height: 36px; padding-block: 1px; } .lq-card h2 + .lq-row .lq-field > span { display: none; } .lq-card, .lq-body { gap: 6px; } .lq-card { padding: 8px 14px 10px; } .lq-card h2 { font-size: 18px; } .lq-card .lq-intro { display: none; } .lq-card .seg button, .lq-card button { min-height: 36px; padding-block: 4px; } .lq-arenas canvas { max-height: 40px; object-fit: cover; } }
 `

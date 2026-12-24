@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { Sim, noCommand } from '../src/games/lantern-quarrel/sim.js'
 import { Bot, buildNav } from '../src/games/lantern-quarrel/ai.js'
 import { ARENAS, COLS, ROWS } from '../src/games/lantern-quarrel/data.js'
+import { STAGES, starsFor, unlocked, nextStage } from '../src/games/lantern-quarrel/story.js'
 
 const seats = n => Array.from({ length: n }, (_, i) => ({ archer: i, team: i }))
 const seeded = (s = 1) => () => (s = (s * 16807) % 2147483647) / 2147483647
@@ -67,4 +68,29 @@ test('a quick tap of jump clears a four-row ledge', () => {
   run(sim, i => [{ ...noCommand(), jumpPressed: i === 0, jump: i === 0 }], 1)
   for (let i = 0; i < 40; i++) { sim.step([noCommand()]); top = Math.min(top, p.y) }
   assert.ok(floor - top > 4 * 40, `rose ${floor - top}`)
+})
+
+const trial = (stage, level, seed) => new Sim({ arena: ARENAS.find(a => a.id === stage.arena), mode: 'vigil', level, ward: level === 0, quest: stage, seats: [{ archer: 0, team: 0 }], random: seeded(seed) })
+
+test('the story unlocks in order and scores up to three stars', () => {
+  assert.equal(STAGES.length, 12)
+  assert.ok(unlocked({}, 0) && !unlocked({}, 1) && unlocked({ 'first-light': 1 }, 1))
+  assert.equal(nextStage({ 'first-light': 3 }), 1)
+  assert.equal(starsFor(STAGES[0], { falls: 0, time: 10 }), 3)
+  assert.equal(starsFor(STAGES[0], { falls: 2, time: 999 }), 1)
+})
+
+test('a gentle first try gets through the story monsters, and both bosses can be beaten', () => {
+  for (const stage of STAGES.filter(s => s.type !== 'duel')) {
+    let won = false
+    for (let k = 0; k < 6 && !won; k++) {
+      const sim = trial(stage, 0, k * 77 + 3), bot = new Bot(0, 1, seeded(k + 5)), nav = buildNav(sim.solid)
+      for (let i = 0; i < 60 * 400 && !sim.ended; i++) {
+        sim.step([bot.think(sim, nav, 1 / 60)])
+        won ||= sim.events.some(e => e.type === 'victory')
+        sim.events.length = 0
+      }
+    }
+    assert.ok(won, stage.id)
+  }
 })

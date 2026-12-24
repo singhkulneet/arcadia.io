@@ -1,7 +1,7 @@
 // Drawing. The backdrop and the stonework are painted once per size; everything that moves is drawn over them,
 // then a small light map darkens the night and lets each lantern carve its own pool out of it.
 import { T, COLS, ROWS, W, H, ARCHERS, CHARMS } from './data.js'
-import { delta, mod, PW, PH, MAX_ARROWS } from './sim.js'
+import { delta, mod, solidAt, PW, PH, MAX_ARROWS, ARROW_SPEED, ARROW_STRAIGHT, ARROW_GRAVITY } from './sim.js'
 
 const TAU = Math.PI * 2
 const make = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, w | 0); c.height = Math.max(1, h | 0); return c }
@@ -126,14 +126,15 @@ export class Renderer {
   constructor(canvas) {
     this.canvas = canvas
     this.g = canvas.getContext('2d', { alpha: false })
-    this.parts = []; this.rings = []; this.looks = []
+    this.parts = []; this.rings = []; this.looks = []; this.words = []; this.trails = new Map()
+    this.zoom = 0; this.zx = W / 2; this.zy = H / 2
     this.t = 0; this.shake = 0; this.flash = 0
     this.weather = Array.from({ length: 90 }, (_, i) => { const r = rng(i * 97 + 11); r(); return { x: r() * W, y: r() * H, s: 0.4 + r(), p: r() * TAU } })
   }
 
   setArena(arena, solid) {
     this.arena = arena; this.solid = solid; this.lamps = lampSpots(solid)
-    this.parts.length = 0; this.rings.length = 0
+    this.parts.length = 0; this.rings.length = 0; this.words.length = 0; this.trails.clear(); this.zoom = 0
     this.paint()
   }
 
@@ -167,11 +168,17 @@ export class Renderer {
     }
   }
   ring(x, y, color, size = 60) { this.rings.push({ x, y, color, size, t: 0 }) }
+  /** A shout that floats up from where something happened. */
+  word(x, y, text, color) { this.words.push({ x: Math.max(70, Math.min(W - 70, x)), y: Math.max(40, y), text, color, t: 0 }) }
+  punch(x, y) { this.zoom = 1; this.zx = x; this.zy = y }
 
   tick(dt) {
     this.t += dt
     this.shake = Math.max(0, this.shake - dt * 30)
     this.flash = Math.max(0, this.flash - dt * 3)
+    this.zoom = Math.max(0, this.zoom - dt * 1.1)
+    for (const w of this.words) w.t += dt
+    this.words = this.words.filter(w => w.t < 1.1)
     for (const p of this.parts) { p.life += dt; p.vy += p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 1 - dt * 2 }
     this.parts = this.parts.filter(p => p.life < p.max)
     for (const r of this.rings) r.t += dt * 3
@@ -202,14 +209,21 @@ export class Renderer {
     const sx = shake ? (Math.random() - 0.5) * shake * s : 0, sy = shake ? (Math.random() - 0.5) * shake * s : 0
     g.save()
     g.beginPath(); g.rect(this.ox, this.oy, W * s, H * s); g.clip()
-    g.drawImage(this.back, this.ox + sx, this.oy + sy)
-    g.translate(this.ox + sx, this.oy + sy); g.scale(s, s)
+    g.translate(this.ox + sx, this.oy + sy)
+    if (this.zoom > 0 && !settings.reducedMotion) { // lean in on the decisive hit, never past the arena's edge
+      const k = 1 + 0.16 * Math.sin(Math.min(1, this.zoom) * Math.PI)
+      g.translate(this.zx * s * (1 - k), this.zy * s * (1 - k)); g.scale(k, k)
+    }
+    g.drawImage(this.back, 0, 0)
+    g.scale(s, s)
     g.lineCap = 'round'; g.lineJoin = 'round'
 
+    if (q.level >= 2) this.drawLife(g, settings)
     this.drawLamps(g)
     for (const c of sim.chestList) this.drawChest(g, c)
+    this.drawTrails(g, sim)
     for (const a of sim.arrows) this.drawArrow(g, a, alpha)
-    for (const f of sim.foes) this.wrapped(f.x, f.y, 50, (x, y) => this.drawFoe(g, f, x, y))
+    for (const f of sim.foes) this.wrapped(f.x, f.y, f.max ? 110 : 50, (x, y) => this.drawFoe(g, f, x, y))
     for (const p of sim.players) if (p.alive) {
       const x = p.x, y = p.y
       this.animate(p, frameDt)
@@ -236,8 +250,128 @@ export class Renderer {
     g.globalAlpha = 1
     for (const r of this.rings) { g.globalAlpha = 1 - r.t; g.strokeStyle = r.color; g.lineWidth = 4 * (1 - r.t) + 1; g.beginPath(); g.arc(r.x, r.y, 8 + r.size * r.t, 0, TAU); g.stroke() }
     g.globalAlpha = 1
-    for (const p of sim.players) if (p.alive) this.drawBadge(g, p, sim)
+    for (const p of sim.players) if (p.alive) { this.drawBadge(g, p, sim); if (p.drawing && p.guide) this.drawGuide(g, p) }
+    g.textAlign = 'center'
+    for (const w of this.words) {
+      const pop = Math.min(1, w.t * 8)
+      g.globalAlpha = Math.min(1, (1.1 - w.t) * 3)
+      g.font = `700 ${Math.round(14 + pop * 10)}px B612, sans-serif`
+      g.lineWidth = 5; g.strokeStyle = 'rgba(10,6,20,0.85)'
+      g.strokeText(w.text, w.x, w.y - w.t * 34); g.fillStyle = w.color; g.fillText(w.text, w.x, w.y - w.t * 34)
+    }
+    g.globalAlpha = 1
     if (this.flash > 0 && !settings.reducedMotion) { g.fillStyle = `rgba(255,240,220,${this.flash * 0.3})`; g.fillRect(0, 0, W, H) }
+    g.restore()
+  }
+
+  /** Slow movement in the distance, so no arena ever sits still. */
+  drawLife(g, settings) {
+    const t = settings.reducedMotion ? 0 : this.t, id = this.arena.id
+    if (id === 'belfry') { // the clock's second hand, and bats about the spires
+      const a = Math.floor(t) * Math.PI / 30 - Math.PI / 2
+      line(g, W / 2, 300, W / 2 + Math.cos(a) * 118, 300 + Math.sin(a) * 118, 'rgba(255,214,150,0.35)', 2)
+      for (let i = 0; i < 5; i++) {
+        const x = mod(i * 317 + t * (26 + i * 7), W + 80) - 40, y = 120 + i * 47 + Math.sin(t * 1.3 + i * 2) * 26, w = Math.sin(t * 11 + i) * 5
+        g.strokeStyle = 'rgba(8,6,18,0.7)'; g.lineWidth = 2.5; g.beginPath(); g.moveTo(x - 9, y - w); g.quadraticCurveTo(x - 4, y - 4, x, y); g.quadraticCurveTo(x + 4, y - 4, x + 9, y - w); g.stroke()
+      }
+    } else if (id === 'kiln') { // smoke rising, the furnace breathing below
+      for (let i = 0; i < 12; i++) { const k = mod(t * 0.07 + i / 12, 1); blob(g, 90 + i * 103 + Math.sin(k * 7 + i) * 24, 640 - k * 560, 14 + k * 34, 12 + k * 26, `rgba(30,14,18,${0.3 * (1 - k)})`) }
+      g.globalCompositeOperation = 'lighter'
+      glow(g, W / 2, H + 60, 420, '#ff6a2a', 0.28 + Math.sin(t * 2.1) * 0.07)
+      g.globalCompositeOperation = 'source-over'
+    } else if (id === 'orchard') { // northern lights
+      g.globalCompositeOperation = 'lighter'
+      for (let i = 0; i < 3; i++) {
+        g.strokeStyle = ['rgba(90,255,190,0.06)', 'rgba(110,190,255,0.06)', 'rgba(190,140,255,0.05)'][i]; g.lineWidth = 46 - i * 8
+        g.beginPath()
+        for (let x = -40; x <= W + 40; x += 80) { const y = 90 + i * 42 + Math.sin(x * 0.006 + t * 0.3 + i * 2) * 40 + Math.sin(x * 0.013 - t * 0.2) * 18; x < 0 ? g.moveTo(x, y) : g.lineTo(x, y) }
+        g.stroke()
+      }
+      g.globalCompositeOperation = 'source-over'
+    } else { // light off the water, wavering on the walls
+      g.globalCompositeOperation = 'lighter'
+      g.strokeStyle = 'rgba(100,255,210,0.07)'; g.lineWidth = 3
+      for (let i = 0; i < 6; i++) {
+        g.beginPath()
+        for (let x = 0; x <= W; x += 64) { const y = 420 + i * 48 + Math.sin(x * 0.021 + t * (0.9 + i * 0.1) + i) * 12; x ? g.lineTo(x, y) : g.moveTo(x, y) }
+        g.stroke()
+      }
+      g.globalCompositeOperation = 'source-over'
+    }
+  }
+
+  /** A short ribbon behind every arrow in flight. */
+  drawTrails(g, sim) {
+    if (this.quality.level < 1) return
+    const live = new Set()
+    for (const a of sim.arrows) {
+      if (a.state !== 'fly') continue
+      live.add(a.id)
+      let t = this.trails.get(a.id)
+      if (!t) this.trails.set(a.id, t = [])
+      t.push(a.x, a.y); if (t.length > 16) t.splice(0, 2)
+      const color = a.kind === 'plain' ? '#ffe9c0' : CHARMS[a.kind].color
+      for (let i = 2; i < t.length; i += 2) {
+        if (Math.abs(t[i] - t[i - 2]) > W / 2 || Math.abs(t[i + 1] - t[i - 1]) > H / 2) continue // it wrapped
+        g.globalAlpha = (i / t.length) * 0.55
+        line(g, t[i - 2], t[i - 1], t[i], t[i + 1], color, 1 + i / 4)
+      }
+    }
+    g.globalAlpha = 1
+    for (const id of this.trails.keys()) if (!live.has(id)) this.trails.delete(id)
+  }
+
+  /** Where the arrow being drawn will go, shown to people who are getting help with their aim. */
+  drawGuide(g, p) {
+    const aim = p.guide.aim, speed = ARROW_SPEED * (0.82 + 0.18 * p.charge)
+    let x = p.x, y = p.y - 3, vx = Math.cos(aim) * speed, vy = Math.sin(aim) * speed
+    const dt = 1 / 60
+    for (let i = 1; i < p.guide.length; i++) {
+      if (i * dt > ARROW_STRAIGHT) vy = Math.min(900, vy + ARROW_GRAVITY * dt)
+      x = mod(x + vx * dt, W); y = mod(y + vy * dt, H)
+      if (solidAt(this.solid, x, y)) break
+      if (i % 3 === 0) { g.globalAlpha = 0.7 * (1 - i / p.guide.length); ball(g, x, y, 2.6, ARCHERS[p.archer].light) }
+    }
+    g.globalAlpha = 1
+  }
+
+  drawMoon(g, f, x, y) {
+    const sway = Math.sin(this.t * 2 + f.wait) * 0.2
+    line(g, x, y - 40, x, y - 17, 'rgba(255,230,190,0.25)', 1.5)
+    g.save(); g.translate(x, y); g.rotate(sway)
+    ball(g, 0, 0, 18, '#ffe7b0'); ball(g, -4, -4, 11, '#fff6da')
+    g.strokeStyle = '#b4763a'; g.lineWidth = 2; g.beginPath(); g.arc(0, 0, 18, 0, TAU); g.stroke()
+    g.beginPath(); g.arc(0, 0, 8, 0, TAU); g.stroke()
+    ball(g, 0, 0, 3, '#e2603a')
+    g.restore()
+  }
+
+  drawBoss(g, f, x, y) {
+    const hurt = f.guard > 0.18, t = this.t
+    g.save(); g.translate(x, y); g.globalAlpha = Math.min(1, 0.2 + f.age)
+    if (f.type === 'toad') {
+      const squat = f.vy === 0 ? Math.sin(t * 3) * 2 : f.vy < 0 ? -5 : 4
+      blob(g, -30, 20, 16, 10, '#3a1420', -0.4); blob(g, 30, 20, 16, 10, '#3a1420', 0.4)
+      blob(g, 0, 2 + squat / 2, 42, 34 - squat, hurt ? '#fff1d0' : '#4a1c26')
+      blob(g, 0, 12, 28, 18, hurt ? '#fff' : '#a4472e')
+      for (const [cx, cy, r] of [[-18, -12, 4], [14, -16, 5], [26, 0, 3], [-28, 2, 3]]) ball(g, cx, cy, r, `rgba(255,140,60,${0.6 + Math.sin(t * 5 + cx) * 0.3})`)
+      for (const s of [-1, 1]) { ball(g, s * 17, -28, 12, '#4a1c26'); ball(g, s * 17, -29, 7, '#ffd25a'); blob(g, s * 17, -29, 2, 6, '#210a0e') }
+      g.strokeStyle = '#210a0e'; g.lineWidth = 3; g.beginPath(); g.moveTo(-24, 0); g.quadraticCurveTo(0, 14, 24, 0); g.stroke()
+    } else {
+      const flap = Math.sin(t * (f.mood === 'dive' ? 20 : 7)), angry = f.mood !== 'drift'
+      for (const s of [-1, 1]) {
+        blob(g, s * 48, -14 - flap * 14, 42, 23 + flap * 4, hurt ? '#fff' : '#2a1650', s * (-0.35 - flap * 0.3))
+        blob(g, s * 38, 20 - flap * 6, 27, 16, hurt ? '#fff' : '#3b1d5c', s * (0.5 + flap * 0.2))
+        ball(g, s * 56, -18 - flap * 16, 9, angry ? '#ff5a6e' : '#8f78ff'); ball(g, s * 56, -18 - flap * 16, 4, '#140a26')
+        line(g, s * 8, -30, s * 26, -54 + flap * 4, '#1a0e30', 3); ball(g, s * 26, -54 + flap * 4, 4, '#b9a8ff')
+      }
+      blob(g, 0, 6, 19, 34, hurt ? '#f4eaff' : '#170c2c')
+      for (let i = 0; i < 4; i++) line(g, -15 + i, 6 + i * 8, 15 - i, 6 + i * 8, 'rgba(185,168,255,0.3)', 2)
+      ball(g, 0, -24, 17, '#1d1036')
+      const eye = angry ? '#ff5a6e' : '#d9ccff'
+      ball(g, -7, -26, 5, eye); ball(g, 7, -26, 5, eye)
+      for (let i = -1; i <= 1; i++) line(g, i * 9, -40, i * 13, -52 - (i ? 0 : 6), '#e9c46a', 3) // a little crown
+    }
     g.restore()
   }
 
@@ -280,6 +414,7 @@ export class Renderer {
     // body with a lit side
     blob(g, 0, -15 - bob, 9, 10, a.coat)
     blob(g, f * 3, -16 - bob, 4, 8, 'rgba(255,255,255,0.16)')
+    g.strokeStyle = a.light; g.globalAlpha *= 0.75; g.lineWidth = 1.5; g.beginPath(); g.ellipse(0, -15 - bob, 9, 10, 0, f > 0 ? Math.PI * 0.7 : -Math.PI * 0.3, f > 0 ? Math.PI * 1.3 : Math.PI * 0.3); g.stroke(); g.globalAlpha /= 0.75
     line(g, -8, -11 - bob, 8, -11 - bob, a.trim, 2.5)
     // lantern head
     const hy = -30 - bob
@@ -343,6 +478,8 @@ export class Renderer {
   }
 
   drawFoe(g, f, x, y) {
+    if (f.type === 'target') return this.drawMoon(g, f, x, y)
+    if (f.type === 'toad' || f.type === 'queen') return this.drawBoss(g, f, x, y)
     const form = Math.min(1, f.age / 0.9)
     g.save(); g.translate(x, y); g.globalAlpha = 0.25 + form * 0.75; g.scale(form, form)
     const flap = Math.sin(this.t * (f.type === 'hopper' ? 5 : 16) + f.id)
@@ -402,7 +539,7 @@ export class Renderer {
     for (const p of sim.players) if (p.alive) this.wrapped(p.x, p.y, 200, (x, y) => { glow(l, x, y - 10, 180, ARCHERS[p.archer].light, 0.7); glow(l, x, y - 10, 80, '#ffffff', 0.55) })
     for (const a of sim.arrows) if (a.kind !== 'plain' && a.state !== 'rest') glow(l, a.x, a.y, 90, CHARMS[a.kind].color, 0.8)
     for (const c of sim.chestList) glow(l, c.x, c.y, 110, CHARMS[c.charm].color, 0.8)
-    for (const f of sim.foes) glow(l, f.x, f.y, 60, f.type === 'hunter' ? '#ff5a5a' : '#8a78ff', 0.6)
+    for (const f of sim.foes) glow(l, f.x, f.y, f.max ? 200 : f.type === 'target' ? 100 : 60, f.type === 'target' ? '#ffdd99' : f.type === 'hunter' || f.mood === 'gather' ? '#ff5a5a' : f.type === 'toad' ? '#ff9a60' : '#8a78ff', f.max ? 0.9 : 0.6)
     for (const b of sim.blasts) glow(l, b.x, b.y, 260, '#ffb45a', 1 - b.age / 0.3)
     g.globalCompositeOperation = 'multiply'
     g.drawImage(this.light, 0, 0, W, H)

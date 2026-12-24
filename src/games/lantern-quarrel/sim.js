@@ -59,7 +59,8 @@ export class Sim {
   /**
    * seats: [{ archer, team, bot, assist }]. mode: 'duel' (archers against each other) or 'vigil' (together against the dark).
    */
-  constructor({ arena, seats, mode = 'duel', level = 0, charms = true, ward = false, random = Math.random }) {
+  constructor({ arena, seats, mode = 'duel', level = 0, charms = true, ward = false, quest = null, random = Math.random }) {
+    this.quest = quest; this.falls = 0
     this.charms = charms; this.ward = ward
     this.arena = arena
     Object.assign(this, parseArena(arena))
@@ -70,6 +71,8 @@ export class Sim {
     this.players = seats.map((s, i) => ({ seat: i, ...s }))
     this.wave = 0; this.score = 0; this.lives = 0
     if (mode === 'vigil') this.lives = [4, 3, 2][level] + (seats.length - 1)
+    if (quest && mode === 'vigil') this.lives = [8, 4, 3][level]
+    this.pace = quest && level === 0 ? 0.75 : 1 // the story's monsters are gentler on Fun
     this.newRound()
   }
 
@@ -96,6 +99,12 @@ export class Sim {
       p.ward = this.ward && !p.bot // Fun: people start each round with one free hit
     }
     if (this.mode === 'vigil') this.waveIn = 2
+    this.boss = null
+    if (this.quest?.type === 'targets') {
+      for (let i = 0; i < this.quest.count; i++) this.spawnTarget(this.quest.drift)
+      if (this.quest.arrows) for (const p of this.players) p.arrows = Array(5).fill(this.quest.arrows)
+    }
+    if (this.quest?.type === 'boss') this.bossIn = 1.8
   }
 
   place(p, at) {
@@ -299,7 +308,7 @@ export class Sim {
     this.blasts.push({ x, y, age: 0 })
     this.emit('boom', { x, y })
     for (const p of this.players) if (p.alive && dist(x, y, p.x, p.y) < 70) this.hurt(p, owner, 'boom')
-    for (const f of this.foes) if (dist(x, y, f.x, f.y) < 80) this.killFoe(f, owner)
+    for (const f of this.foes) if (dist(x, y, f.x, f.y) < 46 + f.r) this.killFoe(f, owner)
   }
 
   arrowHits(a) {
@@ -357,6 +366,7 @@ export class Sim {
       return
     }
     p.alive = false; p.drawing = false
+    if (!p.bot) this.falls++
     this.emit('out', { x: p.x, y: p.y, seat: p.seat, by, how })
     if (by != null && by !== p.seat && this.players[by]) this.players[by].kills++
     // their arrows scatter for others to take
@@ -408,14 +418,86 @@ export class Sim {
     return f
   }
 
+  /** A paper moon: drifts about an open spot and harms nobody. */
+  spawnTarget(drift) {
+    let x = 0, y = 0
+    for (let i = 0; i < 80; i++) {
+      x = (1 + Math.floor(this.random() * (COLS - 2))) * T + T / 2; y = (2 + Math.floor(this.random() * (ROWS - 4))) * T + T / 2
+      if (!boxHits(this.solid, x, y, 30, 30) && this.players.every(p => dist(x, y, p.x, p.y) > 200) && this.foes.every(f => dist(x, y, f.x, f.y) > 130)) break
+    }
+    this.foes.push({ id: this.nextId++, type: 'target', x, y, ax: x, ay: y, drift, vx: 0, vy: 0, r: 19, hp: 1, age: 1, wait: this.random() * 6 })
+  }
+
+  spawnBoss(kind) {
+    const hp = Math.round((kind === 'queen' ? 14 : 9) * [0.7, 1, 1.35][this.level])
+    const f = { id: this.nextId++, type: kind, x: W / 2, y: kind === 'queen' ? 150 : 90, vx: 0, vy: 0, r: kind === 'queen' ? 44 : 40, hp, max: hp, age: 0, wait: 2, guard: 0, mood: 'drift', call: 6 }
+    this.foes.push(f); this.boss = f
+    this.emit('boss', { x: f.x, y: f.y, kind })
+  }
+
+  stepBoss(f, dt, target) {
+    f.guard = Math.max(0, f.guard - dt)
+    const speed = [0.8, 1, 1.2][this.level] * this.pace
+    const dx = target ? delta(f.x, target.x, W) : 0, dy = target ? delta(f.y, target.y, H) : 0, d = Math.hypot(dx, dy) || 1
+    f.call -= dt
+    if (f.call <= 0 && this.foes.length < 4 + this.level) { f.call = 8 / speed; this.spawnFoe(f.type === 'queen' ? 'moth' : 'hopper') }
+    if (f.type === 'toad') {
+      const hw = 30, hh = 28
+      if (f.mood === 'leap') { // a great bound, clean through the brickwork, to where someone stood
+        const l = f.leap, k = Math.min(1, (l.t += dt * speed) / 1.15)
+        f.x = mod(l.x + l.dx * k, W); f.y = mod(l.y + l.dy * k - Math.sin(k * Math.PI) * 190, H); f.vy = k < 0.5 ? -1 : 1
+        if (k < 1) return
+        f.mood = 'drift'; f.vx = f.vy = 0; f.wait = 1.6 / speed; f.air = 1
+        this.slam(f, hh)
+        return
+      }
+      f.vy = Math.min(800, f.vy + 1500 * dt); f.wait -= dt
+      const grounded = f.vy >= 0 && boxHits(this.solid, f.x, f.y + 2, hw, hh)
+      if (grounded) {
+        if (f.air > 0.3) this.slam(f, hh)
+        f.air = 0; f.vx *= 0.8
+        if (f.wait <= 0 && target && (f.hops = (f.hops || 0) + 1) % 3 === 0) {
+          f.mood = 'leap'; f.leap = { t: 0, x: f.x, y: f.y, dx, dy: delta(f.y, target.y + PH / 2 - hh - 1, H) }
+          this.emit('warn', { x: target.x, y: target.y })
+        } else if (f.wait <= 0) { f.wait = 2.2 / speed; f.vy = -(dy < -60 ? 820 : 620); f.vx = Math.sign(dx || 1) * Math.min(260, Math.abs(dx) * 1.1) * speed }
+      } else f.air = (f.air || 0) + dt
+      const hit = move(this.solid, f, f.vx * dt, f.vy * dt, hw, hh)
+      if (hit.x) f.vx = -f.vx
+      if (hit.y) f.vy = 0
+      return
+    }
+    // the queen floats through stone: drift, gather herself, dive
+    f.wait -= dt
+    if (f.mood === 'drift') {
+      const tx = W / 2 + Math.sin(f.age * 0.5) * 430, ty = 170 + Math.sin(f.age * 1.1) * 90
+      f.vx += (delta(f.x, mod(tx, W), W) * 1.4 - f.vx) * Math.min(1, 2 * dt); f.vy += (delta(f.y, ty, H) * 1.4 - f.vy) * Math.min(1, 2 * dt)
+      if (f.wait <= 0 && target) { f.mood = 'gather'; f.wait = [1.1, 0.8, 0.6][this.level]; this.emit('warn', { x: f.x, y: f.y }) }
+    } else if (f.mood === 'gather') {
+      f.vx *= 1 - Math.min(1, 6 * dt); f.vy *= 1 - Math.min(1, 6 * dt)
+      if (f.wait <= 0) { f.mood = 'dive'; f.wait = 0.9; f.vx = (dx / d) * 520 * speed; f.vy = (dy / d) * 520 * speed }
+    } else if (f.wait <= 0) { f.mood = 'drift'; f.wait = 3.2 / speed }
+    f.x = mod(f.x + f.vx * dt, W); f.y = mod(f.y + f.vy * dt, H)
+  }
+
+  /** The toad lands: anyone standing close is caught by the shock. */
+  slam(f, hh) {
+    this.emit('slam', { x: f.x, y: f.y + hh })
+    for (const p of this.players) if (p.alive && p.ground && p.dash <= 0 && dist(f.x, f.y, p.x, p.y) < 110) this.hurt(p, null, 'dark')
+  }
+
   stepFoe(f, dt) {
     f.age += dt
+    if (f.type === 'target') {
+      f.x = mod(f.ax + Math.sin(f.age * 0.9 + f.wait) * f.drift, W); f.y = mod(f.ay + Math.sin(f.age * 1.7 + f.wait * 2) * f.drift * 0.35, H)
+      return
+    }
     if (f.age < 0.9) return // still forming
     let target = null, near = 1e9
     for (const p of this.players) if (p.alive) { const d = dist(f.x, f.y, p.x, p.y); if (d < near) { near = d; target = p } }
-    const speed = [0.8, 1, 1.25][this.level]
+    const speed = [0.8, 1, 1.25][this.level] * this.pace
     const dx = target ? delta(f.x, target.x, W) : 0, dy = target ? delta(f.y, target.y, H) : 0, d = Math.hypot(dx, dy) || 1
-    if (f.type === 'hopper') {
+    if (f.type === 'toad' || f.type === 'queen') this.stepBoss(f, dt, target)
+    else if (f.type === 'hopper') {
       f.vy = Math.min(700, f.vy + 1500 * dt)
       const grounded = boxHits(this.solid, f.x, f.y + 2, 12, 14)
       f.wait -= dt
@@ -437,18 +519,20 @@ export class Sim {
       if (ox > f.r + PW / 2 - 3 || Math.abs(oy) > f.r + PH / 2 - 3) continue
       if (p.dash > 0) continue
       if (p.vy > 120 && oy > PH * 0.35) { p.vy = -560; this.killFoe(f, p.seat) }
-      else this.hurt(p, null, 'dark')
+      else if (f.type !== 'target') this.hurt(p, null, 'dark')
     }
   }
 
   killFoe(f, by) {
-    if (f.gone) return
+    if (f.gone || f.guard > 0) return
+    if (f.max) f.guard = 0.3 // a boss can't be hit twice at once
     f.hp--
-    this.emit('foehit', { x: f.x, y: f.y, dead: f.hp <= 0 })
+    this.emit('foehit', { x: f.x, y: f.y, dead: f.hp <= 0, kind: f.type })
     if (f.hp > 0) return
     f.gone = true
     if (by != null && this.players[by]) this.players[by].kills++
-    this.score += f.type === 'brute' ? 50 : f.type === 'hopper' ? 15 : 10
+    if (f.max) for (const o of this.foes) if (o !== f) { o.gone = true; this.emit('foehit', { x: o.x, y: o.y, dead: true, kind: o.type }) }
+    this.score += f.max ? 500 : f.type === 'brute' ? 50 : f.type === 'hopper' ? 15 : 10
   }
 
   stepDuel(dt) {
@@ -481,10 +565,22 @@ export class Sim {
       if (this.over > 1.4) { this.ended = true; this.emit('dusk', {}) }
       return
     }
+    const q = this.quest
+    if (q?.type === 'targets') {
+      if (!this.foes.length) return this.win()
+      return this.restock(dt, 2)
+    }
+    if (q?.type === 'boss') {
+      if (!this.boss) { if ((this.bossIn -= dt) <= 0) this.spawnBoss(q.boss) }
+      else if (this.boss.gone) return this.win()
+      return this.restock(dt, 2.5)
+    }
     this.waveAge = (this.waveAge || 0) + dt
     // a hopper stuck where no one can follow takes wing
     if (this.waveAge > 35) for (const f of this.foes) if (f.type === 'hopper') f.type = 'moth'
+    if (q && this.ward && this.wave !== this.warded) { this.warded = this.wave; for (const p of this.players) if (p.alive) p.ward = true }
     if (this.foes.length === 0) {
+      if (q?.waves && this.wave >= q.waves) return this.win()
       if (this.waveIn == null) {
         this.waveIn = 2.6
         if (this.wave > 0) { this.score += this.wave * 20; this.emit('cleared', { wave: this.wave }) }
@@ -492,10 +588,19 @@ export class Sim {
       this.waveIn -= dt
       if (this.waveIn <= 0) this.startWave()
     }
-    // nobody can finish a wave with no arrows anywhere: a fresh one drifts down
+    this.restock(dt, 4)
+  }
+
+  // nobody can finish with no arrows in hand: fresh ones drift down
+  restock(dt, after) {
     const starved = this.players.some(p => p.alive) && this.players.every(p => !p.arrows.length)
     this.dry = starved ? (this.dry || 0) + dt : 0
-    if (this.dry > 4) { this.dry = 0; const p = this.players.find(p => p.alive); p.arrows.push('plain', 'plain'); this.emit('pickup', { x: p.x, y: p.y, seat: p.seat }) }
+    if (this.dry > after) { this.dry = 0; const p = this.players.find(p => p.alive); p.arrows.push('plain', 'plain'); this.emit('pickup', { x: p.x, y: p.y, seat: p.seat }) }
+  }
+
+  win() {
+    this.ended = true
+    this.emit('victory', {})
   }
 
   startWave() {
@@ -503,9 +608,10 @@ export class Sim {
     this.waveAge = 0
     this.wave++
     const n = this.wave, extra = this.players.length - 1
-    const moths = 2 + Math.floor(n * 0.8) + extra
+    const gentle = this.pace < 1
+    const moths = gentle ? 2 + Math.floor(n / 2) : 2 + Math.floor(n * 0.8) + extra
     for (let i = 0; i < Math.min(moths, 10); i++) this.spawnFoe('moth')
-    if (n >= 3) for (let i = 0; i < Math.min(1 + Math.floor((n - 3) / 2), 5); i++) this.spawnFoe('hopper')
+    if (n >= 3) for (let i = 0; i < Math.min(1 + Math.floor((n - 3) / (gentle ? 3 : 2)), 5); i++) this.spawnFoe('hopper')
     if (n % 5 === 0) for (let i = 0; i < n / 5 && i < 3; i++) this.spawnFoe('brute')
     if (n > 1 && n % 4 === 1 && this.lives < 9) this.lives++
     for (const p of this.players) if (p.alive) while (p.arrows.length < START_ARROWS) p.arrows.push('plain')
