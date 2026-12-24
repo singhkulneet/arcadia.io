@@ -288,7 +288,7 @@ export class View {
     this.shake = Math.max(0, this.shake - dt * 1.6)
     const z = Math.min(1, this.zoom), sh = calm ? 0 : this.shake * this.shake * 0.5
     cam.position.set(this.cam.x * (1 - z * 0.05) + (Math.random() - 0.5) * sh, 8 - z * 1.6 + (Math.random() - 0.5) * sh, 15.6 - z * 2.4 + this.cam.z * 0.5)
-    cam.lookAt(this.cam.x * (1 - z * 0.02), 0.8 + z * 0.6, this.cam.z - 0.2)
+    cam.lookAt(this.cam.x * (1 - z * 0.02), 0.8 + z * 0.6, this.cam.z - 1.3)
   }
 
   /** Screen position in CSS pixels of a point in the world. */
