@@ -1,0 +1,262 @@
+// Lamplight Fives: the match rules, ball physics, balance and seasons run without a browser, then real fingers on the page.
+// The page test uses only what a player can see, so it also runs on the published file: ARCADIA_PAGE=games.html node --test test/lamplight-fives.test.mjs
+import test, { before, after } from 'node:test'
+import assert from 'node:assert/strict'
+import { resolve } from 'node:path'
+import { chromium, devices } from 'playwright'
+import { Sim, tuning, PITCH, BALL_R } from '../src/games/lamplight-fives/sim.js'
+import { TEAMS, squad, seeded } from '../src/games/lamplight-fives/data.js'
+import { makeBot } from '../src/games/lamplight-fives/bot.js'
+import { newSeason, nextGame, finishGame, schedule, standings, newCup, cupNext, cupFinish, WEEKS } from '../src/games/lamplight-fives/season.js'
+import progress from '../src/games/lamplight-fives/progress.js'
+
+const { L, W } = PITCH
+const team = i => ({ ...TEAMS[i], squad: squad(TEAMS[i].id) })
+const DT = 1 / 60
+/** Play to the end. each(sim) runs after every step. */
+function play(sim, bot, each) {
+  for (let i = 0; i < 300000 && sim.phase !== 'over'; i++) {
+    sim.step(DT, bot ? bot(sim) : undefined)
+    if (each) each(sim)
+    if (sim.phase === 'half') sim.nextHalf()
+    sim.events.length = 0
+  }
+  assert.equal(sim.phase, 'over', 'the match ended')
+  return sim
+}
+
+test('the ball stays in the cage and never gains speed from a bounce', () => {
+  const r = seeded(42), sim = new Sim({ teams: [team(0), team(1)], random: r })
+  const b = sim.ball
+  for (let shot = 0; shot < 400; shot++) {
+    sim.phase = 'flight-test' // no players, no goals: only the ball
+    Object.assign(b, { owner: null, x: (r() * 2 - 1) * (L - 1), y: BALL_R + r() * 2, z: (r() * 2 - 1) * (W - 1), vx: (r() * 2 - 1) * 30, vy: r() * 14, vz: (r() * 2 - 1) * 30 })
+    for (let i = 0; i < 360; i++) {
+      const before = Math.hypot(b.vx, b.vy, b.vz)
+      b.px = b.x; b.py = b.y; b.pz = b.z
+      sim.flight(DT)
+      assert.ok(Math.hypot(b.vx, b.vy, b.vz) <= before + 14 * DT + 1e-6, 'no speed out of nowhere')
+      assert.ok(b.y >= BALL_R - 1e-6 && b.y <= PITCH.wallH + 1e-6, `height ${b.y}`)
+      assert.ok(Math.abs(b.z) <= W + 1e-6, `across ${b.z}`)
+      const inGoal = Math.abs(b.z) <= PITCH.goalW && b.y <= PITCH.goalH
+      assert.ok(Math.abs(b.x) <= (inGoal ? L + 1.31 : L), `along ${b.x} at z ${b.z}, y ${b.y}`)
+    }
+    assert.ok(Math.hypot(b.vx, b.vz) < 3, 'it slows down in the end')
+  }
+})
+
+test('a shot between the posts is a goal, one against the frame or the boards is not', () => {
+  const fire = (tz, ty) => {
+    const sim = new Sim({ teams: [team(0), team(1)], random: seeded(3) })
+    sim.phase = 'live'
+    for (const p of sim.players) if (p !== sim.all[0][4]) { p.x = -L + 1; p.z = (p.i - 2) * 2 } // everyone out of the way, both keepers too
+    const p = sim.all[0][4]; p.x = 9; p.z = 0; sim.ball.owner = p; sim.carry()
+    sim.shoot(p, tz, ty, 0.8, 0)
+    const types = []
+    for (let i = 0; i < 180 && sim.phase === 'live'; i++) { sim.ball.px = sim.ball.x; sim.ball.py = sim.ball.y; sim.ball.pz = sim.ball.z; sim.flight(DT); types.push(...sim.events.map(e => e.type)); sim.events.length = 0 }
+    return { score: sim.score[0], types }
+  }
+  assert.equal(fire(0, 0.8).score, 1, 'centre of the goal')
+  assert.equal(fire(1.7, 1.6).score, 1, 'top corner')
+  assert.equal(fire(-1.8, 0.2).score, 1, 'bottom corner')
+  const post = fire(PITCH.goalW + 0.05, 0.5); assert.equal(post.score, 0); assert.ok(post.types.includes('post'))
+  const wide = fire(4, 0.5); assert.equal(wide.score, 0); assert.ok(wide.types.includes('wide'))
+  assert.equal(fire(0, 3.4).score, 0, 'over the bar')
+})
+
+test('the hardest shot straight at a keeper never goes through', () => {
+  for (let i = 0; i < 150; i++) {
+    const r = seeded(i + 1), sim = new Sim({ teams: [team(i % 12), team((i + 5) % 12)], random: r, tune: tuning(1) })
+    sim.phase = 'live'
+    const p = sim.all[0][4], k = sim.all[1][0]
+    for (const o of sim.players) if (o !== p && o !== k) { o.x = -10; o.z = (o.i - 2) * 3 + (o.team ? 1 : -1) }
+    p.x = 4 + r() * 10; p.z = (r() - 0.5) * 6; sim.ball.owner = p; sim.carry()
+    k.z = (r() - 0.5) * 1.5
+    sim.shoot(p, k.z, 0.4 + r() * 1.2, 1, 0)
+    for (let n = 0; n < 150 && sim.phase === 'live' && !sim.ball.owner; n++) { sim.step(DT); sim.events.length = 0 }
+    assert.equal(sim.score[0], 0, `shot ${i} went through the keeper`)
+  }
+})
+
+test('computer teams play whole matches that look like football, and no side of the pitch is favoured', () => {
+  const wins = [0, 0], goals = []
+  for (let i = 0; i < 96; i++) {
+    const sim = new Sim({ teams: [team(i % 12), team(i % 12)], halfSec: 90, tune: tuning(1), random: seeded(i * 7 + 11), kick: i % 2 })
+    let idle = 0, held = 0, last = -1
+    play(sim, null, s => {
+      // Restarts and loose balls: nothing is ever left lying, and nobody sits on the ball.
+      const b = s.ball
+      if (s.phase !== 'live') { idle = 0; held = 0; return }
+      idle = !b.owner && Math.hypot(b.vx, b.vz) < 0.3 ? idle + DT : 0
+      held = b.owner && b.id === last ? held + DT : 0; last = b.id
+      assert.ok(idle < 6, 'the ball lay still for six seconds')
+      assert.ok(held < 20, 'one player kept the ball for twenty seconds')
+    })
+    for (const t of [0, 1]) assert.equal(sim.goals.filter(g => g.team === t).length, sim.score[t])
+    goals.push(sim.score[0] + sim.score[1])
+    if (sim.score[0] !== sim.score[1]) wins[sim.score[0] > sim.score[1] ? 0 : 1]++
+  }
+  const mean = goals.reduce((a, b) => a + b) / goals.length, share = wins[0] / (wins[0] + wins[1])
+  assert.ok(mean > 1.2 && mean < 8, `goals a match ${mean.toFixed(2)}`)
+  assert.ok(Math.max(...goals) < 20, 'no runaway score')
+  assert.ok(share > 0.38 && share < 0.62, `identical teams: the side attacking right won ${Math.round(share * 100)}% of decided matches`)
+})
+
+test('no club runs away with it and none is hopeless', () => {
+  const points = Object.fromEntries(TEAMS.map(t => [t.id, 0])), played = { ...points }
+  let seed = 1
+  for (let a = 0; a < 12; a++) for (let b = 0; b < 12; b++) {
+    if (a === b) continue
+    const sim = play(new Sim({ teams: [team(a), team(b)], halfSec: 60, tune: tuning(1), random: seeded(seed++ * 13) }))
+    const [x, y] = sim.score
+    points[TEAMS[a].id] += x > y ? 1 : x === y ? 0.5 : 0; points[TEAMS[b].id] += y > x ? 1 : x === y ? 0.5 : 0
+    played[TEAMS[a].id]++; played[TEAMS[b].id]++
+  }
+  for (const t of TEAMS) {
+    const share = points[t.id] / played[t.id]
+    assert.ok(share > 0.15 && share < 0.8, `${t.name} take ${Math.round(share * 100)}% of the points`)
+  }
+})
+
+test('a clumsy first-time player wins on the base difficulty, against every club', () => {
+  let won = 0, drawn = 0
+  const N = 36
+  for (let i = 0; i < N; i++) {
+    const r = seeded(i * 13 + 5)
+    const sim = play(new Sim({ teams: [team(i % 12), team((i * 5 + 3) % 12)], halfSec: 120, tune: tuning(0), human: 0, random: r }), makeBot(0, r))
+    if (sim.score[0] > sim.score[1]) won++; else if (sim.score[0] === sim.score[1]) drawn++
+  }
+  assert.ok(won >= N * 0.85, `the clumsy bot won ${won} and drew ${drawn} of ${N}`)
+})
+
+test('harder steps are harder, and a sensible player still scores on Hard', () => {
+  const run = (t, skill) => {
+    let diff = 0, goals = 0
+    for (let i = 0; i < 24; i++) {
+      const r = seeded(i * 17 + 3)
+      const sim = play(new Sim({ teams: [team(i % 12), team((i * 5 + 3) % 12)], halfSec: 120, tune: tuning(t), human: 0, random: r }), makeBot(skill, r))
+      diff += sim.score[0] - sim.score[1]; goals += sim.score[0]
+    }
+    return { diff: diff / 24, goals: goals / 24 }
+  }
+  const fun = run(0, 1), hard = run(1, 1), brutal = run(2, 1)
+  assert.ok(fun.diff > hard.diff + 1 && hard.diff > brutal.diff, `goal difference Fun ${fun.diff.toFixed(1)}, Hard ${hard.diff.toFixed(1)}, Brutal ${brutal.diff.toFixed(1)}`)
+  assert.ok(hard.goals > 1, `goals a match on Hard ${hard.goals.toFixed(1)}`)
+})
+
+test('a tackle from behind gives a free kick, in the area a penalty, and play restarts', () => {
+  let fouls = 0, pens = 0
+  for (let i = 0; i < 200 && (!fouls || !pens); i++) {
+    const sim = new Sim({ teams: [team(1), team(2)], random: seeded(i + 9) })
+    sim.phase = 'live'
+    const o = sim.all[1][4], p = sim.all[0][1], inArea = i % 2
+    o.x = inArea ? -L + 3 : 0; o.z = 0; o.face = Math.PI; sim.ball.owner = o; sim.carry() // running at team 0's goal
+    p.x = o.x + 1.2; p.z = 0
+    sim.startTackle(p, -1, 0)
+    for (let n = 0; n < 40 && sim.phase === 'live'; n++) sim.move(p, DT)
+    const e = sim.events.find(x => x.type === 'foul' || x.type === 'penalty')
+    if (!e) continue
+    e.type === 'penalty' ? pens++ : fouls++
+    assert.equal(sim.phase, 'setpiece'); assert.equal(sim.ball.owner, o)
+    if (e.type === 'penalty') assert.ok(Math.abs(Math.abs(sim.ball.x) - (L - PITCH.spot)) < 1, 'on the spot')
+    for (let n = 0; n < 120; n++) sim.step(DT)
+    assert.equal(sim.phase === 'live' || sim.phase === 'goal', true, 'play went on')
+  }
+  assert.ok(fouls > 0 && pens > 0)
+})
+
+test('a level cup tie goes to next goal wins and always ends', () => {
+  for (let i = 0; i < 12; i++) {
+    const sim = new Sim({ teams: [team(i), team((i + 1) % 12)], halfSec: 20, tune: tuning(2), random: seeded(i + 77), decide: true })
+    play(sim)
+    assert.notEqual(sim.score[0], sim.score[1])
+  }
+})
+
+test('a match can be put away and picked up again', () => {
+  const a = new Sim({ teams: [team(2), team(3)], halfSec: 60, human: 0, random: seeded(9) }), bot = makeBot(1, seeded(4))
+  for (let i = 0; i < 4200; i++) { a.step(DT, bot(a)); if (a.phase === 'half') a.nextHalf() }
+  const snap = JSON.parse(JSON.stringify(a.snapshot()))
+  const b = new Sim({ teams: [team(2), team(3)], halfSec: 60, human: 0, random: seeded(9) })
+  b.restore(snap)
+  assert.deepEqual(b.score, a.score); assert.equal(b.half, a.half); assert.equal(b.phase, 'kickoff')
+  play(b, makeBot(1, seeded(5)))
+})
+
+test('a league season and a cup play through to a winner', () => {
+  const weeks = schedule(5)
+  assert.equal(weeks.length, WEEKS)
+  for (const week of weeks) assert.equal(new Set(week.flat()).size, 12)
+  const pairs = new Set(weeks.flat().map(([a, b]) => [a, b].sort().join()))
+  assert.equal(pairs.size, 66, 'everyone meets everyone once')
+  for (const [mine, theirs] of [[5, 0], [0, 5]]) {
+    const s = newSeason('moths', 11)
+    for (let i = 0; i < 20 && nextGame(s); i++) finishGame(s, [mine, theirs])
+    assert.ok(s.champion); assert.equal(s.champion === 'moths', mine > theirs)
+    assert.equal(standings(s).reduce((n, t) => n + t.p, 0), 132)
+  }
+  for (const [mine, theirs, rounds] of [[2, 1, 4], [1, 2, 1]]) {
+    const c = newCup('goats', 21)
+    let n = 0
+    for (; n < 9 && cupNext(c); n++) { assert.ok(cupNext(c).includes('goats')); cupFinish(c, [mine, theirs]) }
+    assert.equal(n, rounds); assert.ok(c.winner); assert.equal(c.winner === 'goats', mine > theirs)
+  }
+})
+
+test('records read an empty or old save without failing', () => {
+  for (const d of [{}, { career: {} }, undefined]) for (const list of [progress.scores, progress.stats, progress.goals, progress.daily]) for (const item of list) assert.equal(typeof item.of(d), 'number')
+  assert.equal(new Set(progress.goals.map(g => g.id)).size, progress.goals.length)
+})
+
+// ---- the page, with real touch events as a phone sends them
+const PAGE = 'file://' + resolve(process.env.ARCADIA_PAGE || 'dist/dev.html')
+let browser
+before(async () => { browser = await chromium.launch() })
+after(async () => { await browser.close() })
+
+for (const [name, viewport] of [['iPhone', { width: 844, height: 390 }], ['Android', { width: 915, height: 412 }]]) {
+  test(`${name} sideways: from the arcade menu to a match, played by touch`, async () => {
+    const ctx = await browser.newContext({ ...devices[name === 'iPhone' ? 'iPhone 13' : 'Pixel 7'], viewport, deviceScaleFactor: 1 })
+    const page = await ctx.newPage(), errors = []
+    page.on('pageerror', e => errors.push(e.message))
+    await page.goto(PAGE)
+    await page.locator('.window', { hasText: 'Lamplight Fives' }).first().tap()
+    await page.locator('.big').tap()
+    await page.locator('button', { hasText: 'Quick match' }).tap()
+    // Every menu button can be reached with a thumb.
+    for (const b of await page.locator('.lf-screen button').all()) {
+      const box = await b.boundingBox()
+      assert.ok(box && Math.min(box.width, box.height) >= 36 && box.y >= 0 && box.y + box.height <= viewport.height && box.x + box.width <= viewport.width, `button ${await b.textContent()} is ${JSON.stringify(box)}`)
+    }
+    await page.locator('button', { hasText: 'Play match' }).tap()
+    const tag = page.locator('.lf-tag')
+    await tag.waitFor({ state: 'visible' })
+    const where = async () => { const b = await tag.boundingBox(); return b.x + b.width / 2 }
+    const cdp = await ctx.newCDPSession(page)
+    const touch = (type, points = []) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y, id]) => ({ x, y, id })) })
+    const centre = async text => { const b = await page.locator('.tbtn', { hasText: text }).boundingBox(); assert.ok(b, `a ${text} button`); assert.ok(Math.min(b.width, b.height) >= 44, `${text} is thumb sized`); return [b.x + b.width / 2, b.y + b.height / 2] }
+    const shoot = await centre('Shoot'), pass = await centre('Pass'); await centre('Sprint')
+    await page.waitForTimeout(1900) // the kick-off whistle
+    // Hold Shoot with the ball at your feet: the power bar fills, and letting go kicks it.
+    const meter = page.locator('.lf-meter')
+    await touch('touchStart', [[...shoot, 5]])
+    await meter.waitFor({ state: 'visible', timeout: 3000 })
+    await touch('touchEnd')
+    await meter.waitFor({ state: 'hidden', timeout: 3000 })
+    // Push the stick right: the ringed player runs right while a second finger taps Pass.
+    await page.waitForTimeout(400)
+    const x0 = await where(), sy = viewport.height - 90
+    await touch('touchStart', [[100, sy, 1]])
+    await touch('touchMove', [[170, sy, 1]])
+    await page.waitForTimeout(700)
+    await touch('touchMove', [[170, sy, 1], [...pass, 2]].slice(0, 1)); await touch('touchStart', [[170, sy, 1], [...pass, 2]])
+    await page.waitForTimeout(120)
+    await touch('touchEnd', [[170, sy, 1]].slice(0, 0))
+    await page.waitForTimeout(500)
+    assert.notEqual(Math.round(await where()), Math.round(x0), 'the name tag moved with the stick')
+    // Pause, then leave: nothing throws and the canvas goes.
+    await page.locator('.pausebtn').tap(); await page.waitForSelector('text=Paused')
+    assert.deepEqual(errors, [])
+    await ctx.close()
+  })
+}
