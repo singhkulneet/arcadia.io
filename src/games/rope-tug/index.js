@@ -148,7 +148,7 @@ function build(kit) {
         g.beginPath(); g.arc(dx, dy, 100 + k * 130, 0, 7); g.stroke()
       }
       kit.text(kit.isCpu(p) ? 'CPU' : 'TAP', dx, dy, p, 52)
-      kit.text(String(kit.scores[p]), W / 2 + (p ? 110 : -110), 150, p, 120, c.main)
+      if (kit.phase !== 'menu') kit.text(String(kit.scores[p]), W / 2 + (p ? 110 : -110), 150, p, 120, c.main)
       if (t.wordFor > 0) kit.text(t.word, dx + (p ? -250 : 250), dy, p, 52, t.slip > 0 ? '#ff9a8a' : '#ffd166')
     }
   }

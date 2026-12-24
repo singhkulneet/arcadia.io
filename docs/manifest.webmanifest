@@ -1,7 +1,7 @@
 {
   "name": "Arcadia",
   "short_name": "Arcadia",
-  "description": "Five original games that play offline",
+  "description": "Original games that play offline",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

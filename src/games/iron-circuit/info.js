@@ -21,6 +21,7 @@ export default {
   category: 'fighting',
   players: { max: 2, on: 'computer' },
   order: 20,
+  main: true, // one of the five big games, listed first
   ready: true,
   art,
 }

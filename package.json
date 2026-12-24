@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
+  "homepage": "https://github.com/singhkulneet/arcadia.io",
   "description": "Five original browser games that play offline",
   "scripts": {
     "build": "node build.mjs",

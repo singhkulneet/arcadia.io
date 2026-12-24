@@ -267,7 +267,7 @@ function build(kit) {
 
   function draw(g, a) {
     for (const m of marks) { g.fillStyle = 'rgba(0,0,0,.45)'; g.beginPath(); g.arc(m.x, m.y, 60, 0, 7); g.fill() }
-    for (const p of [0, 1]) { g.globalAlpha = 0.5; kit.text(String(kit.scores[p]), W / 2 + (p ? 110 : -110), H / 2, p, 120, COLORS[p].main); g.globalAlpha = 1 }
+    for (const p of kit.phase === 'menu' ? [] : [0, 1]) { g.globalAlpha = 0.5; kit.text(String(kit.scores[p]), W / 2 + (p ? 110 : -110), H / 2, p, 120, COLORS[p].main); g.globalAlpha = 1 }
     if (pickup) {
       const s = 1 + 0.08 * Math.sin(kit.time * 5)
       g.save(); g.translate(pickup.x, pickup.y); g.scale(s, s)

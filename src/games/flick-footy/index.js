@@ -223,7 +223,7 @@ function build(kit) {
   const circle = (g, x, y, r, fill) => { g.fillStyle = fill; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill() }
 
   function draw(g, a) {
-    for (const p of [0, 1]) { g.globalAlpha = 0.55; kit.text(String(kit.scores[p]), W / 2 + (p ? 270 : -270), H / 2, p, 160, COLORS[p].main); g.globalAlpha = 1 }
+    for (const p of kit.phase === 'menu' ? [] : [0, 1]) { g.globalAlpha = 0.55; kit.text(String(kit.scores[p]), W / 2 + (p ? 270 : -270), H / 2, p, 160, COLORS[p].main); g.globalAlpha = 1 }
     const yourGo = kit.phase === 'play' && !moving
     const pulse = 0.5 + 0.5 * Math.sin(kit.time * 5)
     for (const d of discs) {

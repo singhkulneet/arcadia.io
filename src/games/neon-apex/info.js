@@ -26,6 +26,7 @@ export default {
   category: 'racing',
   players: { max: 1 },
   order: 10,
+  main: true, // one of the five big games, listed first
   ready: true,
   art,
 }

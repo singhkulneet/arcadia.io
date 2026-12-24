@@ -9,7 +9,8 @@ export function makeCar(track, stats, s, lat, opts) {
     lat, s: ((s % track.length) + track.length) % track.length, prog: s > track.length / 2 ? s - track.length : s,
     steer: 0, drifting: false, slip: 0, nitro: 0.5, boosting: false, pitch: 0, roll: 0,
     lap: 0, finished: false, time: Infinity, stuck: 0, scrape: 0, hit: 0, lapStart: 0,
-    air: 0, vy: 0, airTime: 0, landed: 0, turbo: 0, driftTime: 0, turboTier: 0, wreck: 0, spin: 0, wheel: 0
+    air: 0, vy: 0, airTime: 0, landed: 0, turbo: 0, driftTime: 0, turboTier: 0, wreck: 0, spin: 0, wheel: 0,
+    driftDir: 0, yawOff: 0, rollSpin: 0, airRoll: 0, shield: 0, immune: 0, item: null, itemWait: 0
   }, opts);
 }
 
@@ -46,6 +47,7 @@ export function stepCar(car, inp, track, dt, env) {
   vf -= car.pitch ? Math.sin(-car.pitch) * -6 * dt : 0;
 
   car.steer = damp(car.steer, clamp(inp.steer, -1, 1), 11, dt);
+  car.shield = Math.max(0, car.shield - dt); car.immune = Math.max(0, car.immune - dt);
   // Holding a drift charges a turbo that fires when the car straightens out.
   if (car.drifting && Math.abs(car.slip) > 0.14) car.driftTime += dt;
   car.turboTier = car.driftTime > 2.1 ? 2 : car.driftTime > 0.9 ? 1 : 0;
@@ -53,23 +55,44 @@ export function stepCar(car, inp, track, dt, env) {
     if (car.turboTier) { car.turbo = Math.max(car.turbo, car.turboTier * 0.7); car.fired = car.turboTier; }
     car.driftTime = 0; car.turboTier = 0;
   }
-  if (!car.drifting && inp.drift && Math.abs(inp.steer) > 0.2 && vf > 16) car.drifting = true;
-  if (car.drifting && (vf < 10 || (!inp.drift && Math.abs(Math.atan2(vl, Math.abs(vf))) < 0.12))) car.drifting = false;
+  // Drift direction comes from the stick, or from the bend ahead if the stick is centred.
+  if (!car.drifting && inp.drift && vf > 14 && !flying && car.wreck <= 0) {
+    const bend = track.pts[(car.idx + 5) % track.count].k;
+    const dir = Math.abs(inp.steer) > 0.2 ? Math.sign(inp.steer) : Math.abs(bend) > 0.004 ? Math.sign(bend) : 0;
+    if (dir) { car.drifting = true; car.driftDir = dir; }
+  }
+  if (car.drifting && (!inp.drift || vf < 10 || car.wreck > 0)) car.drifting = false;
 
-  const spd = Math.abs(vf);
-  let yaw = st.turn * clamp(spd / 13, 0, 1) * (1 - 0.3 * clamp(spd / st.speed, 0, 1));
-  if (car.drifting) yaw *= inp.drift ? 1.32 : 1.0;
-  car.h = wrapAngle(car.h - car.steer * yaw * dt * (vf < -0.5 ? -1 : 1) * (flying ? 0.25 : 1));
+  if (car.drifting) {
+    // A drift follows the road by itself; the stick tightens or widens the line. car.h is the direction
+    // of travel, and the sideways pose is only drawn (car.yawOff), so it cannot snap into a wall.
+    const ahead = track.pts[(car.idx + 3) % track.count];
+    const err = wrapAngle(car.h - ahead.h);
+    let rate = ahead.k * vf + err * 2.4 - car.lat * 0.05 + car.steer * 0.8;    // positive turns right
+    const margin = track.half - CAR_R - Math.abs(car.lat);
+    const outward = -Math.sin(err) * Math.sign(car.lat) > -0.03;
+    if (margin < 2.5 && outward) rate -= Math.sign(car.lat) * (2.5 - margin) * 0.75;
+    const most = st.turn * 1.3;
+    car.h = wrapAngle(car.h - clamp(rate, -most, most) * dt);
+    const need = Math.abs(ahead.k) * vf;
+    if (need > st.turn * 1.05) vf -= (vf - (st.turn * 1.05) / Math.abs(ahead.k)) * 1.8 * dt;   // eases off into hairpins
+  } else {
+    const spd = Math.abs(vf);
+    const yaw = st.turn * clamp(spd / 13, 0, 1) * (1 - 0.3 * clamp(spd / st.speed, 0, 1));
+    car.h = wrapAngle(car.h - car.steer * yaw * dt * (vf < -0.5 ? -1 : 1) * (flying ? 0.25 : 1));
+  }
+  const pose = car.drifting ? -car.driftDir * (0.42 + 0.16 * car.driftDir * car.steer) : 0;
+  car.yawOff = damp(car.yawOff, pose, car.drifting ? 7 : 9, dt);
 
   // Re-express velocity in the new heading so that slip appears, then let the tyres kill it.
   const wx = fx * vf + rx * vl, wz = fz * vf + rz * vl;
   fx = Math.sin(car.h); fz = Math.cos(car.h); rx = -fz; rz = fx;
   vf = wx * fx + wz * fz; vl = wx * rx + wz * rz;
-  const grip = car.wreck > 0 ? 1.2 : flying ? 0.4 : car.drifting ? (inp.drift ? 2.3 : 4.5) : st.grip;
+  const grip = car.wreck > 0 ? 1.2 : flying ? 0.4 : car.drifting ? 10 : st.grip;
   const nl = vl * Math.exp(-grip * dt);
-  if (vf > 0 && vf < vmax) vf += (Math.abs(vl) - Math.abs(nl)) * (car.drifting ? 0.55 : 0.3);
+  if (vf > 0 && vf < vmax) vf += (Math.abs(vl) - Math.abs(nl)) * (car.drifting ? 0.8 : 0.3);
   vl = nl;
-  car.slip = Math.atan2(vl, Math.abs(vf) + 0.01);
+  car.slip = Math.atan2(vl, Math.abs(vf) + 0.01) + car.yawOff;
 
   car.vx = fx * vf + rx * vl; car.vz = fz * vf + rz * vl;
   car.x += car.vx * dt; car.z += car.vz * dt;
@@ -107,13 +130,14 @@ export function stepCar(car, inp, track, dt, env) {
   }
   if (car.air > 0 || car.vy > 0) {
     car.vy -= 24 * dt; car.air += car.vy * dt; car.airTime += dt;
-    if (car.air <= 0) { car.landed = car.airTime; car.air = 0; car.vy = 0; car.airTime = 0; }
+    car.airRoll += car.rollSpin * dt;
+    if (car.air <= 0) { car.landed = car.airTime; car.air = 0; car.vy = 0; car.airTime = 0; car.rolled = car.rollSpin !== 0; car.rollSpin = 0; car.airRoll = 0; }
   }
   car.wheel = (car.wheel + (vf * dt) / 0.4) % (Math.PI * 2);
   car.y = loc.y + car.air;
   const dirDot = Math.sin(car.h) * loc.p.tx + Math.cos(car.h) * loc.p.tz;
   car.pitch = -Math.atan(loc.p.slope * dirDot) - clamp(car.vy * 0.018, -0.16, 0.16);
-  car.roll = damp(car.roll, car.steer * clamp(car.speed / 60, 0, 1) * 0.05 + car.slip * 0.06, 8, dt);
+  car.roll = damp(car.roll, car.steer * clamp(car.speed / 60, 0, 1) * 0.05 + car.slip * 0.05, 8, dt);
   car.wrongWay = dirDot < -0.3 && vf > 5;
 }
 

@@ -1,6 +1,7 @@
 // Race overlay: text that only touches the DOM when it changes, and a small map redrawn a few times a second.
 import { fmtTime } from './core.js';
 import { position } from './race.js';
+import { ITEMS } from './data.js';
 
 export function createHud(root) {
   const el = document.createElement('div');
@@ -9,6 +10,7 @@ export function createHud(root) {
     <div class="na-tl"><div class="na-big" data-k="pos"></div><div data-k="lap"></div><div class="na-bar na-integ" data-k="integWrap"><i data-k="integ"></i></div></div>
     <div class="na-tr"><div class="na-mid" data-k="time"></div><div data-k="best"></div><canvas width="200" height="150" data-k="map"></canvas></div>
     <div class="na-br"><div class="na-speed"><span data-k="speed"></span><small>km/h</small></div><div class="na-bar"><i data-k="nitro"></i></div></div>
+    <div class="na-item" data-k="item"><b data-k="itemName"></b><small data-k="itemHint"></small></div>
     <div class="na-drift" data-k="drift"></div>
     <div class="na-msg" data-k="msg"></div>`;
   root.appendChild(el);
@@ -35,9 +37,14 @@ export function createHud(root) {
     setTrack(track) { setTrack(track); msgT = 0; text('msg', ''); },
     show(v) { el.style.display = v ? '' : 'none'; },
     message(s, secs = 1.6) { msgT = secs; text('msg', s); },
-    update(race, dt) {
+    update(race, dt, itemKey) {
       const p = race.player;
       if (msgT > 0 && (msgT -= dt) <= 0) text('msg', '');
+      const held = p.item ? ITEMS[p.item] : null;
+      const itemClass = held ? 'na-item on' : 'na-item';
+      if (last.itemClass !== itemClass) { last.itemClass = itemClass; n.item.className = itemClass; }
+      text('itemName', held ? held.name : '');
+      text('itemHint', held ? held.hint + (itemKey ? ` · ${itemKey}` : '') : '');
       text('speed', String(Math.round(Math.abs(p.speed) * 3.6)));
       width('nitro', p.nitro);
       text('time', fmtTime(Math.max(0, race.time)));

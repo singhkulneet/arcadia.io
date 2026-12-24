@@ -1,11 +1,11 @@
 import { h, openLayer, ask, toast, ago, played } from './dom.js'
 import * as S from '../core/saves.js'
 import { settings, setSetting, device, renameDevice, reducedMotion, DIFFICULTIES } from '../core/settings.js'
-import { storageWorks, uid } from '../core/store.js'
 import { audio } from '../core/audio.js'
 import { titleOf } from './catalog.js'
-import { versionLine } from './version.js'
-import { offline, offlineText, onOffline } from './offline.js'
+import { versionLine, changes, historyUrl } from './version.js'
+import { read, write, storageWorks, bytesUsed } from '../core/store.js'
+import { offline, offlineText, onOffline, storedGames, storeAll, fetchUpdate } from './offline.js'
 
 export const saveLine = s => [s.summary, `${s.device.id === device.id ? 'this device' : s.device.name}, ${ago(s.savedAt)}`].filter(Boolean).join(' · ')
 const panel = (title, close, ...body) => h('div.sheet', { role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
@@ -58,7 +58,7 @@ export async function importSave(gameIds) {
 
 // ---- save slots
 /** onLoad(record) starts the game from a save. saveHere(slot) is set while a game is running. */
-export function openSaves(game, { onLoad, saveHere, gameIds }) {
+export function openSaves(game, { onLoad, saveHere, gameIds, onDelete }) {
   openLayer(close => {
     const list = h('div.slots')
     const draw = () => {
@@ -84,7 +84,7 @@ export function openSaves(game, { onLoad, saveHere, gameIds }) {
           save ? h('button.quiet', { 'data-k': 'e' + slot, onclick: () => exportSave(S.getSave(game, slot)) }, 'Export') : null,
           save && !(saveHere && auto) ? h('button.quiet', { 'data-k': 'd' + slot, async onclick() {
             if (!await ask(`Delete ${name}?`, [saveLine(save), 'This also deletes it on your other devices the next time they sync.'], [{ label: 'Cancel' }, { label: 'Delete', value: true, danger: true }])) return
-            S.deleteSave(game, slot); draw()
+            S.deleteSave(game, slot); draw(); if (onDelete) onDelete()
           } }, 'Delete') : null))
     }
     const rename = async (slot, save) => {
@@ -152,8 +152,55 @@ export function syncText(sync) {
   return sync.state === 'offline' ? `Offline. ${last}` : last
 }
 
+/** Every version, newest first, straight from the commit log. Marks what's new since this was last opened. */
+export function openChanges() {
+  const seen = read('seenVersion'), at = changes.findIndex(c => c[1] === seen)
+  const fresh = seen && at >= 0 ? at : 0
+  if (changes.length) write('seenVersion', changes[0][1])
+  openLayer(close => panel('What’s changed', close,
+    changes.length ? h('ol.changes', changes.map(([number, hash, date, text], i) => h('li',
+      h('div', text, i < fresh ? h('span.tag', 'New to you') : null),
+      h('span.dimtext', `${number} · ${hash} · ${new Date(date).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' })}`)))) : h('p', 'This copy was built without its history.'),
+    historyUrl ? h('p', link(historyUrl, 'See every change on GitHub')) : ''), { className: 'dim' })
+}
+
 export function openSync({ sync, onSynced }) {
   openLayer(close => panel('Sync', close, syncSection(sync, onSynced)), { className: 'dim' })
+}
+
+const size = n => n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : n > 0 ? `${Math.max(1, Math.round(n / 1000))} KB` : 'None'
+
+/** What the airplane button opens: which games are stored on this device, the space they use, and a button to download them all. */
+export function openOffline(games) {
+  openLayer(close => {
+    const box = h('section', { 'aria-live': 'polite' }), room = h('p.dimtext')
+    let busy = false
+    const draw = async () => {
+      const copy = await storedGames(), stored = copy ? copy.games : {}
+      const missing = games.filter(g => !(g.id in stored)), away = navigator.onLine === false
+      const [title, text] = offlineText()
+      const count = busy ? 'Downloading every game…' : missing.length ? `${games.length - missing.length} of ${games.length} games are on this device` : `All ${games.length} games are on this device`
+      const saves = bytesUsed(), code = copy ? copy.total : 0, inGames = Object.values(stored).reduce((a, b) => a + b, 0)
+      box.replaceChildren(h('p.lead', count),
+        offline.state === 'ready' && !missing.length ? h('p', offline.onDisk ? text : 'You can turn on airplane mode, close Arcadia and open it again. Every game will start.') : h('p', h('b', title), '. ', text),
+        offline.updateReady ? h('p', 'A newer version has downloaded too. It starts the next time you open Arcadia.') : '',
+        offline.onDisk || offline.state === 'unsupported' ? '' : h('div.row', h('button.primary', { disabled: busy || away, async onclick() {
+          busy = true; draw()
+          const found = await fetchUpdate(), ok = await storeAll()
+          busy = false; await draw()
+          toast(!ok || found === 'failed' ? 'The download didn’t finish. Check your connection and try again.' : 'Every game is downloaded')
+        } }, away ? 'You’re offline' : missing.length ? 'Download every game' : 'Download again')),
+        h('h3', `Storage used: ${size(code + saves)}`), room,
+        h('table', h('tr', h('th', 'Game'), h('th', 'Offline'), h('th', 'Game size'), h('th', 'Saves'), h('th')),
+          games.map(g => { const ok = g.id in stored; return h('tr', h('td', g.title), h('td' + (ok ? '.good' : '.wait'), ok ? 'Ready' : busy ? 'Downloading' : 'Not yet'), h('td', ok ? size(stored[g.id]) : ''), h('td', size(bytesUsed(`save:${g.id}/`))),
+            h('td', S.listSaves(g.id).some(x => x.save) ? h('button.quiet', { 'aria-label': `${g.title} saves`, onclick: () => openSaves(g.id, { gameIds: games.map(x => x.id), onDelete: draw }) }, 'Saves') : '')) }),
+          copy ? h('tr', h('td', 'Menu, icons and shared parts'), h('td'), h('td', size(code - inGames)), h('td')) : ''),
+        h('p.dimtext', 'The games are almost all code, so they arrive as one small download and there’s little to gain from removing one. To free space, delete saves you no longer need.'))
+    }
+    draw()
+    if (navigator.storage && navigator.storage.estimate) navigator.storage.estimate().then(({ quota }) => { if (quota) room.textContent = `This browser lets Arcadia use up to about ${quota >= 1e9 ? Math.round(quota / 1e9) + ' GB' : size(quota)}.` }).catch(() => {})
+    return panel('Offline and storage', close, box)
+  }, { className: 'dim' })
 }
 
 function savesStatus(gameIds) {
@@ -212,7 +259,7 @@ function syncSection(sync, onSynced) {
   return box
 }
 
-export function openSettings({ openSyncMenu }) {
+export function openSettings({ openSyncMenu, games }) {
   openLayer(close => {
     const qnote = h('p.dimtext', QUALITY_NOTE[settings.quality])
     const offlineBox = h('p')
@@ -226,8 +273,8 @@ export function openSettings({ openSyncMenu }) {
       h('section', h('h3', 'Sound'), field('Music', slider('music', 0, 1, 0.05)), field('Effects', slider('sfx', 0, 1, 0.05, () => audio.play('coin'))), field('Mute everything', check('muted'))),
       h('section', h('h3', 'Touch controls'), field('Button size', slider('touchScale', 0.75, 1.4, 0.05)), field('Button visibility', slider('touchOpacity', 0.15, 1, 0.05)), field('Swap left and right', check('touchSwap')), field('Vibration', check('haptics'), h('p.dimtext', 'iPhone browsers don’t allow vibration from a page.'))),
       openSyncMenu ? h('section', h('h3', 'Saves'), h('div.row', h('button', { onclick: openSyncMenu }, 'Sync between devices'))) : null,
-      h('section', h('h3', 'This device'), field('Name shown on saves', name), h('p', offlineBox),
+      h('section', h('h3', 'This device'), field('Name shown on saves', name), offlineBox, h('div.row', h('button', { onclick: () => openOffline(games) }, 'Offline and storage')),
         storageWorks() ? null : h('p.error', 'This browser window can’t keep saves. Leave private browsing, or export your save before you close it.')),
-      h('section', h('h3', 'About'), h('p.dimtext', 'Every game, character, city and sound here is original. Set in the B612 typeface (SIL Open Font License). 3D by three.js (MIT License).')))
+      h('section', h('h3', 'About'), h('div.row', h('button', { onclick: openChanges }, 'What’s changed')), h('p.dimtext', 'Every game, character, city and sound here is original. Set in the B612 typeface (SIL Open Font License). 3D by three.js (MIT License).')))
   }, { className: 'dim' })
 }

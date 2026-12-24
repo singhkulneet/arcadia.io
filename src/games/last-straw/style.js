@@ -16,14 +16,22 @@ export const CSS = `
 .ls .big{font-size:clamp(20px,6vh,32px);min-height:clamp(64px,38vh,190px);text-align:center;justify-content:center;align-content:center}
 .ls .card{margin:auto;width:min(760px,100%);max-height:100%;overflow:auto;pointer-events:auto;touch-action:pan-y;background:rgba(38,20,42,.93);border:2px solid #7d5578;border-radius:22px;padding:clamp(12px,3.5vh,26px);display:flex;flex-direction:column;gap:clamp(8px,2.2vh,16px);text-align:center;box-shadow:0 18px 50px rgba(0,0,0,.45)}
 .ls .card button{touch-action:manipulation}
-.ls .startbar{position:sticky;bottom:calc(-1 * clamp(12px,3.5vh,26px));margin:0 -8px calc(-1 * clamp(12px,3.5vh,26px));padding:6px 8px 12px;background:#26142a;order:9;flex:none;display:flex;flex-direction:column}
+.ls .card.setup{overflow:hidden;width:min(940px,100%)}
+.ls .setup .scroll{flex:0 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;display:grid;grid-template-columns:minmax(0,1fr);gap:clamp(8px,2.2vh,16px);align-content:start;
+  background:linear-gradient(#26142a 30%,rgba(38,20,42,0)) top/100% 36px no-repeat local,linear-gradient(rgba(38,20,42,0),#26142a 70%) bottom/100% 36px no-repeat local,linear-gradient(rgba(255,198,92,.45),rgba(255,198,92,0)) top/100% 10px no-repeat scroll,linear-gradient(rgba(255,198,92,0),rgba(255,198,92,.45)) bottom/100% 14px no-repeat scroll}
+.ls .setup .col{display:flex;flex-direction:column;gap:clamp(8px,2vh,14px);min-width:0}
+.ls .setup .names{grid-template-columns:repeat(2,minmax(0,1fr))}
+.ls .setup input[type=text]{width:100%}
+.ls .setup .startbar{flex:none;display:flex;flex-direction:column;gap:10px}
 .ls .card button.start{min-height:48px}
+@media (max-height:480px){.ls .setup .title p{display:none}.ls .setup .title h2{font-size:22px}.ls .card.setup{padding:10px 14px;gap:8px}.ls .setup .scroll{gap:6px}.ls .setup .col{gap:6px}.ls .setup .stepper button{min-height:36px}.ls .setup input[type=text]{padding:5px 8px}.ls .setup .picks button{min-height:36px;padding:4px 10px}}
+@media (min-width:680px){.ls .setup .scroll{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:28px}.ls .setup .title{grid-column:1/-1}}
 .ls .row{justify-content:center}
 .ls .names{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
 .ls input[type=text]{max-width:none;background:#1d0f22;border-color:#7d5578;color:#fdf3df;text-align:center}
-.ls label.wide{display:grid;gap:4px;text-align:left}
-.ls .chips{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
-.ls .chips button{padding:6px 12px;font-size:.85em}
+.ls label.house{display:grid;gap:4px;text-align:left}
+.ls .picks{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+.ls .picks button{padding:6px 12px;font-size:.85em}
 .ls .stepper{display:flex;gap:10px;align-items:center;justify-content:center}
 .ls .stepper button{min-width:52px;font-size:22px}
 .ls table{margin:0 auto;width:min(420px,100%);font-size:1em}
@@ -41,7 +49,7 @@ export const CSS = `
 .ls .straws button.gone{opacity:.14;pointer-events:none}
 .ls .straws button.short{height:26%;opacity:1;box-shadow:0 0 26px #ff6f61}
 .ls .secret{font-size:clamp(46px,20vh,110px);font-weight:700;line-height:1;color:#ffc65c}
-.ls .tagline{padding-right:52px}
+.ls>.tagline{padding-right:52px}
 @media (orientation:portrait){
 .ls{font-size:16px}
 .ls{padding-top:calc(var(--st) + 56px)}

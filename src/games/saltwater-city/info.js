@@ -21,6 +21,7 @@ export default {
   category: 'action',
   players: { max: 1 },
   order: 50,
+  main: true, // one of the five big games, listed first
   ready: true,
   art,
 }
