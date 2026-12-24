@@ -8,6 +8,7 @@ import { createMusic, TRACKS } from './music.js'
 import { createHud, el } from './hud.js'
 import { createScreens } from './screens.js'
 import { CSS } from './style.js'
+import { createOnline } from './online.js'
 
 const BUTTONS = ['attack', 'special', 'jump', 'shield']
 const act = (keys, pad, label, pad2) => ({ keys, pad, label, ...(pad2 ? { pad2 } : {}) })
@@ -90,16 +91,16 @@ async function create(ctx) {
     // Doubles of a fighter get the second colours.
     const seen = {}
     for (const p of cfg.players) { p.palette = seen[p.id] || 0; seen[p.id] = 1 }
-    match = makeMatch({ stage: cfg.stage, players: cfg.players, stocks: cfg.stocks, items: cfg.items, hazards: cfg.hazards, assist: ctx.difficulty.assist, endless: mode === 'training' })
+    match = makeMatch({ stage: cfg.stage, players: cfg.players, stocks: cfg.stocks, items: cfg.items, hazards: cfg.hazards, assist: mode === 'online' ? 0 : ctx.difficulty.assist, endless: mode === 'training', seed: cfg.seed })
     brains = match.fighters.map(f => f.human ? null : mode === 'training' ? null : makeBrain(f.cpu))
     view.load(match)
-    const names = match.fighters.map((f, i) => mode === 'versus' && f.human ? `P${i + 1} ${f.def.name}` : (f.giant ? 'Giant ' : '') + f.def.name)
+    const names = match.fighters.map((f, i) => mode === 'online' ? (i === net.mine ? 'You' : 'Friend') : mode === 'versus' && f.human ? `P${i + 1} ${f.def.name}` : (f.giant ? 'Giant ' : '') + f.def.name)
     ctx.setControls(mode === 'versus' ? 'duel' : 'fight')
     hud.show(match, names, ctx.input.device === 'touch')
     ctx.audio.intensity(1)
     music.play(save.track === 'stage' ? cfg.round >= 9 ? 'royale' : { moon: 'duel', works: 'clock', flat: 'sunrise', triad: 'frost', wings: 'duel' }[cfg.stage] || cfg.stage : save.track === 'shuffle' ? any(TRACKS.filter(t => t.id !== music.current)).id : save.track)
     hud.announce(cfg.title || stageById(cfg.stage).name, 'Ready', 1.2)
-    if (mode !== 'versus' && (save.fights < 3 || mode === 'training')) {
+    if (mode !== 'versus' && mode !== 'online' && (save.fights < 3 || mode === 'training')) {
       const d = ctx.input.device
       hud.help(d === 'touch' ? 'Tap Attack for combos. Flick the stick while tapping for other moves. Up + Special saves you.' : d === 'pad' ? 'A attack, B special, X jump, triggers shield. Up + B gets you back.' : 'J attack, K special, Space jump, L shield. Up + K gets you back.')
     }
@@ -133,9 +134,10 @@ async function create(ctx) {
 
   function finish() {
     const winner = match.winner != null ? match.fighters[match.winner] : null
-    const me = match.fighters[0]
+    const me = match.fighters[mode === 'online' ? net.mine : 0]
     const won = !!winner && winner.team === me.team
     let title = won ? 'You win!' : 'Knocked out', note = '', next = null
+    if (mode === 'online' && !winner) title = 'Draw'
     if (mode === 'versus') title = winner ? `${winner.human ? 'Player ' + (winner.i + 1) : 'The computer'} wins` : 'Draw'
     save.fights++; save.kos += me.kos
     if (won && mode !== 'versus') save.wins++
@@ -153,9 +155,10 @@ async function create(ctx) {
     ctx.save.commit()
     phase = 'results'
     ctx.setControls('menu')
-    const rows = match.fighters.map(f => ({ name: (mode === 'versus' && f.human ? `P${f.i + 1} ` : f.human ? 'You, ' : '') + f.def.name, kos: f.kos, falls: f.falls, dealt: f.dealt }))
+    const rows = match.fighters.map(f => ({ name: (mode === 'online' ? (f.i === net.mine ? 'You, ' : 'Friend, ') : mode === 'versus' && f.human ? `P${f.i + 1} ` : f.human ? 'You, ' : '') + f.def.name, kos: f.kos, falls: f.falls, dealt: f.dealt }))
     const cfg = config
     ctx.audio.intensity(0.7)
+    if (mode === 'online') { net.finished(); return screens.results({ title, note, next, won, rows, again: cfg.again, againLabel: 'Back to the lobby', menu: () => { net.leave(); demo(); screens.title() } }) }
     screens.results({ title, note, next, won, rows, again: cfg.again || (() => start(cfg)) })
   }
 
@@ -185,7 +188,17 @@ async function create(ctx) {
     })
   }
 
+  /** The fight is decided: a slow look at the last blow, then the results. */
+  function endFight() {
+    phase = 'end'; clock = 0; slow = 0
+    const w = match.fighters[match.winner]
+    hud.announce('Game!', '', 1.8)
+    music.pause()
+    ctx.audio.play(w && (mode === 'online' ? w.i === net.mine : w.human) ? 'win' : 'lose')
+  }
+
   const screens = createScreens(root, {
+    online: () => net.open(),
     ctx, portraits,
     showcase: (list, box) => view.setShowcase(list, box),
     stagePreview: s => view.stagePreview(s),
@@ -195,8 +208,15 @@ async function create(ctx) {
     toTitle() { demo(); screens.title() },
   })
 
+  const net = createOnline({
+    ctx, screens, portraits, start, end: endFight,
+    toTitle() { ctx.setControls('menu'); demo() },
+    waiting(text) { if (text) hud.announce('Hold on', text, 600); else hud.announce('Go!', '', 0.5) },
+  })
+
   demo()
   screens.title()
+  if (net.invited) net.open() // a friend's invite link opened the game
 
   return {
     update(dt) {
@@ -214,7 +234,8 @@ async function create(ctx) {
         if (clock > 3) finish()
         return
       }
-      step(match, phase === 'fight' ? inputs() : match.fighters.map((f, i) => brains[i] ? brains[i](match, f) : noInput()))
+      if (mode === 'online' && phase === 'fight') { if (!net.step(match, inputs()[net.mine])) return }
+      else step(match, phase === 'fight' ? inputs() : match.fighters.map((f, i) => brains[i] ? brains[i](match, f) : noInput()))
       view.events()
       if (phase !== 'menu' && phase !== 'results') sound.events(match)
       for (const e of match.events) {
@@ -224,13 +245,8 @@ async function create(ctx) {
         }
         if (e.type === 'combo' && phase === 'fight') { const v = match.fighters[e.f], at = view.project(v.x, v.y + 3.1 * v.size); hud.combo(e.n, at.x, at.y) }
         if (e.type === 'hit' && phase === 'fight' && match.fighters[e.f].human) ctx.input.rumble(Math.min(1, e.speed / 25), 40 + e.speed * 3)
-        if (e.type === 'over' && phase === 'fight') {
-          phase = 'end'; clock = 0; slow = 0
-          const w = match.fighters[match.winner]
-          hud.announce('Game!', '', 1.8)
-          music.pause()
-          ctx.audio.play(w && w.human ? 'win' : 'lose')
-        }
+        // Online, only the host's device decides that the match is over.
+        if (e.type === 'over' && phase === 'fight' && (mode !== 'online' || net.host)) { if (mode === 'online') net.over(match); endFight() }
       }
       if (phase === 'fight' && mode === 'training') for (const f of match.fighters) if (!f.human && f.state === 'idle' && f.t > 240) f.damage = 0
       if (phase === 'menu' && match.fighters.some(f => f.out)) demo()
@@ -248,19 +264,20 @@ async function create(ctx) {
       }
       if (phase !== 'menu') hud.update(match, view, ctx, frameDt)
     },
-    pause() { music.pause() },
-    resume() { if (phase !== 'end') music.resume() },
+    pause() { music.pause(); if (mode === 'online') net.hold(true) },
+    resume() { if (phase !== 'end') music.resume(); if (mode === 'online') net.hold(false) },
     resize() { view.resize() },
     setQuality(q) { view.setQuality(q) },
     pauseItems() {
       if (phase !== 'fight' && phase !== 'count') return []
       const cfg = config
       const vol = (save.music + 1) % 4
+      if (mode === 'online') return [{ label: 'Next track', run: () => ctx.toast(music.skip()) }, { label: 'Leave match', run: () => { net.leave(); ctx.setControls('menu'); demo() } }]
       return [{ label: 'Next track', run: () => ctx.toast(music.skip()) }, { label: `Music: ${['Off', 'Low', 'Medium', 'Full'][save.music]} (tap to change)`, run: () => { save.music = vol; music.volume(vol); ctx.save.commit(); ctx.toast('Music: ' + ['Off', 'Low', 'Medium', 'Full'][vol]) } }, { label: 'Restart match', run: () => start(cfg) }, { label: 'Quit match', run: () => { ctx.setControls('menu'); demo(); screens.title() } }]
     },
-    destroy() { music.stop(); view.destroy(); root.remove(); style.remove() },
+    destroy() { net.close(); music.stop(); view.destroy(); root.remove(); style.remove() },
     /** For the tests. */
-    debug: { get match() { return match }, get phase() { return phase }, start, startTour, screens },
+    debug: { get match() { return match }, get phase() { return phase }, get mode() { return mode }, start, startTour, screens, net },
   }
 }
 

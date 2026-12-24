@@ -37,6 +37,7 @@ export function createScreens(root, app) {
         btn('Isle Tour', () => screens.tour(), 'go', save.tour >= TOUR.length ? 'All eight won. Replay any.' : `Match ${save.tour + 1} of ${TOUR.length}: ${next.name}`),
         btn('Quick brawl', () => screens.pick('quick'), '', 'You against the computer'),
         btn('Two players', () => screens.pick('versus'), '', 'Same screen: keys or controllers'),
+        btn('Play online', () => app.online(), '', 'A friend on another device, by link'),
         btn('Training', () => screens.pick('training'), '', 'Practise with no knockouts'),
         btn('Jukebox', () => screens.jukebox()),
         btn('How to play', () => screens.how()),
@@ -240,15 +241,22 @@ export function createScreens(root, app) {
       show('dim', bar('How to play', () => screens.title()), dl, two)
     },
 
+    /** A screen another part of the game fills in, with the usual bar on top. */
+    custom(cls, title, onBack, right, ...kids) {
+      app.showcase(null)
+      show(cls, bar(title, onBack, ...(right || [])), ...kids)
+    },
+
     results(r) {
       const rows = el('table')
       rows.append(el('tr', '', el('th', '', ''), el('th', '', 'Knockouts'), el('th', '', 'Falls'), el('th', '', 'Damage dealt')))
       for (const f of r.rows) rows.append(el('tr', '', el('th', '', f.name), el('td', '', String(f.kos)), el('td', '', String(f.falls)), el('td', '', String(Math.round(f.dealt)))))
       const actions = el('div', 'ri-opts')
       if (r.next != null) actions.append(btn('Next match ›', () => screens.pick('tour', r.next), 'go'))
-      const again = btn(r.won ? 'Play again' : 'Try again', r.again, r.next == null ? 'go' : '')
-      actions.append(again, btn('Menu', () => app.toTitle()))
-      back = () => app.toTitle()
+      const again = btn(r.againLabel || (r.won ? 'Play again' : 'Try again'), r.again, r.next == null ? 'go' : '')
+      const menu = r.menu || (() => app.toTitle())
+      actions.append(again, btn('Menu', menu))
+      back = menu
       show('dim', el('div', 'ri-result', el('h2', '', r.title), r.note ? el('div', '', r.note) : null, rows, actions))
     },
   }

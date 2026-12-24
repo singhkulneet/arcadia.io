@@ -53,6 +53,10 @@ export const CSS = `
 .ri-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
 .ri-cards button { text-align: left; display: grid; gap: 2px; align-content: start; }
 .ri-opts { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.ri-code { font: inherit; flex: 1 1 180px; min-width: 0; min-height: 44px; box-sizing: border-box; padding: 6px 10px; border-radius: 10px; border: 2px solid rgba(255,255,255,.35); background: rgba(8,6,26,.85); color: #fff; }
+.ri-info.ri-err { color: #ffb3a6; }
+.ri-seat { display: flex; align-items: center; gap: 8px; background: rgba(22,18,52,.78); border-radius: 12px; padding: 5px 12px 5px 6px; } .ri-seat span { display: grid; text-align: left; } .ri-seat small { font-size: 12px; opacity: .8; }
+.ri-note { font-size: 13px; opacity: .85; }
 .ri-how { background: rgba(22,18,52,.92); border-radius: 16px; padding: 10px 16px; font-size: 14px; line-height: 1.5; max-width: 720px; }
 .ri-how dt { font-weight: 700; color: #ffd45a; float: left; min-width: 92px; } .ri-how dd { margin: 0 0 2px 100px; }
 .ri-hud { position: absolute; left: 0; right: 0; bottom: calc(var(--sb) + 10px); display: flex; justify-content: center; gap: clamp(8px, 3vw, 34px); pointer-events: none; }

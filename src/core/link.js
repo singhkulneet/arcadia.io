@@ -74,6 +74,7 @@ function gathered(pc) {
 export class Link {
   constructor(on = {}) {
     this.on = on; this.open = false; this.closed = false; this.host = false
+    this.rough = null // { lag, jitter, loss } makes the line bad on purpose, for tests
     this.pc = new RTCPeerConnection({ iceServers: STUN })
     this.pc.addEventListener('connectionstatechange', () => {
       const s = this.pc.connectionState
@@ -124,7 +125,13 @@ export class Link {
     const ch = fast ? this.fast : this.sure
     if (!this.open || !ch || ch.readyState !== 'open') return false
     if (fast && ch.bufferedAmount > 16384) return false // behind already: newer data is on its way
-    try { ch.send(JSON.stringify(data)); return true } catch (e) { return false }
+    const text = JSON.stringify(data)
+    if (this.rough) { // tests only: a slow, lossy line
+      if (fast && Math.random() < this.rough.loss) return true
+      setTimeout(() => { try { if (ch.readyState === 'open') ch.send(text) } catch (e) {} }, this.rough.lag + (fast ? Math.random() * this.rough.jitter : 0))
+      return true
+    }
+    try { ch.send(text); return true } catch (e) { return false }
   }
 
   end(why) {
@@ -174,3 +181,13 @@ export function waitForReply(got) {
   const timer = setInterval(check, 1000)
   return () => { if (tabs) tabs.removeEventListener('message', heard); window.removeEventListener('storage', check); document.removeEventListener('visibilitychange', check); window.removeEventListener('focus', check); clearInterval(timer) }
 }
+
+/** Is this page holding an invite for that game? */
+export const hasInvite = game => !!invite && invite.game === game
+
+/** Hands a link to the device's share sheet, or copies it where there is none. Resolves 'shared', 'copied', 'cancelled' or 'failed'. */
+export async function share(url, text) {
+  try { if (navigator.share) { await navigator.share({ title: 'Arcadia', text, url }); return 'shared' } } catch (e) { if (e && e.name === 'AbortError') return 'cancelled' }
+  return await copyText(url) ? 'copied' : 'failed'
+}
+export async function copyText(text) { try { await navigator.clipboard.writeText(text); return true } catch (e) { return false } }
