@@ -3,7 +3,6 @@ const SONG = { bpm: 112, bars: 2, tracks: [{ wave: 'triangle', volume: 0.12, dec
 
 export default {
   id: 'sandbox',
-  ready: true,
   saveVersion: 1,
   newSave: () => ({ dots: 0 }),
   describe: d => `${d.dots} dots collected`,
@@ -12,6 +11,7 @@ export default {
       actions: { dash: { keys: ['Space'], pad: ['A'] } },
       axes: { x: { neg: ['ArrowLeft', 'KeyA'], pos: ['ArrowRight', 'KeyD'], pad: 'LX' }, y: { neg: ['ArrowUp', 'KeyW'], pos: ['ArrowDown', 'KeyS'], pad: 'LY' }, lookX: { pad: 'RX' }, lookY: { pad: 'RY' } },
       mouse: true,
+      touches: true,
       touch: { left: { type: 'stick', x: 'x', y: 'y' }, look: true, right: [{ action: 'dash', label: 'Dash', size: 'l' }] },
     } },
     start: 'play',
@@ -29,7 +29,7 @@ export default {
       update(dt) {
         p.px = p.x; p.py = p.y
         g.looked = (g.looked || 0) + ctx.input.look().x
-        const speed = 260 - 40 * ctx.difficulty.level
+        const speed = 260 - 40 * ctx.difficulty.t
         p.vx += (ctx.input.axis('x') * speed - p.vx) * 0.18; p.vy += (ctx.input.axis('y') * speed - p.vy) * 0.18
         if (ctx.input.pressed('dash')) { p.vx *= 4; p.vy *= 4; ctx.audio.play('whoosh'); ctx.input.rumble(0.5, 60) }
         p.x = Math.max(-view.w / 2, Math.min(view.w / 2, p.x + p.vx * dt)); p.y = Math.max(-view.h / 2, Math.min(view.h / 2, p.y + p.vy * dt))

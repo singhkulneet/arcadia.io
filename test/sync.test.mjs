@@ -110,3 +110,14 @@ test('offline, bad key, website repo and a damaged file leave local saves alone'
   hub.hasPages = false; hub.isPrivate = false
   assert.equal(await mac.sync.connect('me/arcadia-saves', hub.token), true, 'a public saves repo is fine')
 })
+
+test('markup in a save from outside is removed before it is kept', async () => {
+  const box = { window: { localStorage: null }, navigator: { userAgent: 'x' }, matchMedia: () => ({ matches: false }), crypto: webcrypto, structuredClone, console }
+  vm.createContext(box); vm.runInContext(code + ';this.out = out', box)
+  const evil = '<img src=x onerror=alert(1)>'
+  const raw = JSON.parse(`{"v":1,"game":"g","slot":"1","rev":"r","savedAt":1,"name":"${evil}","summary":"${evil}","device":{"id":"d","name":"${evil}"},"data":{"cash":"${evil}","list":[{"a":"${evil}"}],"${evil}":1,"__proto__":{"bad":true},"house":"Sam's & Jo's \\"rule\\""}}`)
+  const r = box.out.S.validate(raw, ['g'])
+  assert.doesNotMatch(JSON.stringify(r), /[<>]/)
+  assert.equal(r.data.bad, undefined)
+  assert.equal(r.data.house, `Sam's & Jo's "rule"`)
+})

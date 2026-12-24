@@ -23,11 +23,19 @@ export class Input {
     this.onPause = () => {}
     this.onNav = () => {}       // menu movement: up down left right ok back
     this.padWas = {}
+    this.touches = []           // fingers on the canvas, for sets with touches: true
     this.moved = {}             // look axis -> px since the last update
     this.looked = {}
     window.addEventListener('keydown', e => this.keyDown(e))
     window.addEventListener('keyup', e => this.keys.delete(e.code))
     window.addEventListener('blur', () => this.clear())
+    window.addEventListener('pointerdown', e => {
+      if (!this.active || !this.set || !this.set.touches || !e.target || e.target.tagName !== 'CANVAS') return
+      e.preventDefault()
+      this.touches.push({ id: e.pointerId, x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY, fresh: true, seen: false, up: false })
+    })
+    window.addEventListener('pointermove', e => { const t = this.touches.find(t => t.id === e.pointerId && !t.up); if (t) { t.x = e.clientX; t.y = e.clientY } })
+    for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, e => { const t = this.touches.find(t => t.id === e.pointerId && !t.up); if (t) t.up = true })
     window.addEventListener('mousemove', e => { if (this.locked && this.set) this.addLook(this.set.mouse, e.movementX, e.movementY) })
     window.addEventListener('mousedown', e => {
       if (!this.active || !this.set || !this.set.mouse || !e.target || e.target.tagName !== 'CANVAS') return
@@ -66,7 +74,7 @@ export class Input {
 
   clear() {
     this.keys.clear(); this.latched.clear(); this.touchDown.clear(); this.touchLatched.clear(); this.touchAxes = {}
-    this.now = {}; this.was = {}; this.moved = {}; this.looked = {}
+    this.now = {}; this.was = {}; this.moved = {}; this.looked = {}; this.touches = []
   }
 
   get uiMode() { return !this.active || !!(this.set && this.set.ui) }
@@ -128,6 +136,9 @@ export class Input {
   /** Once per fixed update, before the game's update. */
   sample() {
     this.was = this.now
+    // Every finger is listed until one update has seen it with up: true, so neither a quick tap nor a release is missed.
+    this.touches = this.touches.filter(t => !t.done)
+    for (const t of this.touches) { t.fresh = !t.seen; t.seen = true; t.done = t.up }
     const now = {}, s = this.set
     if (s && s.actions) {
       const pads = this.pads()
@@ -136,7 +147,7 @@ export class Input {
         let v = 0
         if (a.keys && a.keys.some(k => this.keys.has(k) || this.latched.has(k))) v = 1
         if (this.touchDown.get(name) || this.touchLatched.has(name)) v = 1
-        const pv = Math.max(this.padValue(pads[0], a.pad), this.padValue(pads[1], a.pad2))
+        const pv = Math.max(this.padValue(pads[0], a.pad), this.padValue(pads[1], a.pad2), this.padValue(pads[2], a.pad3), this.padValue(pads[3], a.pad4))
         if (pv > 0.12) { v = Math.max(v, pv); this.setDevice('pad') }
         now[name] = v
       }
@@ -157,10 +168,12 @@ export class Input {
     const has = k => this.keys.has(k)
     let v = ((a.pos || []).some(has) ? 1 : 0) - ((a.neg || []).some(has) ? 1 : 0)
     const pads = this.pads()
-    if (a.pad && pads[0]) v += dead(pads[0].axes[PAD_AXES[a.pad]] || 0)
-    if (a.pad2 && pads[1]) v += dead(pads[1].axes[PAD_AXES[a.pad2]] || 0)
+    ;[a.pad, a.pad2, a.pad3, a.pad4].forEach((name, i) => { if (name && pads[i]) v += dead(pads[i].axes[PAD_AXES[name]] || 0) })
     return clamp(v + (this.touchAxes[n] || 0) + (this.looked[n] || 0) / 14)
   }
+
+  /** How many controllers are connected, up to 4. */
+  get padCount() { return Math.min(4, this.pads().length) }
 
   /** Pixels a finger or the captured mouse moved for this look axis since the last update. Not limited, so flicks work. */
   look() { return { x: this.drag('lookX'), y: this.drag('lookY') } }

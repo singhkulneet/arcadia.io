@@ -1,5 +1,6 @@
 // WebGL2 renderer: wet-road reflections, bloom, glow sprites, rain and particles.
 import { M4, hex, clamp } from './core.js';
+import { SETTINGS } from './data.js';
 import { STRIDE } from './mesh.js';
 
 const VS = `#version 300 es
@@ -20,7 +21,8 @@ void main(){
 const FS = `#version 300 es
 precision highp float;
 in vec3 vPos, vNor, vCol; in vec2 vUv; flat in int vMat; in float vAbove;
-uniform vec3 uCam, uFog, uPaint, uAccent; uniform float uDensity, uReflect, uBrake, uHalf, uSimple, uDim, uTime;
+uniform vec3 uCam, uFog, uPaint, uAccent; uniform float uDensity, uReflect, uBrake, uHalf, uSimple, uDim, uTime, uDay;
+uniform vec3 uSun, uAmb, uSunDir;
 out vec4 o;
 float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
 float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
@@ -29,15 +31,19 @@ void main(){
   if(vAbove < 0.0) discard;      // only what stands above the road has a reflection
   vec3 n = normalize(vNor); vec3 toEye = uCam - vPos; float dist = length(toEye); vec3 v = toEye/dist;
   vec3 col = vCol; float alpha = 1.0; float fogK = 1.0;
-  float light = 0.42 + 0.35*max(dot(n, normalize(vec3(-0.4,0.8,0.3))),0.0) + 0.15*n.y;
+  float ndl = max(dot(n, uSunDir),0.0);
+  vec3 light = uAmb + uSun*ndl + 0.12*n.y;
+  float night = 1.0 - uDay;
   if(vMat == 0){
-    col = vCol*light*1.5 + uAccent*0.035*max(0.0,1.0-vPos.y*0.05);
+    col = vCol*light + uAccent*0.035*night*max(0.0,1.0-vPos.y*0.05);
   } else if(vMat == 1){
     float fade = clamp(1.0-(dist-90.0)/220.0, 0.0, 1.0);   // far detail averages out to stop shimmer
     float seed = floor(vPos.x*0.07)+floor(vPos.z*0.07)*7.0;
-    vec3 wall = vec3(0.028,0.032,0.058)*(0.6+light) + uAccent*0.05*max(0.0,1.0-vUv.y*0.07);
-    wall *= 0.85 + 0.3*noise(vUv*vec2(0.9,0.5));
-    wall += 0.016*step(fract(vUv.y/3.4),0.06)*fade + 0.01*step(fract(vUv.x/2.6),0.04)*fade;
+    bool sunny = uDay > 0.5;
+    vec3 wall = sunny ? vCol*light*(0.92+0.12*noise(vUv*vec2(0.9,0.5))) : vec3(0.028,0.032,0.058)*(0.6+light) + uAccent*0.05*max(0.0,1.0-vUv.y*0.07);
+    if(!sunny) wall *= 0.85 + 0.3*noise(vUv*vec2(0.9,0.5));
+    wall += (0.016*step(fract(vUv.y/3.4),0.06) + 0.01*step(fract(vUv.x/2.6),0.04))*fade;
+    vec3 sky = mix(vec3(0.16,0.28,0.42), uFog, 0.35);
     if(vUv.y < 3.6){                                        // shopfronts at street level
       float shop = floor(vUv.x/4.5) + seed*3.0;
       vec2 f = vec2(fract(vUv.x/4.5), vUv.y/3.6);
@@ -47,9 +53,14 @@ void main(){
       float open = step(0.35, hash(vec2(shop,5.0)));
       float shelves = 0.7 + 0.3*step(0.4,fract(f.y*7.0)) - 0.35*step(0.6,noise(vec2(vUv.x*2.5,1.0)))*step(f.y,0.42);
       float mull = 1.0 - step(abs(fract(f.x*3.0)-0.5),0.03);
-      col = wall + pane*open*mix(vec3(1.0,0.82,0.55),tint,0.35)*0.62*shelves*mull;
-      col += sign*tint*open*(0.55+0.45*step(0.45,noise(vec2(vUv.x*5.0,shop))));
-      col = mix(wall + 0.08*tint*open, col, fade);
+      if(sunny){
+        col = mix(wall, sky*0.7*shelves*mull, pane);
+        col = mix(col, mix(tint,vec3(1.0),0.25)*light*(0.8+0.2*step(0.5,fract(vUv.x*1.6))), sign*open);   // awnings
+      } else {
+        col = wall + pane*open*mix(vec3(1.0,0.82,0.55),tint,0.35)*0.62*shelves*mull;
+        col += sign*tint*open*(0.55+0.45*step(0.45,noise(vec2(vUv.x*5.0,shop))));
+        col = mix(wall + 0.08*tint*open, col, fade);
+      }
     } else {
       vec2 cell = vUv / vec2(2.6, 3.4); vec2 id = floor(cell); vec2 f = fract(cell);
       float win = step(0.16,f.x)*step(f.x,0.84)*step(0.27,f.y)*step(f.y,0.82);
@@ -59,32 +70,33 @@ void main(){
       vec3 room = vCol*(0.55+0.6*hash(id*1.7+seed))*(1.12-0.45*f.y)*(1.0-0.45*blind)*frame;
       room *= 1.0 - 0.3*step(0.55,noise(vec2(vUv.x*2.0+seed,id.y*7.0)))*step(f.y,0.5);
       vec3 dim = vec3(0.025,0.045,0.085) + uFog*0.35*smoothstep(0.3,0.9,f.x+f.y*0.4);
-      vec3 glass = mix(dim, room, lit);
-      col = mix(mix(wall, vCol, 0.2), mix(wall, glass, win), fade);
+      vec3 glass = sunny ? sky*(0.75+0.5*smoothstep(0.5,1.1,f.x*0.6+f.y))*(1.0-0.25*blind)*frame : mix(dim, room, lit);
+      col = sunny ? mix(mix(wall, sky, 0.25), mix(wall, glass, win), fade) : mix(mix(wall, vCol, 0.2), mix(wall, glass, win), fade);
     }
     fogK = 0.85;
   } else if(vMat == 2){
-    col = vCol*1.15; fogK = 0.55;
+    col = vCol*mix(1.15, 1.0, uDay); fogK = 0.55;
   } else if(vMat == 3){
     float u = vUv.x, s = vUv.y;
     float grain = noise(vec2(u*3.0, s*3.0));
-    float wet = smoothstep(0.45, 0.75, noise(vec2(u*0.22, s*0.06)));
-    col = vCol*(0.8+0.35*grain) * (1.0 - wet*0.35);
+    float wet = smoothstep(0.45, 0.75, noise(vec2(u*0.22, s*0.06)))*step(0.01,uReflect);
+    col = vCol*(0.8+0.35*grain) * (1.0 - wet*0.35) * mix(vec3(1.0), light*0.95, uDay);
     float side = mod(floor(s/32.0),2.0)*2.0-1.0;
     float pool = max(0.0, 1.0 - length(vec2((u - side*(uHalf-4.0))*0.11, (mod(s,32.0)-16.0)*0.09)));
     col *= 1.0 - 0.22*smoothstep(1.4,0.3,abs(abs(u)-uHalf*0.34-1.9));     // worn tyre tracks
     float hole = length(vec2(u - (hash(vec2(floor(s/47.0),2.0))-0.5)*uHalf, mod(s,47.0)-20.0));
     col = mix(col, col*0.6 + 0.012*step(0.5,fract(hole*7.0)), step(hole,0.6));
-    col += uAccent*(0.05 + 0.18*pool*pool);
+    col += uAccent*(0.05 + 0.18*pool*pool)*night;
+    pool *= night;
     float cross = step(abs(s-9.0),1.8)*step(fract(u*0.7),0.5)*step(abs(u),uHalf-1.2);
     float lane = step(abs(abs(u)-uHalf*0.34), 0.09)*step(mod(s,12.0), 5.0);
     float edge = step(abs(abs(u)-(uHalf-0.7)), 0.11);
     vec2 ar = vec2(abs(abs(u)-uHalf*0.66), mod(s,156.0)-60.0);             // lane arrows
     float arrow = step(ar.x,0.14)*step(abs(ar.y),1.5) + step(1.5,ar.y)*step(ar.y,2.9)*step(ar.x,(2.9-ar.y)*0.42);
-    col = mix(col, vec3(0.5,0.55,0.66)*(0.7+pool), clamp(max(max(lane,edge),max(cross,arrow)),0.0,1.0)*0.85);
+    col = mix(col, mix(vec3(0.5,0.55,0.66)*(0.7+pool), vec3(0.88,0.88,0.84), uDay), clamp(max(max(lane,edge),max(cross,arrow)),0.0,1.0)*0.85);
     // streaks of skylight on the wet surface, strongest at grazing angles
     float gr = pow(1.0 - clamp(v.y,0.0,1.0), 4.0);
-    col += uFog*gr*(0.5+wet);
+    col += uFog*gr*(0.5+wet)*night;
     alpha = 1.0 - uReflect*clamp(0.09 + 0.3*wet + 0.2*gr, 0.0, 0.42)*(0.7 + 0.6*noise(vec2(u*9.0, s*0.7)));
   } else if(vMat == 4 || vMat == 5){
     vec3 base = vMat == 4 ? uPaint*vCol : vCol;
@@ -93,14 +105,15 @@ void main(){
     float strip = smoothstep(0.9, 1.0, sin((r.x*2.0 + vPos.x*0.11 + vPos.z*0.13)*3.0))*step(0.0, r.y)*(1.0-r.y);
     float fres = pow(1.0 - clamp(dot(n,v),0.0,1.0), 3.0);
     float gloss = vMat == 4 ? 1.0 : 0.45;                        // glass stays darker than paint
-    col = base*light*(vMat==4?0.8:0.6) + mix(uFog, uAccent, sky)*(0.02+0.4*fres)*gloss + uAccent*strip*0.25*gloss;
+    col = base*light*(vMat==4?mix(0.8,0.95,uDay):0.6) + mix(uFog, uAccent, sky)*(0.02+0.4*fres)*gloss + uAccent*strip*0.25*gloss*night;
     float band = smoothstep(0.05,0.0,abs(r.y-0.16)) + 0.6*smoothstep(0.025,0.0,abs(r.y-0.42));     // neon horizon in the clearcoat
-    col += mix(uAccent, vec3(1.0,0.45,0.75), 0.5+0.5*sin(r.x*4.0+vPos.x*0.05))*band*0.2*gloss;
-    col += vec3(1.0)*pow(max(dot(r, normalize(vec3(-0.3,0.7,0.5))),0.0), 60.0)*0.45;
+    col += mix(uAccent, vec3(1.0,0.45,0.75), 0.5+0.5*sin(r.x*4.0+vPos.x*0.05))*band*0.2*gloss*night;
+    col += vec3(1.0)*pow(max(dot(r, uSunDir),0.0), 60.0)*0.45;
   } else if(vMat == 6){
     vec2 g = fract(vPos.xz/6.0);
-    float seam = step(g.x,0.015)+step(g.y,0.015);
-    col = vCol*(0.85+0.3*noise(vPos.xz*0.5)) + seam*0.008 + uAccent*0.018*noise(vPos.xz*0.06);
+    float seam = (step(g.x,0.015)+step(g.y,0.015))*night;
+    float grain = mix(noise(vPos.xz*0.5), noise(vPos.xz*0.09), 0.45);
+    col = vCol*(0.82+0.34*grain)*mix(vec3(1.0), light*0.95, uDay) + seam*0.008 + uAccent*0.018*noise(vPos.xz*0.06)*night;
   } else if(vMat == 8){
     vec2 q = vUv;
     if(q.x >= 1.5){                                          // boost pad: chevrons running forward
@@ -128,28 +141,52 @@ void main(){
 
 const SKY_FS = `#version 300 es
 precision highp float;
-in vec2 vUv; uniform vec3 uTop, uFog, uAccent, uFwd, uRight, uUp; uniform vec2 uTan; out vec4 o;
+in vec2 vUv; uniform vec3 uTop, uFog, uAccent, uFwd, uRight, uUp, uSunDir; uniform vec2 uTan; uniform float uDay, uScape, uTime; out vec4 o;
 float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
+float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
+  return mix(mix(hash(i),hash(i+vec2(1,0)),f.x), mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x), f.y); }
 void main(){
   vec2 ndc = vUv*2.0-1.0;
   vec3 d = normalize(uFwd + uRight*ndc.x*uTan.x + uUp*ndc.y*uTan.y);
   float h = clamp(d.y, 0.0, 1.0);
-  vec3 col = mix(uFog, uTop, smoothstep(0.0, 0.4, h));
-  col += uAccent*0.22*exp(-h*14.0);
+  bool sunny = uDay > 0.5;
+  vec3 col = mix(uFog, uTop, smoothstep(0.0, sunny ? 0.55 : 0.4, h));
+  col += uAccent*0.22*exp(-h*14.0)*(1.0-uDay);
   float az = atan(d.x, d.z);
+  if(sunny){
+    float sd = max(dot(d, uSunDir), 0.0);
+    col += vec3(1.0,0.82,0.55)*(pow(sd, 1200.0)*1.2 + pow(sd, 14.0)*0.22);
+    vec2 cp = d.xz/(d.y+0.18)*1.6 + vec2(uTime*0.004, 0.0);
+    float cl = noise(cp)*0.55 + noise(cp*2.3)*0.3 + noise(cp*5.1)*0.15;
+    col = mix(col, mix(vec3(1.0,0.97,0.94), uFog, 0.25), smoothstep(0.52,0.78,cl)*smoothstep(0.02,0.14,d.y)*0.85);
+  } else {
+    vec2 sp = vec2(az*140.0, d.y*140.0);
+    if(d.y > 0.14) col += step(0.996, hash(floor(sp)))*0.5*smoothstep(0.5,0.1,length(fract(sp)-0.5));
+    float m = distance(d, normalize(vec3(0.45,0.34,0.82)));
+    col = mix(col, vec3(0.93,0.9,1.0), smoothstep(0.052,0.048,m)) + vec3(0.25,0.18,0.4)*exp(-m*11.0);
+  }
   for(int k=0;k<2;k++){
-    float fk = float(k); float x = az*(38.0+fk*25.0); float id = floor(x);
-    float top = 0.025 + 0.1*hash(vec2(id, 3.0+fk))*(1.0-fk*0.35);
-    if(d.y < top){
-      vec2 w = vec2(fract(x)*5.0, d.y*260.0);
-      float lit = step(0.86, hash(floor(w)+id+fk*9.0))*step(0.25,fract(w.x))*step(0.3,fract(w.y));
-      col = mix(uFog*(0.55+0.25*fk), uAccent*0.7+0.2, lit*0.5);
+    float fk = float(k);
+    if(uScape < 0.5){                                   // city skyline
+      float x = az*(38.0+fk*25.0); float id = floor(x);
+      float top = 0.025 + 0.1*hash(vec2(id, 3.0+fk))*(1.0-fk*0.35);
+      if(d.y < top){
+        vec2 w = vec2(fract(x)*5.0, d.y*260.0);
+        float lit = step(0.86, hash(floor(w)+id+fk*9.0))*step(0.25,fract(w.x))*step(0.3,fract(w.y));
+        col = sunny ? mix(uFog, uTop, 0.35-0.2*fk)*(0.9+0.05*lit) : mix(uFog*(0.55+0.25*fk), uAccent*0.7+0.2, lit*0.5);
+      }
+    } else {                                            // ridges: mountains, hills or mesas
+      float x = az*(7.0+fk*6.0) + fk*13.0;
+      float n = noise(vec2(x, fk*5.0))*0.7 + noise(vec2(x*3.1, 2.0))*0.3;
+      float top = (uScape < 1.5 ? 0.05 + 0.2*n*n + 0.05*abs(fract(x*1.7)-0.5) : uScape < 2.5 ? 0.02 + 0.09*n : 0.025 + 0.11*smoothstep(0.45,0.56,n) + 0.012*noise(vec2(x*9.0,1.0))) * (1.0-0.35*fk);
+      if(d.y < top){
+        vec3 rock = uScape < 1.5 ? vec3(0.34,0.4,0.55) : uScape < 2.5 ? vec3(0.2,0.42,0.3) : vec3(0.66,0.33,0.22);
+        if(uScape < 1.5 && d.y > top - 0.03*(1.0-fk*0.4) - 0.008*noise(vec2(x*11.0,0.0))) rock = vec3(0.93,0.95,1.0);
+        if(uScape > 2.5) rock *= 0.9 + 0.2*step(0.5, fract(d.y*55.0));
+        col = mix(rock, uFog, sunny ? 0.55-0.25*fk : 0.6);
+      }
     }
   }
-  vec2 sp = vec2(az*140.0, d.y*140.0);
-  if(d.y > 0.14) col += step(0.996, hash(floor(sp)))*0.5*smoothstep(0.5,0.1,length(fract(sp)-0.5));
-  float m = distance(d, normalize(vec3(0.45,0.34,0.82)));
-  col = mix(col, vec3(0.93,0.9,1.0), smoothstep(0.052,0.048,m)) + vec3(0.25,0.18,0.4)*exp(-m*11.0);
   o = vec4(col,1.0);
 }`;
 
@@ -172,13 +209,16 @@ precision mediump float; in vec4 vCol; in vec2 vQ; out vec4 o;
 void main(){ float a = clamp(1.0 - dot(vQ,vQ), 0.0, 1.0); o = vec4(vCol.rgb, vCol.a*a*a); }`;
 
 const RAIN_VS = `#version 300 es
-uniform mat4 uVP; uniform vec3 uCam; uniform float uTime; out float vA;
+uniform mat4 uVP; uniform vec3 uCam; uniform float uTime, uSnow; out float vA;
 float h(float n){ return fract(sin(n)*43758.5453); }
 void main(){
   float id = float(gl_VertexID/2), tail = float(gl_VertexID%2);
+  if(uSnow > 0.5){ id = float(gl_VertexID); tail = 0.0; }
   vec3 box = vec3(60.0, 26.0, 60.0);
   vec3 seed = vec3(h(id+1.0), h(id+2.0), h(id+3.0))*box;
-  vec3 p = mod(seed + vec3(uTime*3.0, -uTime*34.0, 0.0) - uCam, box) - box*0.5 + uCam;
+  vec3 fall = uSnow > 0.5 ? vec3(uTime*1.5 + sin(uTime*1.3+id)*0.8, -uTime*3.2, sin(uTime+id*2.0)*0.6) : vec3(uTime*3.0, -uTime*34.0, 0.0);
+  vec3 p = mod(seed + fall - uCam, box) - box*0.5 + uCam;
+  if(uSnow > 0.5){ vA = 1.4; gl_Position = uVP*vec4(p,1.0); gl_PointSize = clamp(60.0/gl_Position.w, 1.0, 5.0); return; }
   p += vec3(-0.08, 0.9, 0.0)*tail; vA = (1.0-tail)*0.5; gl_Position = uVP*vec4(p,1.0);
 }`;
 const RAIN_FS = `#version 300 es
@@ -194,7 +234,7 @@ void main(){
   o = vec4(c,1.0);
 }`;
 const COMP_FS = `#version 300 es
-precision mediump float; in vec2 vUv; uniform sampler2D uTex, uBloom; uniform float uRush, uFlash, uTime; out vec4 o;
+precision mediump float; in vec2 vUv; uniform sampler2D uTex, uBloom; uniform float uRush, uFlash, uTime, uGlow, uNight; out vec4 o;
 void main(){
   vec2 d = vUv - vec2(0.5,0.55);
   vec3 c = texture(uTex, vUv).rgb;
@@ -207,10 +247,10 @@ void main(){
     float streak = step(0.93, fract(sin(floor(a)*91.7 + floor(uTime*18.0)*13.1)*4375.5));
     c += vec3(0.35,0.55,0.8)*streak*smoothstep(0.34,0.62,length(d))*uRush*0.45;
   }
-  c += texture(uBloom, vUv).rgb*0.85;
+  c += texture(uBloom, vUv).rgb*uGlow;
   c = mix(c, c*c*(3.0-2.0*c), 0.28);                       // a little more contrast
   c = mix(vec3(dot(c,vec3(0.3,0.55,0.15))), c, 1.12);
-  c *= 1.0 - 0.55*dot(d,d);
+  c *= 1.0 - (0.25 + 0.3*uNight)*dot(d,d);
   c += (fract(sin(dot(gl_FragCoord.xy, vec2(12.99,78.23)))*43758.5) - 0.5)/255.0;    // hide banding
   c = mix(c, vec3(1.0,0.2,0.25), uFlash*dot(d,d));
   o = vec4(c,1.0);
@@ -351,19 +391,21 @@ export function createView(canvas) {
     gl.uniform3fv(sky.u.uTop, theme.top); gl.uniform3fv(sky.u.uFog, theme.fog); gl.uniform3fv(sky.u.uAccent, theme.accent);
     gl.uniform3fv(sky.u.uFwd, basis.f); gl.uniform3fv(sky.u.uRight, basis.r); gl.uniform3fv(sky.u.uUp, basis.u);
     gl.uniform2f(sky.u.uTan, t * aspect, t);
+    gl.uniform3fv(sky.u.uSunDir, theme.sunDir); gl.uniform1f(sky.u.uDay, theme.day); gl.uniform1f(sky.u.uScape, theme.scape); gl.uniform1f(sky.u.uTime, (scene.time || 0) % 600);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     const visible = city.chunks.filter(c => {
       const dx = c.x - cam.eye[0], dz = c.z - cam.eye[2], d = Math.hypot(dx, dz);
       return d < far + c.r && dx * basis.f[0] + dz * basis.f[2] > -c.r;
     });
-    const reflect = quality.reflections ? 1 : 0;
+    const reflect = quality.reflections ? theme.wet : 0;
 
     gl.enable(gl.DEPTH_TEST);
     gl.useProgram(main.p);
     gl.uniformMatrix4fv(main.u.uVP, false, vp);
     gl.uniform3fv(main.u.uCam, cam.eye); gl.uniform3fv(main.u.uFog, theme.fog); gl.uniform3fv(main.u.uAccent, theme.accent);
-    gl.uniform1f(main.u.uDensity, 1.45 / far); gl.uniform1f(main.u.uHalf, theme.half);
+    gl.uniform1f(main.u.uDensity, theme.fogK / far); gl.uniform1f(main.u.uDay, theme.day);
+    gl.uniform3fv(main.u.uSun, theme.sun); gl.uniform3fv(main.u.uAmb, theme.amb); gl.uniform3fv(main.u.uSunDir, theme.sunDir); gl.uniform1f(main.u.uHalf, theme.half);
     gl.uniform1f(main.u.uReflect, reflect); gl.uniform1f(main.u.uDim, scene.dim || 1);
     gl.uniform1f(main.u.uTime, (scene.time || 0) % 600);
 
@@ -424,7 +466,7 @@ export function createView(canvas) {
     scene.softSprites(push);
     split = n;
     for (const p of city.pools) if (Math.abs(p.x - cam.eye[0]) + Math.abs(p.z - cam.eye[2]) < 220) push(p.x, p.y, p.z, p.c[0], p.c[1], p.c[2], 1, 7, true);
-    for (const l of city.lamps) if (Math.abs(l.x - cam.eye[0]) + Math.abs(l.z - cam.eye[2]) < far * 0.8) push(l.x, l.y, l.z, l.c[0], l.c[1], l.c[2], 0.55, 2.4, false);
+    for (const l of city.lamps) if (Math.abs(l.x - cam.eye[0]) + Math.abs(l.z - cam.eye[2]) < far * 0.8) push(l.x, l.y, l.z, l.c[0], l.c[1], l.c[2], 0.55 - 0.42 * theme.day, 2.4, false);
     scene.lightSprites(push);
 
     gl.useProgram(sprite.p);
@@ -449,12 +491,13 @@ export function createView(canvas) {
     drawRange(split, n - split);
     gl.disable(gl.POLYGON_OFFSET_FILL);
 
-    const drops = quality.level >= 1 && !scene.dry ? Math.floor(700 * theme.rain * (quality.particles || 1)) : 0;
+    const drops = quality.level >= 1 && !scene.dry ? Math.floor((theme.snow ? 900 : 700 * theme.rain) * (quality.particles || 1)) : 0;
     if (drops) {
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       gl.useProgram(rain.p); gl.bindVertexArray(empty);
       gl.uniformMatrix4fv(rain.u.uVP, false, vp); gl.uniform3fv(rain.u.uCam, cam.eye); gl.uniform1f(rain.u.uTime, scene.time % 600);
-      gl.drawArrays(gl.LINES, 0, drops * 2);
+      gl.uniform1f(rain.u.uSnow, theme.snow);
+      if (theme.snow) gl.drawArrays(gl.POINTS, 0, drops); else gl.drawArrays(gl.LINES, 0, drops * 2);
     }
     gl.disable(gl.BLEND); gl.depthMask(true); gl.disable(gl.DEPTH_TEST);
 
@@ -466,7 +509,7 @@ export function createView(canvas) {
       }
       gl.activeTexture(gl.TEXTURE0);
       full(a, blur); gl.bindTexture(gl.TEXTURE_2D, s.tex);
-      gl.uniform1i(blur.u.uTex, 0); gl.uniform2f(blur.u.uStep, 1.5 / a.w, 0); gl.uniform1f(blur.u.uCut, 0.55);
+      gl.uniform1i(blur.u.uTex, 0); gl.uniform2f(blur.u.uStep, 1.5 / a.w, 0); gl.uniform1f(blur.u.uCut, theme.cut);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       full(b, blur); gl.bindTexture(gl.TEXTURE_2D, a.tex);
       gl.uniform2f(blur.u.uStep, 0, 1.5 / b.h); gl.uniform1f(blur.u.uCut, 0);
@@ -474,7 +517,7 @@ export function createView(canvas) {
       full(null, comp);
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, b.tex);
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, s.tex);
-      gl.uniform1i(comp.u.uTex, 0); gl.uniform1i(comp.u.uBloom, 1);
+      gl.uniform1i(comp.u.uTex, 0); gl.uniform1i(comp.u.uBloom, 1); gl.uniform1f(comp.u.uGlow, theme.bloom); gl.uniform1f(comp.u.uNight, 1 - theme.day);
       gl.uniform1f(comp.u.uTime, (scene.time || 0) % 100); gl.uniform1f(comp.u.uRush, scene.rush || 0); gl.uniform1f(comp.u.uFlash, scene.flash || 0);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
@@ -493,5 +536,8 @@ export function createView(canvas) {
 }
 
 export function themeOf(def) {
-  return { top: hex(def.sky[0]).map(v => v), fog: hex(def.fog), accent: hex(def.neon[0]).map((v, i) => v * 0.6 + hex(def.sky[1])[i] * 0.6), rain: def.rain, half: def.width };
+  const s = SETTINGS[def.setting] || SETTINGS.rain;
+  const len = Math.hypot(...s.sunDir);
+  return { top: hex(s.sky[0]), fog: hex(s.fog), accent: hex(s.accent), sun: hex(s.sunCol), amb: hex(s.amb), sunDir: s.sunDir.map(v => v / len),
+    day: s.day, scape: s.scape, wet: s.wet, rain: s.rain, snow: s.snow, fogK: s.fogK, cut: s.cut, bloom: s.bloom, half: def.width };
 }

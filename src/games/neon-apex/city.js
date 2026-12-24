@@ -1,6 +1,8 @@
 // Builds Vesper Harbor around a track: road, barriers, towers, signs, lamps. Reusable city code.
 import { Mesh, MAT } from './mesh.js';
 import { rng, hex } from './core.js';
+import { SETTINGS } from './data.js';
+import { palm, pine, leafy, boulder, cactus, mesa, windmill, prism } from './scenery.js';
 
 const CHUNK = 40;
 const scale = (c, s) => [c[0] * s, c[1] * s, c[2] * s];
@@ -24,6 +26,13 @@ export function buildCity(track, opts = {}) {
   const tunnel = findTunnel(track, features);
   const inTunnel = (i, pad = 0) => !!tunnel && i >= tunnel.from - pad && i <= tunnel.to + pad;
   const def = track.def, rand = rng(def.seed * 7919);
+  const kind = def.setting || 'rain', set = SETTINGS[kind], night = !set.day, urban = kind === 'rain' || kind === 'sunset' || kind === 'day';
+  const srgb = v => [((v >> 16) & 255) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255];
+  const groundCol = srgb(set.ground), roadCol = srgb(set.road);
+  // Barrier faces and caps.
+  const wallCol = night ? [0.09, 0.095, 0.13] : kind === 'desert' ? [0.55, 0.34, 0.22] : kind === 'snow' ? [0.45, 0.48, 0.56] : [0.72, 0.72, 0.7];
+  const capCol = night ? [0.13, 0.14, 0.18] : kind === 'snow' ? [0.93, 0.95, 1] : [0.86, 0.85, 0.8];
+  const paint = night ? MAT.GLOW : MAT.LIT;
   const neon = def.neon.map(hex);
   const solid = new Mesh(), road = new Mesh(), ground = new Mesh();
   const chunks = [], lamps = [], pools = [];
@@ -57,34 +66,34 @@ export function buildCity(track, opts = {}) {
   }
 
   function tower(x, z, base, h, w, len, height, tint) {
-    const dark = [0.035, 0.04, 0.065];
+    const dark = night ? [0.035, 0.04, 0.065] : kind === 'sunset' ? [0.55, 0.3, 0.26] : [0.55, 0.6, 0.68];
     solid.box(x, -0.2, z, h, w, height + base, len, tint, MAT.WINDOWS, { top: dark });
     let top = base + height - 0.2;
     const fx = Math.sin(h), fz = Math.cos(h), rx = -fz, rz = fx;
     // ledges, awning and corner light strips break up the flat walls
     solid.box(x, base + 3.6, z, h, w + 0.5, 0.28, len + 0.5, dark, MAT.LIT);
-    if (rand() < 0.55) solid.box(x, top - 0.5, z, h, w + 0.4, 0.5, len + 0.4, [0.08, 0.09, 0.13], MAT.LIT);
-    if (rand() < 0.22) {
+    if (rand() < 0.55) solid.box(x, top - 0.5, z, h, w + 0.4, 0.5, len + 0.4, night ? [0.08, 0.09, 0.13] : capCol, MAT.LIT);
+    if (rand() < 0.22 && night) {
       const c = neon[Math.floor(rand() * neon.length)];
       for (const a of [-1, 1]) for (const b of [-1, 1]) solid.box(x + rx * a * w / 2 + fx * b * len / 2, base + 4, z + rz * a * w / 2 + fz * b * len / 2, h, 0.18, height - 5, 0.18, c, MAT.GLOW);
     }
     for (let k = 0; k < 3; k++) {
       if (rand() < 0.5) continue;
       const a = (rand() - 0.5) * (w - 2.5), b = (rand() - 0.5) * (len - 2.5);
-      solid.box(x + rx * a + fx * b, top, z + rz * a + fz * b, h, 1 + rand() * 1.6, 0.6 + rand() * 1.4, 1 + rand() * 1.6, [0.07, 0.075, 0.1], MAT.LIT);
+      solid.box(x + rx * a + fx * b, top, z + rz * a + fz * b, h, 1 + rand() * 1.6, 0.6 + rand() * 1.4, 1 + rand() * 1.6, night ? [0.07, 0.075, 0.1] : [0.6, 0.62, 0.66], MAT.LIT);
     }
     if (rand() < 0.35) {
       const th = 4 + rand() * 14 * def.tall;
       solid.box(x, top, z, h, w * 0.62, th, len * 0.62, tint, MAT.WINDOWS, { top: dark });
       top += th;
     }
-    if (rand() < 0.4) {
+    if (rand() < 0.4 && night) {
       const c = neon[Math.floor(rand() * neon.length)];
       solid.box(x, top, z, h, w * 0.64, 0.35, len * 0.64, c, MAT.GLOW);
     }
     if (rand() < 0.18) {
       solid.box(x, top, z, h, 0.25, 7 + rand() * 8, 0.25, dark, MAT.LIT);
-      solid.box(x, top + 11, z, h, 0.6, 0.6, 0.6, [1, 0.15, 0.2], MAT.GLOW);
+      if (night) solid.box(x, top + 11, z, h, 0.6, 0.6, 0.6, [1, 0.15, 0.2], MAT.GLOW);
     }
   }
 
@@ -106,32 +115,42 @@ export function buildCity(track, opts = {}) {
       const p = pts[i], q = pts[(i + 1) % count];
       const v0 = p.s, v1 = i + 1 === count ? track.length : q.s;
       road.base = p.y; solid.base = p.y; ground.base = p.y;
-      road.quad(P(i, -half, 0), P(i, half, 0), P(i + 1, half, 0), P(i + 1, -half, 0), [0.05, 0.052, 0.07], MAT.ROAD,
+      road.quad(P(i, -half, 0), P(i, half, 0), P(i + 1, half, 0), P(i + 1, -half, 0), roadCol, MAT.ROAD,
         [[-half, v0], [half, v0], [half, v1], [-half, v1]]);
-      const stripe = neon[Math.floor(i / 60) % neon.length];
+      // Neon strips at night; painted kerbs that alternate with white by day.
+      const stripe = night ? neon[Math.floor(i / 60) % neon.length] : (i >> 1) % 2 ? neon[0] : neon[1 + (Math.floor(i / 90) % (neon.length - 1))];
       const high = p.y > 1.5;
       for (const side of [-1, 1]) {
         const l = side * half, o = side * (half + 0.5);
         const wq = (a, b, c, d, col, mat) => (side > 0 ? solid.quad(a, b, c, d, col, mat) : solid.quad(d, c, b, a, col, mat));
-        wq(P(i, l, 0), P(i, l, 0.9), P(i + 1, l, 0.9), P(i + 1, l, 0), [0.09, 0.095, 0.13], MAT.LIT);
-        wq(P(i, l, 0.9), P(i, o, 0.9), P(i + 1, o, 0.9), P(i + 1, l, 0.9), [0.13, 0.14, 0.18], MAT.LIT);
+        wq(P(i, l, 0), P(i, l, 0.9), P(i + 1, l, 0.9), P(i + 1, l, 0), wallCol, MAT.LIT);
+        wq(P(i, l, 0.9), P(i, o, 0.9), P(i + 1, o, 0.9), P(i + 1, l, 0.9), capCol, MAT.LIT);
         const turn = Math.abs(p.k) > 0.009 && Math.sign(p.k) === -side;
         if (turn) {   // chevrons on the outside of sharp bends
-          if (i % 3 === 0) wq(P(i, l * 0.999, 0.15), P(i, l * 0.999, 0.82), P(i + 1, l * 0.999, 0.5), P(i + 1, l * 0.999, 0.3), [1, 0.75, 0.1], MAT.GLOW);
-        } else wq(P(i, l * 0.999, 0.62), P(i, l * 0.999, 0.74), P(i + 1, l * 0.999, 0.74), P(i + 1, l * 0.999, 0.62), stripe, MAT.GLOW);
-        const wide = high ? half + 2.5 : half + 34;
+          if (i % 3 === 0) wq(P(i, l * 0.999, 0.15), P(i, l * 0.999, 0.82), P(i + 1, l * 0.999, 0.5), P(i + 1, l * 0.999, 0.3), [1, 0.75, 0.1], paint);
+        } else wq(P(i, l * 0.999, night ? 0.62 : 0.3), P(i, l * 0.999, night ? 0.74 : 0.86), P(i + 1, l * 0.999, night ? 0.74 : 0.86), P(i + 1, l * 0.999, night ? 0.62 : 0.3), stripe, paint);
+        // On solid ground the verge runs wide; elevated road is a bridge deck, or a causeway of earth in the country.
+        const bridge = high && urban;
+        const wide = bridge ? half + 2.5 : half + 34;
         const g = [P(i, o, -0.03), P(i, side * wide, -0.03), P(i + 1, side * wide, -0.03), P(i + 1, o, -0.03)];
-        if (side > 0) ground.quad(g[0], g[1], g[2], g[3], [0.04, 0.042, 0.058], MAT.GROUND);
-        else ground.quad(g[3], g[2], g[1], g[0], [0.04, 0.042, 0.058], MAT.GROUND);
-        if (high) {
-          wq(P(i, side * wide, -1.4), P(i, side * wide, 0), P(i + 1, side * wide, 0), P(i + 1, side * wide, -1.4), [0.07, 0.07, 0.1], MAT.LIT);
-          wq(P(i, side * (wide + 0.02), -1.25), P(i, side * (wide + 0.02), -1.1), P(i + 1, side * (wide + 0.02), -1.1), P(i + 1, side * (wide + 0.02), -1.25), stripe, MAT.GLOW);
+        const verge = kind === 'day' ? [0.72, 0.74, 0.78] : kind === 'sunset' && side < 0 ? [0.93, 0.78, 0.53] : groundCol;
+        if (side > 0) ground.quad(g[0], g[1], g[2], g[3], verge, MAT.GROUND);
+        else ground.quad(g[3], g[2], g[1], g[0], verge, MAT.GROUND);
+        if (high && !urban) {      // earth banks down to the plain
+          const a = P(i, side * wide, -0.03), b = P(i + 1, side * wide, -0.03), e = P(i + 1, side * (wide + p.y * 1.4), 0), f = P(i, side * (wide + p.y * 1.4), 0);
+          e[1] = f[1] = -0.2;
+          const slope = [groundCol[0] * 0.8, groundCol[1] * 0.8, groundCol[2] * 0.8];
+          wq(f, a, b, e, slope, MAT.GROUND);
+        }
+        if (bridge) {
+          wq(P(i, side * wide, -1.4), P(i, side * wide, 0), P(i + 1, side * wide, 0), P(i + 1, side * wide, -1.4), night ? [0.07, 0.07, 0.1] : [0.66, 0.68, 0.72], MAT.LIT);
+          wq(P(i, side * (wide + 0.02), -1.25), P(i, side * (wide + 0.02), -1.1), P(i + 1, side * (wide + 0.02), -1.1), P(i + 1, side * (wide + 0.02), -1.25), stripe, paint);
         }
       }
-      if (high && i % 8 === 0) solid.box(p.x, -0.2, p.z, p.h, 3, p.y - 1.2, 2.2, [0.09, 0.09, 0.12], MAT.LIT);
+      if (high && urban && i % 8 === 0) solid.box(p.x, -0.2, p.z, p.h, 3, p.y - 1.2, 2.2, night ? [0.09, 0.09, 0.12] : [0.62, 0.64, 0.68], MAT.LIT);
 
       // Street lamps alternate sides every 32 m.
-      if (i % 8 === 4 && !inTunnel(i, 2)) {
+      if (i % 8 === 4 && !inTunnel(i, 2) && (night || kind === 'sunset')) {
         const side = (i / 8 | 0) % 2 ? 1 : -1;
         const base = P(i, side * (half + 1), 0), head = P(i, side * (half - 1.2), 7.4);
         solid.box(base[0], p.y, base[2], p.h, 0.22, 7.4, 0.22, [0.1, 0.1, 0.14], MAT.LIT);
@@ -141,10 +160,10 @@ export function buildCity(track, opts = {}) {
         solid.box(head[0], head[1] - 0.2, head[2], p.h, 0.9, 0.18, 0.5, warm, MAT.GLOW);
         lamps.push({ x: head[0], y: head[1] - 0.2, z: head[2], c: warm });
         const g = P(i, side * (half - 4), 0.05);
-        pools.push({ x: g[0], y: g[1], z: g[2], c: scale(warm, 0.16) });
+        if (night) pools.push({ x: g[0], y: g[1], z: g[2], c: scale(warm, 0.16) });
       }
       // Gantries with a strip of light across the road.
-      if (i % 90 === 45 && !inTunnel(i, 6)) {
+      if (i % 90 === 45 && !inTunnel(i, 6) && urban) {
         const c = neon[(i / 90 | 0) % neon.length];
         for (const side of [-1, 1]) { const b = P(i, side * (half + 0.8), 0); solid.box(b[0], p.y, b[2], p.h, 0.5, 8.6, 0.5, [0.1, 0.1, 0.15], MAT.LIT); }
         solid.box(p.x, p.y + 8.4, p.z, p.h, half * 2 + 2.4, 0.5, 0.5, [0.08, 0.08, 0.12], MAT.LIT);
@@ -154,15 +173,18 @@ export function buildCity(track, opts = {}) {
     // Tunnel: walls, roof, light rings and strips.
     for (let i = c0; i < c1; i++) {
       if (!inTunnel(i) || i === tunnel.to) continue;
-      const p = pts[i], c = neon[((i - tunnel.from) / 8 | 0) % neon.length];
+      const p = pts[i], c = night ? neon[((i - tunnel.from) / 8 | 0) % neon.length] : [1, 0.82, 0.52];
+      const rock = night ? [0.06, 0.065, 0.1] : kind === 'desert' ? [0.42, 0.22, 0.13] : kind === 'snow' ? [0.3, 0.34, 0.45] : [0.36, 0.34, 0.3];
       solid.base = p.y;
       const W = half + 0.6, H = 7.4;
       for (const side of [-1, 1]) {
         const wq = (a, b, cc, d, col, mat) => (side > 0 ? solid.quad(a, b, cc, d, col, mat) : solid.quad(d, cc, b, a, col, mat));
-        wq(P(i, side * W, 0.9), P(i, side * W, H), P(i + 1, side * W, H), P(i + 1, side * W, 0.9), [0.06, 0.065, 0.1], MAT.LIT);
+        wq(P(i, side * W, 0.9), P(i, side * W, H), P(i + 1, side * W, H), P(i + 1, side * W, 0.9), rock, MAT.LIT);
         wq(P(i, side * (W - 0.03), 3.3), P(i, side * (W - 0.03), 3.55), P(i + 1, side * (W - 0.03), 3.55), P(i + 1, side * (W - 0.03), 3.3), c, MAT.GLOW);
       }
-      solid.quad(P(i, -W, H), P(i + 1, -W, H), P(i + 1, W, H), P(i, W, H), [0.035, 0.04, 0.065], MAT.LIT);
+      solid.quad(P(i, -W, H), P(i + 1, -W, H), P(i + 1, W, H), P(i, W, H), scale(rock, 0.7), MAT.LIT);
+      // The hill over the tunnel, seen from outside.
+      if (!urban) solid.quad(P(i, -W - 7, 0), P(i, 0, H + 6), P(i + 1, 0, H + 6), P(i + 1, -W - 7, 0), scale(groundCol, 0.85), MAT.LIT), solid.quad(P(i, 0, H + 6), P(i, W + 7, 0), P(i + 1, W + 7, 0), P(i + 1, 0, H + 6), scale(groundCol, 0.95), MAT.LIT);
       if (i % 4 === 0) {
         const q = pts[i];
         solid.box(q.x, q.y + H - 0.16, q.z, q.h, W * 2, 0.14, 0.35, c, MAT.GLOW);
@@ -170,19 +192,49 @@ export function buildCity(track, opts = {}) {
       }
       if (i === tunnel.from || i === tunnel.to - 1) {   // portals
         const q = pts[i === tunnel.from ? i : i + 1];
-        for (const side of [-1, 1]) { const e = P(i === tunnel.from ? i : i + 1, side * (W + 3), 0); solid.box(e[0], q.y, e[2], q.h, 6, H + 3, 1.2, [0.09, 0.095, 0.13], MAT.LIT); }
-        solid.box(q.x, q.y + H, q.z, q.h, W * 2 + 12, 3, 1.2, [0.09, 0.095, 0.13], MAT.LIT);
-        solid.box(q.x, q.y + H + 0.3, q.z, q.h, W * 2, 0.2, 1.3, neon[0], MAT.GLOW);
+        for (const side of [-1, 1]) { const e = P(i === tunnel.from ? i : i + 1, side * (W + 3), 0); solid.box(e[0], q.y, e[2], q.h, 6, H + 3, 1.2, rock, MAT.LIT); }
+        solid.box(q.x, q.y + H, q.z, q.h, W * 2 + 12, 3, 1.2, rock, MAT.LIT);
+        solid.box(q.x, q.y + H + 0.3, q.z, q.h, W * 2, 0.2, 1.3, c, MAT.GLOW);
       }
     }
 
-    // Towers: a near row that lines the street and a sparse tall row behind it.
-    for (const side of [-1, 1]) {
+    if (!urban) {
+      for (const side of [-1, 1]) {
+        for (let i = c0; i < c1; i += 2) {
+          const p = pts[i]; solid.base = p.y;
+          if (inTunnel(i, 4)) continue;
+          // near the road
+          if (rand() < 0.62) {
+            const q = P(i, side * (half + 3 + rand() * 12), 0);
+            if (clear(q[0], q[2], 1.5)) {
+              if (kind === 'forest') (rand() < 0.65 ? leafy : pine)(solid, q[0], p.y, q[2], rand);
+              else if (kind === 'snow') rand() < 0.82 ? pine(solid, q[0], p.y, q[2], rand, true) : boulder(solid, q[0], p.y, q[2], rand, [0.34, 0.37, 0.47], 2.2, true);
+              else rand() < 0.5 ? cactus(solid, q[0], p.y, q[2], rand) : boulder(solid, q[0], p.y, q[2], rand, [0.7, 0.36, 0.2], 1.6);
+            }
+          }
+          // further back
+          if (i % 6 === 0 && rand() < 0.7) {
+            const far = side * (half + 26 + rand() * 60), q = P(i, far, 0);
+            const radius = 6 + rand() * 10;
+            if (!clear(q[0], q[2], radius + 4)) continue;
+            if (kind === 'desert') mesa(solid, q[0], 0, q[2], rand, radius, 16 + rand() * 30 + p.y);
+            else if (kind === 'snow') { prism(solid, q[0], -0.3, q[2], radius * 1.5, 0, radius * 1.6 + p.y, [0.36, 0.4, 0.52], 7, rand()); prism(solid, q[0], radius * 0.85 + p.y * 0.55 - 0.3, q[2], radius * 0.72, 0, radius * 0.76 + p.y * 0.46, [0.9, 0.93, 1], 7, 0); }
+            else if (rand() < 0.14) windmill(solid, q[0], 0, q[2], p.h, rand);
+            else prism(solid, q[0], -0.3, q[2], radius * 1.6, radius * 0.3, 5 + rand() * 7 + p.y * 0.8, [0.26, 0.5 + rand() * 0.1, 0.22], 9, rand());
+          }
+        }
+      }
+    }
+    for (const side of urban ? [-1, 1] : []) {
       for (let i = c0; i < c1; i += 5) {
         const p = pts[i]; solid.base = p.y;
         for (const far of [0, 1]) {
           if (!far && inTunnel(i, 4)) continue;
-          if (rand() > (far ? 0.4 : 0.8)) continue;
+          if (rand() > (far ? 0.4 : kind === 'rain' ? 0.8 : 0.55)) {
+            // Palms fill the gaps on the sunny courses.
+            if (!far && !night && !inTunnel(i, 4) && p.y < 1.5) { const g = P(i, side * (half + 2.5 + rand() * 3), 0); if (clear(g[0], g[2], 0.5)) palm(solid, g[0], p.y, g[2], rand); }
+            continue;
+          }
           const w = 8 + rand() * 9, len = 9 + rand() * 9;
           const lat = side * (half + (far ? 34 + rand() * 45 : 4 + rand() * 6) + w / 2);
           const q = P(i, lat, 0);
@@ -190,11 +242,13 @@ export function buildCity(track, opts = {}) {
           const height = (far ? 25 + rand() * 60 : 7 + rand() * 22) * def.tall + 5;
           const tint = scale(neon[Math.floor(rand() * neon.length)], 0.35);
           const mix = rand() < 0.5 ? [0.85, 0.7, 0.45] : [0.45, 0.65, 0.9];
-          tower(q[0], q[2], p.y, p.h, w, len, height, [mix[0] * 0.7 + tint[0], mix[1] * 0.7 + tint[1], mix[2] * 0.7 + tint[2]]);
-          if (!far && rand() < 0.3) {
+          const walls = kind === 'sunset' ? [[0.95, 0.72, 0.55], [0.96, 0.86, 0.66], [0.86, 0.55, 0.52], [0.66, 0.7, 0.72]] : [[0.93, 0.93, 0.9], [0.72, 0.82, 0.9], [0.95, 0.83, 0.68], [0.76, 0.86, 0.78]];
+          tower(q[0], q[2], p.y, p.h, w, len, height * (kind === 'sunset' ? 0.7 : 1),
+            night ? [mix[0] * 0.7 + tint[0], mix[1] * 0.7 + tint[1], mix[2] * 0.7 + tint[2]] : walls[Math.floor(rand() * walls.length)]);
+          if (!far && rand() < (night ? 0.3 : 0.08)) {
             const s = P(i, lat - side * (w / 2 + 0.4), 0);
             sign(s[0], p.y + 4 + rand() * 5, s[2], p.h, 4 + rand() * 6, 2 + rand() * 3, neon[Math.floor(rand() * neon.length)]);
-          } else if (!far && height > 14 && rand() < 0.22) {
+          } else if (!far && night && height > 14 && rand() < 0.22) {
             const s = P(i, lat - side * (w / 2 + 0.4), 0);
             screen(s[0], p.y + 5.5 + rand() * 3, s[2], p.h, 7 + rand() * 4, 4 + rand() * 2, neon[Math.floor(rand() * neon.length)]);
           }
@@ -214,17 +268,34 @@ export function buildCity(track, opts = {}) {
     solid.base = track.at(f.s, 0).y;
     const l = f.lat - f.w / 2, r = f.lat + f.w / 2;
     if (f.type === 'ramp') {
-      const H = 1.25;
-      solid.quad(at(-4, l, 0.02), at(-4, r, 0.02), at(1.5, r, H), at(1.5, l, H), [0.13, 0.14, 0.2], MAT.LIT);
-      solid.quad(at(1.5, l, H), at(1.5, r, H), at(1.5, r, 0), at(1.5, l, 0), [0.07, 0.07, 0.1], MAT.LIT);
-      for (const x of [l, r]) {
-        solid.tri(at(-4, x, 0), at(1.5, x, H), at(1.5, x, 0), [0.09, 0.095, 0.13], MAT.LIT);
-        solid.quad(at(-4, x, 0.06), at(1.5, x, H + 0.04), at(1.5, x, H + 0.18), at(-4, x, 0.2), [1, 0.75, 0.1], MAT.GLOW);
+      const H = f.up, z0 = -f.len * 0.7, z1 = f.len * 0.3;
+      const trim = f.kind === 'big' ? [1, 0.45, 0.1] : f.kind === 'roll' ? [0.35, 0.9, 1] : [1, 0.8, 0.12];
+      // A roll ramp is banked: one edge stands higher than the other.
+      const hl = f.kind === 'roll' ? H * 0.35 : H, hr = H;
+      const top = [at(z0, l, 0.02), at(z0, r, 0.02), at(z1, r, hr), at(z1, l, hl)];
+      solid.quad(top[0], top[1], top[2], top[3], [0.2, 0.21, 0.27], MAT.LIT);
+      solid.quad(at(z1, l, hl), at(z1, r, hr), at(z1, r, 0), at(z1, l, 0), [0.09, 0.09, 0.13], MAT.LIT);
+      for (const [x, hh] of [[l, hl], [r, hr]]) {
+        solid.tri(at(z0, x, 0), at(z1, x, hh), at(z1, x, 0), [0.12, 0.125, 0.17], MAT.LIT);
+        solid.quad(at(z0, x, 0.06), at(z1, x, hh + 0.04), at(z1, x, hh + 0.2), at(z0, x, 0.22), trim, MAT.GLOW);
       }
-      solid.quad(at(1.5, l, H - 0.02), at(1.5, r, H - 0.02), at(1.5, r, H + 0.14), at(1.5, l, H + 0.14), [1, 0.75, 0.1], MAT.GLOW);
+      solid.quad(at(z1, l, hl - 0.02), at(z1, r, hr - 0.02), at(z1, r, hr + 0.16), at(z1, l, hl + 0.16), trim, MAT.GLOW);
+      const rise = x => hl + (hr - hl) * ((x - l) / f.w);
       for (let k = 0; k < 3; k++) {
-        const z = -3.2 + k * 1.4, y = ((z + 4) / 5.5) * H + 0.04, y2 = y + (0.7 / 5.5) * H;
-        for (const side of [-1, 1]) solid.quad(at(z, f.lat + side * f.w * 0.34, y), at(z + 0.7, f.lat, y2), at(z + 1.15, f.lat, y2 + 0.1), at(z + 0.45, f.lat + side * f.w * 0.34, y + 0.1), [1, 0.75, 0.1], MAT.GLOW);
+        const z = z0 + f.len * (0.14 + k * 0.26), dz = f.len * 0.12;
+        const y = (zz, x) => ((zz - z0) / f.len) * rise(x) + 0.05;
+        for (const side of [-1, 1]) {
+          const x = f.lat + side * f.w * 0.34;
+          solid.quad(at(z, x, y(z, x)), at(z + dz, f.lat, y(z + dz, f.lat)), at(z + dz * 1.7, f.lat, y(z + dz * 1.7, f.lat)), at(z + dz * 0.7, x, y(z + dz * 0.7, x)), trim, MAT.GLOW);
+        }
+      }
+      if (f.kind === 'big') {   // a gate to fly through
+        const gate = 26, cx = f.lat;
+        for (let k = 0; k < 12; k++) {
+          const a = (k / 12) * Math.PI * 2, b = ((k + 1) / 12) * Math.PI * 2;
+          const ring = (t, rr) => at(gate, cx + Math.cos(t) * rr, 3.6 + Math.sin(t) * rr * 0.75);
+          solid.quad(ring(a, 4.6), ring(b, 4.6), ring(b, 5.1), ring(a, 5.1), k % 2 ? [1, 0.45, 0.1] : [1, 0.95, 0.85], MAT.GLOW);
+        }
       }
     } else {
       solid.quad(at(-5, l, 0.03), at(-5, r, 0.03), at(5, r, 0.03), at(5, l, 0.03), [0.2, 1, 0.9], MAT.SCREEN, [[2, 0], [3, 0], [3, 1.6], [2, 1.6]]);
@@ -249,7 +320,7 @@ export function buildCity(track, opts = {}) {
   ground.base = 0;
   const R = 1100;
   const base = { ground0: ground.count };
-  ground.quad([-R, -0.25, -R], [-R, -0.25, R], [R, -0.25, R], [R, -0.25, -R], [0.022, 0.024, 0.038], MAT.GROUND);
+  ground.quad([-R, -0.25, -R], [-R, -0.25, R], [R, -0.25, R], [R, -0.25, -R], night ? [0.022, 0.024, 0.038] : groundCol, MAT.GROUND);
   Object.assign(start, { x: p0.x, y: p0.y, z: p0.z, r: 40, roadN: 0, solidN: solid.count - start.solid0, groundN: 0 });
   chunks.push(start);
   if (extra.n) chunks.push({ road0: 0, solid0: extra.solid0, ground0: 0, roadN: 0, solidN: extra.n, groundN: 0, x: 0, y: 0, z: 0, r: 5000 });

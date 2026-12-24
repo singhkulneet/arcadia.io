@@ -72,7 +72,7 @@ function fighterThink(p, dt, W, target) {
   const gun = WEAPONS[p.weapon]
   const want = gun.melee ? 1.4 : p.weapon === 'shotgun' ? 8 : 15
   p.t -= dt
-  if (p.t <= 0) { p.t = 0.8 + Math.random() * 1.6; p.strafe = Math.random() < (W.diff.level ? 0.55 : 0.25) ? (Math.random() < 0.5 ? -1 : 1) : 0 }
+  if (p.t <= 0) { p.t = 0.8 + Math.random() * 1.6; p.strafe = Math.random() < W.diff.mix([0.25, 0.55, 0.55]) ? (Math.random() < 0.5 ? -1 : 1) : 0 }
   if (p.kind === 'foe' && p.hold && d > 4) { // guards with a post only turn and shoot
     stand(p, dt, W); p.h = wrap(p.h + wrap(to - p.h) * Math.min(1, dt * 8))
   } else if (!p.los || d > want * 1.3) {
@@ -84,14 +84,14 @@ function fighterThink(p, dt, W, target) {
   else if (d < want * 0.4 && !gun.melee) walk(p, to + 3.14, 2, dt, W, to)
   else walk(p, to, 0, dt, W)
   p.aim = damp(p.aim, p.los && d < gun.range * 1.2 && !gun.melee ? 1 : 0, 10, dt)
-  if (!p.los) { p.react = 0.5 + (2 - W.diff.level) * 0.3; return }
+  if (!p.los) { p.react = 0.5 + (2 - W.diff.t) * 0.3; return }
   p.react = (p.react ?? 0.8) - dt
   if (p.react > 0 || p.cool > 0 || Math.abs(wrap(to - p.h)) > 0.5) return
   if (gun.melee) {
     if (d < gun.range + 0.3) { p.cool = 1.1; p.punch = 1; W.melee(p, p.weapon) }
   } else if (d < gun.range) {
     p.burst = (p.burst ?? 3) - 1
-    p.cool = gun.auto && p.burst > 0 ? gun.rate * 1.3 : gun.rate + 0.5 + Math.random() * (1.4 - W.diff.level * 0.45)
+    p.cool = gun.auto && p.burst > 0 ? gun.rate * 1.3 : gun.rate + 0.5 + Math.random() * (1.4 - W.diff.t * 0.45)
     if (p.burst <= 0) p.burst = 3
     W.shoot(p, p.weapon, to, d)
   }

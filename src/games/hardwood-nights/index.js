@@ -1,0 +1,433 @@
+// Hardwood Nights: five on five basketball. This file runs the menus and the match around sim.js and view.js.
+import { TEAMS, teamById, roster, seeded, CALLS } from './data.js'
+import { Sim, TUNING, tuning, IDLE } from './sim.js'
+import { View } from './view.js'
+import { createHud } from './hud.js'
+import { createScreens, TRAIN_STEP, TRAIN_MAX } from './screens.js'
+import { createSound } from './sound.js'
+import { newSeason, nextGame, finishGame, simulate } from './season.js'
+import { el } from './dom.js'
+import { CSS } from './style.js'
+
+const newCareer = () => ({ games: 0, wins: 0, points: 0, threes: 0, dunks: 0, assists: 0, steals: 0, blocks: 0, perfect: 0, bestPoints: 0, bestMargin: 0, streak: 0, bestStreak: 0, titles: 0, seasons: 0, hardWins: 0 })
+const newSave = () => ({ career: newCareer(), season: null, resume: null, quick: { home: 'beacons', away: 'forge', quarter: 2 } })
+
+const controls = {
+  sets: {
+    play: {
+      actions: {
+        shoot: { keys: ['KeyJ', 'Space'], pad: ['X'], label: 'Shoot or block' },
+        pass: { keys: ['KeyK'], pad: ['A'], label: 'Pass or switch' },
+        move: { keys: ['KeyL'], pad: ['B'], label: 'Move or steal' },
+        turbo: { keys: ['ShiftLeft', 'ShiftRight'], pad: ['RT', 'RB'], label: 'Turbo' },
+      },
+      axes: {
+        moveX: { neg: ['ArrowLeft', 'KeyA'], pos: ['ArrowRight', 'KeyD'], pad: 'LX', label: 'Left and right' },
+        moveY: { neg: ['ArrowUp', 'KeyW'], pos: ['ArrowDown', 'KeyS'], pad: 'LY', label: 'Up and down' },
+      },
+      touch: {
+        left: { type: 'stick', x: 'moveX', y: 'moveY' },
+        right: [
+          { action: 'shoot', label: 'Shoot', size: 'l' },
+          { action: 'pass', label: 'Pass' },
+          { action: 'move', label: 'Move' },
+          { action: 'turbo', label: 'Turbo', size: 's' },
+        ],
+      },
+    },
+    menu: { ui: true },
+  },
+  start: 'menu',
+}
+
+async function create(ctx) {
+  const style = document.createElement('style'); style.textContent = CSS
+  const root = el('div.hn-root')
+  ctx.ui.append(style, root)
+
+  const save = ctx.save.data
+  for (const [k, v] of Object.entries(newSave())) if (save[k] === undefined) save[k] = v
+  for (const [k, v] of Object.entries(newCareer())) if (save.career[k] === undefined) save.career[k] = v
+
+  const view = new View(ctx)
+  const hud = createHud(root)
+  const sound = createSound(ctx.audio)
+
+  let sim = null, match = null      // the game in progress
+  let mode = 'menu'                 // menu | game
+  let five = [], fiveTeam = ''
+  let seasonPick = { team: save.quick.home, rounds: 1, quarter: save.quick.quarter }
+  let trainee = null
+  let held = false                  // shoot was down when play started: wait for it to be let go
+  let restIn = 0, bounce = {}, squeak = 0, lastTick = 0, excite = 0
+  const hintsSeen = { offence: 0, defence: 0 }
+
+  const screens = createScreens(root, {
+    sound: n => ctx.audio.play(n),
+    device: () => ctx.input.device,
+    go: name => go(name),
+    resume: () => resume(),
+    exit: () => ctx.exit(),
+  })
+
+  /** The arena behind the menus, with one team's starting five waiting on the floor. */
+  function lineUp(teamId) {
+    if (fiveTeam === teamId) return
+    fiveTeam = teamId
+    const team = teamById(teamId)
+    view.setMatch(team, TEAMS.find(t => t.id !== teamId))
+    view.resize(ctx.view)
+    five = roster(teamId, save.season && save.season.team === teamId ? save.season.boosts : null).slice(0, 5).map((def, i) => ({
+      def, team: 0, x: 0.6 + i * 1.5, z: 2.6 - (i % 2) * 1.3, y: 0, vx: 0, vz: 0, face: Math.PI / 2 + (i - 2) * 0.12, act: null, t: 0, dur: 1,
+    }))
+    view.arena.paint([0, 0], '1st', '0:00')
+  }
+
+  // ---- menus
+  function toMenu() {
+    mode = 'menu'; sim = null; match = null
+    ctx.setControls('menu')
+    hud.show(false)
+    sound.crowd(0.02); sound.menuMusic(true)
+    fiveTeam = ''
+    lineUp(save.season ? save.season.team : save.quick.home)
+  }
+
+  function go(name) {
+    if (name === 'title') { lineUp(save.season ? save.season.team : save.quick.home); return screens.title(save) }
+    if (name === 'help') return screens.help(() => go('title'))
+    if (name === 'quick') {
+      return screens.quick(save.quick, change => {
+        Object.assign(save.quick, change)
+        if (save.quick.away === save.quick.home) save.quick.away = TEAMS.find(t => t.id !== save.quick.home).id
+        lineUp(save.quick.home)
+      }, () => guard(() => startMatch({ mode: 'quick', home: save.quick.home, away: save.quick.away, quarter: save.quick.quarter })), () => go('title'))
+    }
+    if (name === 'season') {
+      if (!save.season) {
+        lineUp(seasonPick.team)
+        return screens.newSeason(seasonPick, change => { Object.assign(seasonPick, change); lineUp(seasonPick.team) }, () => {
+          save.season = newSeason(seasonPick.team, seasonPick.rounds)
+          save.quick.quarter = seasonPick.quarter
+          ctx.save.commit()
+          go('season')
+        }, () => go('title'))
+      }
+      const s = save.season
+      lineUp(s.team)
+      return screens.season(s, save.quick.quarter, {
+        play: () => guard(() => {
+          const [home, away] = nextGame(s)
+          // You always attack left to right; "home" decides whose building it is.
+          startMatch({ mode: 'season', home: s.team, away: home === s.team ? away : home, quarter: save.quick.quarter, away_game: home !== s.team })
+        }),
+        length: m => { save.quick.quarter = m; go('season') },
+        sim: () => guard(() => {
+          const [a, b] = nextGame(s)
+          let [x, y] = simulate(a, b, seeded(Date.now() % 100000), s.boosts)
+          if (a !== s.team) [x, y] = [y, x]
+          finishGame(s, [x, y])
+          award(s)
+          ctx.toast(`Final score ${x} to ${y}`)
+          ctx.save.commit()
+          go('season')
+        }),
+        train: () => go('training'),
+        leaders: () => screens.leaders(s, () => go('season')),
+        another: () => {
+          const next = newSeason(s.team, s.rounds)
+          next.boosts = s.boosts; next.points = s.points; next.year = s.year + 1
+          save.season = next
+          ctx.save.commit()
+          go('season')
+        },
+        quit: () => confirm('End this season?', 'Your table and training are cleared. Career records stay.', () => { save.season = null; if (save.resume && save.resume.mode === 'season') save.resume = null; ctx.save.commit(); go('title') }, () => go('season')),
+        back: () => go('title'),
+      })
+    }
+    if (name === 'training') {
+      const s = save.season
+      return screens.training(s, trainee, id => { trainee = id; go('training') }, (id, key) => {
+        const boost = s.boosts[id] || (s.boosts[id] = {})
+        if (s.points < 1 || (boost[key] || 0) >= TRAIN_MAX) return
+        boost[key] = (boost[key] || 0) + TRAIN_STEP
+        s.points--
+        ctx.audio.play('coin')
+        ctx.save.commit()
+        go('training')
+      }, () => go('season'))
+    }
+  }
+
+  function confirm(title, body, yes, no) {
+    screens.clear()
+    const box = el('div.hn-screen.hit', el('h2', title), el('p', body))
+    const b = (label, run) => { const e = el('button.hit', label); e.type = 'button'; e.onclick = () => { box.remove(); ctx.audio.play('click'); run() }; return e }
+    const cancel = b('Cancel', no)
+    box.append(el('div.hn-row', cancel, b('Yes', yes)))
+    root.append(box)
+    if (ctx.input.device !== 'touch') cancel.focus()
+  }
+
+  /** Starting something new would throw away an unfinished game. */
+  function guard(run) {
+    if (!save.resume) return run()
+    confirm('Leave your unfinished game?', 'It will be thrown away.', () => { save.resume = null; ctx.save.commit(); run() }, () => go('title'))
+  }
+
+  // ---- the match
+  function tune() {
+    const d = ctx.difficulty
+    // The shell's blend updates by itself when the difficulty is changed during a game.
+    if (d.mix) return d.mix(TUNING)
+    return tuning(d.level / 2)
+  }
+
+  function makeSim({ home, away, quarter, mode: kind }) {
+    const boosts = kind === 'season' && save.season ? save.season.boosts : null
+    const teams = [home, away].map(id => ({ ...teamById(id), roster: roster(id, boosts) }))
+    return new Sim({ teams, quarterSec: quarter * 60, tune: tune(), human: 0 })
+  }
+
+  function startMatch(setup, snap) {
+    screens.clear()
+    match = setup
+    fiveTeam = ''
+    const arenaTeam = setup.away_game ? teamById(setup.away) : teamById(setup.home)
+    sim = makeSim(setup)
+    view.setMatch(teamById(setup.home), teamById(setup.away))
+    if (arenaTeam.id !== setup.home) view.setVenue(arenaTeam)
+    view.resize(ctx.view)
+    hud.teams(sim.teams[0], sim.teams[1])
+    if (snap) sim.restore(snap)
+    play()
+    if (sim.phase === 'break') rest()
+    else hud.big(snap ? 'PLAY ON' : 'TIP OFF', arenaTeam.arena)
+  }
+
+  function play() {
+    mode = 'game'
+    screens.clear()
+    ctx.setControls('play')
+    sound.menuMusic(false)
+    hud.show(true)
+    held = true
+  }
+
+  function resume() {
+    const r = save.resume
+    if (!r) return go('title')
+    startMatch(r, r.snap)
+  }
+
+  const keep = () => { if (sim && sim.phase !== 'over' && sim.phase !== 'tip') save.resume = { mode: match.mode, home: match.home, away: match.away, quarter: match.quarter, away_game: !!match.away_game, snap: sim.snapshot() } }
+
+  function rest() {
+    mode = 'menu'
+    ctx.setControls('menu')
+    hud.show(false)
+    keep(); ctx.save.commit()
+    screens.rest(sim, sim.teams, {
+      next: () => { sim.nextQuarter(); play() },
+      subs: () => subs(rest),
+      quit: () => { keep(); ctx.save.commit(); toMenu(); go('title') },
+    })
+  }
+
+  function subs(done) {
+    const state = { pick: null, on: false }
+    const draw = () => screens.subs(sim, 0, state, {
+      pick: (p, onCourt) => {
+        if (!state.pick || state.on === onCourt) { state.pick = state.pick === p ? null : p; state.on = onCourt } else {
+          sim.requestSub(state.on ? state.pick : p, state.on ? p : state.pick)
+          state.pick = null
+        }
+        draw()
+      },
+      auto: () => { sim.autoSub = !sim.autoSub; draw() },
+      done,
+    })
+    mode = 'menu'
+    ctx.setControls('menu')
+    hud.show(false)
+    draw()
+  }
+
+  /** Titles are counted once, when the season is decided. */
+  function award(s) {
+    if (s.champion && !s.counted) {
+      s.counted = true
+      save.career.seasons++
+      if (s.champion === s.team) save.career.titles++
+    }
+  }
+
+  function finish() {
+    const c = save.career, mine = sim.score[0], theirs = sim.score[1], won = mine > theirs
+    const sum = k => sim.all[0].reduce((n, p) => n + p.stats[k], 0)
+    c.games++; c.points += mine
+    c.threes += sum('tpm'); c.assists += sum('ast'); c.steals += sum('stl'); c.blocks += sum('blk')
+    c.bestPoints = Math.max(c.bestPoints, ...sim.all[0].map(p => p.stats.pts))
+    if (won) {
+      c.wins++; c.streak++
+      c.bestMargin = Math.max(c.bestMargin, mine - theirs)
+      c.bestStreak = Math.max(c.bestStreak, c.streak)
+      if (ctx.difficulty.level > 0) c.hardWins++
+    } else c.streak = 0
+    let note = ''
+    const s = save.season
+    if (match.mode === 'season' && s) {
+      const before = s.points
+      finishGame(s, [mine, theirs], sim.all[0].filter(p => p.stats.sec > 0).map(p => ({ id: p.def.id, ...p.stats })))
+      award(s)
+      note = s.champion === s.team ? 'You are the Northline champions!' : `You earned ${s.points - before} training point${s.points - before > 1 ? 's' : ''}.`
+    }
+    save.resume = null
+    ctx.save.commit()
+    mode = 'menu'
+    ctx.setControls('menu')
+    hud.show(false)
+    ctx.audio.play(won ? 'win' : 'lose')
+    const after = match.mode
+    screens.result(sim, sim.teams, note, () => { toMenu(); go(after === 'season' && save.season ? 'season' : 'title') })
+  }
+
+  // ---- what the game sounds and reads like
+  const line = (kind, p) => {
+    const list = CALLS[kind], text = list[Math.floor(Math.random() * list.length)]
+    hud.say(text.replace('%s', p ? p.def.last : '').replace('%t', p ? sim.teams[p.team].name : ''))
+  }
+  const pan = p => Math.max(-0.7, Math.min(0.7, (p.x - view.cam.x) / 10))
+
+  function hear(e) {
+    view.event(e, sim)
+    const p = e.p, mine = p && p.team === 0
+    switch (e.type) {
+      case 'dribble': sound.dribble(pan(p)); break
+      case 'bounce': sound.dribble(0); break
+      case 'whistle': sound.whistle(); break
+      case 'catch': sound.catch(); break
+      case 'move': sound.squeak(pan(p)); sound.squeak(pan(p)); break
+      case 'land': if (Math.random() < 0.4) sound.squeak(pan(p)); break
+      case 'rim': sound.rim(Math.min(1.3, e.speed / 4)); break
+      case 'score': {
+        excite = mine ? 1 : 0.4
+        if (e.kind === 'dunk') { sound.slam(); hud.big('SLAM!', `${p.def.first} ${p.def.last}`, sim.teams[p.team].main); line(e.andOne ? 'andone' : 'dunk', p) }
+        else {
+          sound.swish()
+          if (e.buzzer) { hud.big('BUZZER BEATER!', '', sim.teams[p.team].main); line('buzzer', p) }
+          else if (e.points === 3) { hud.big('THREE!', `${p.def.first} ${p.def.last}`, sim.teams[p.team].main); line('three', p) }
+          else line(e.andOne ? 'andone' : e.kind === 'layup' ? 'layup' : e.perfect ? 'swish' : 'bucket', p)
+        }
+        if (mine) { sound.organ([392, 494, 587, 784]); if (e.kind === 'dunk') { save.career.dunks++; ctx.input.rumble(0.9, 200) } if (e.perfect) save.career.perfect++ }
+        break
+      }
+      case 'shot': if (e.perfect && mine) sound.green(); break
+      case 'miss': if (Math.random() < 0.6) line('miss', p); break
+      case 'block': sound.block(); hud.big('BLOCKED!', `${p.def.first} ${p.def.last}`, sim.teams[p.team].main); line('block', p); excite = 0.8; if (mine) ctx.input.rumble(0.7, 120); break
+      case 'steal': sound.catch(); line('steal', p); excite = mine ? 0.7 : 0.3; if (mine) { hud.big('STEAL!', '', sim.teams[0].main); ctx.input.rumble(0.4, 80) } break
+      case 'foul': sound.whistle(); line('foul', p); break
+      case 'fouledout': ctx.toast(`${p.def.last} has fouled out`); break
+      case 'clock': sound.buzzer(); line('clock', p); break
+      case 'oob': sound.whistle(); line('oob'); break
+      case 'run': if (CALLS.run) hud.say(CALLS.run[0].replace('%t', sim.teams[e.team].name)); break
+      case 'sub': if (e.inP.team === 0) hud.say(`${e.inP.def.last} in for ${e.outP.def.last}`); break
+      case 'horn': sound.buzzer(); break
+      case 'final': sound.buzzer(); break
+      case 'ftmade': sound.swish(); break
+    }
+  }
+
+  function hints(s) {
+    if (s.phase === 'ft') return s.ft.p.team === 0 && s.ft.stage === 'set' ? 'Free throw: hold Shoot, let go in the green' : ''
+    if (s.phase !== 'live' || ctx.input.device !== 'touch' && ctx.input.device !== 'keys') return ''
+    const keys = ctx.input.device === 'keys'
+    if (s.possession === 0) return hintsSeen.offence < 25 ? (keys ? 'J shoot (hold), K pass, L move, Shift turbo' : 'Hold Shoot, let go in the green') : ''
+    return hintsSeen.defence < 25 ? (keys ? 'Defence: J block, K switch, L steal' : 'Defence: Shoot blocks, Pass switches, Move steals') : ''
+  }
+
+  function inputs() {
+    const i = ctx.input
+    const down = i.down('shoot')
+    if (held && !down) held = false
+    return {
+      x: i.axis('moveX'), z: i.axis('moveY'), turbo: i.down('turbo'),
+      shootDown: down && !held, shootPressed: i.pressed('shoot') && !held, pass: i.pressed('pass'), move: i.pressed('move'),
+    }
+  }
+
+  function passHint(input) {
+    const p = sim.controlled
+    view.passHint = p && sim.ball.holder === p && sim.phase === 'live' ? sim.passTarget(p, input) : null
+  }
+
+  toMenu()
+  screens.title(save)
+
+  return {
+    update(dt) {
+      if (mode !== 'game' || !sim) return
+      const input = sim.human == null ? IDLE : inputs()
+      // Difficulty can be changed from the pause screen.
+      if (!ctx.difficulty.mix) sim.tune = tune()
+      sim.step(dt, input)
+      passHint(input)
+      if (sim.phase === 'live') hintsSeen[sim.possession === 0 ? 'offence' : 'defence'] += dt
+      for (const e of sim.events.splice(0)) hear(e)
+      // Sneakers on hard changes of direction.
+      squeak -= dt
+      const c = sim.controlled
+      if (c && squeak <= 0 && c.want && c.y === 0 && Math.hypot(c.vx, c.vz) > 3 && c.vx * c.want.x + c.vz * c.want.z < 0.4) { sound.squeak(pan(c)); squeak = 0.3 }
+      const sc = Math.ceil(sim.shotClock)
+      if (sim.phase === 'live' && sim.possession === 0 && sc <= 4 && sc > 0 && sc !== lastTick) { sound.tick(); lastTick = sc }
+      if (sim.phase === 'over' || sim.phase === 'break') {
+        restIn = restIn || 2.2
+        restIn -= dt
+        if (restIn <= 0) { restIn = 0; sim.phase === 'over' ? finish() : rest() }
+      }
+    },
+    render(alpha, dt) {
+      const playing = mode === 'game'
+      view.render(sim, playing ? alpha : 0, dt, { menu: !sim, five })
+      if (!sim) return
+      if (playing) {
+        excite = Math.max(0, excite - dt * 0.5)
+        const close = sim.quarter >= 4 && sim.clock < 30 && Math.abs(sim.score[0] - sim.score[1]) < 5 ? 0.04 : 0
+        sound.crowd(0.035 + close + excite * 0.14)
+        hud.update(sim, view, ctx.view, dt, hints)
+      }
+      const stamp = `${sim.score[0]}-${sim.score[1]}-${sim.quarter}-${Math.ceil(sim.clock)}`
+      if (stamp !== bounce.stamp) {
+        bounce.stamp = stamp
+        const s = Math.ceil(sim.clock)
+        view.arena.paint(sim.score, sim.quarter > 4 ? 'OT' : `Q${sim.quarter}`, `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`)
+      }
+    },
+    resize(v) { view.resize(v) },
+    setQuality(q) { view.setQuality(q) },
+    pause() { sound.crowd(0) },
+    beforeSave() { if (sim && match) keep() },
+    pauseItems() {
+      if (mode !== 'game' || !sim) return []
+      return [
+        { label: 'Substitutions', run: () => subs(play) },
+        { label: 'Finish later', run: () => { keep(); ctx.save.commit(); toMenu(); go('title') } },
+        { label: 'Give up this game', run: () => { save.resume = null; save.career.streak = 0; if (match.mode === 'season' && save.season) { finishGame(save.season, [0, 20]); award(save.season) } ctx.save.commit(); const m = match.mode; toMenu(); go(m === 'season' && save.season ? 'season' : 'title') } },
+      ]
+    },
+    destroy() { sound.destroy(); view.dispose(); root.remove(); style.remove() },
+    debug: () => ({ sim, view, mode, screens, startMatch }),
+  }
+}
+
+export default {
+  id: 'hardwood-nights',
+  saveVersion: 1,
+  newSave,
+  describe(d) {
+    const c = d.career || {}, s = d.season
+    return s ? `${teamById(s.team).name}, ${s.champion ? 'season over' : s.phase === 'league' ? `week ${s.week + 1}` : 'playoffs'}, ${c.wins || 0} wins` : `${c.wins || 0} wins from ${c.games || 0} games`
+  },
+  controls,
+  create,
+}

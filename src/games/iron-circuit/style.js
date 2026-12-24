@@ -57,10 +57,10 @@ export const CSS = `
 .ic-stats{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:12px;align-items:center;max-width:220px}
 .ic-stats i{height:7px;background:rgba(255,255,255,.18);border-radius:4px;overflow:hidden}
 .ic-stats i b{display:block;height:100%;background:var(--c)}
-.ic-screen .ic-swatch{min-height:34px;padding:4px 12px;font-size:12px}
+.ic-screen .ic-swatch{min-height:38px;padding:4px 12px;font-size:12px}
 .ic-table{border-collapse:collapse;font-size:13px;flex:1 1 300px;width:0;align-self:flex-start}
 .ic-table td{padding:3px 14px 3px 0;border-bottom:1px solid rgba(255,255,255,.14);vertical-align:top}
 .ic-screen.wide>*{max-width:760px}
 .ic-screen.wide{background:rgba(12,6,28,.93)}
-@media (max-height:430px){.ic-screen{gap:6px}.ic-screen p{font-size:12.5px}.ic-screen button{min-height:38px;padding:5px 12px}}
+@media (max-height:430px){.ic-screen{gap:5px;padding-top:calc(8px + var(--st,0px));padding-bottom:calc(6px + var(--sb,0px))}.ic-row{gap:6px}.ic-stats{font-size:11px;gap:0 8px;grid-template-columns:repeat(3,auto 1fr);max-width:none}.ic-screen p{font-size:12.5px}.ic-screen button{min-height:38px;padding:5px 12px}.ic-screen .ic-swatch{min-height:36px;padding:3px 8px;font-size:11px}.ic-screen:not(.wide)>.ic-row{max-width:min(560px,80%)}}
 `

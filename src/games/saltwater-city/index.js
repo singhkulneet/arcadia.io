@@ -66,10 +66,12 @@ const CONTROLS = {
 
 const newSave = () => ({
   story: 0, money: 150, weapons: { fist: 1 }, weapon: 'fist', outfit: 'street', outfits: ['street'], armor: 0,
-  props: [], turf: [], races: [], conches: [], hour: 17.3, at: null, ending: null, taxi: 0, repo: 0, stats: { down: 0, wrecks: 0, deaths: 0 },
+  view: 'north', props: [], turf: [], races: [], conches: [], hour: 17.3, at: null, ending: null, taxi: 0, repo: 0, stats: { down: 0, wrecks: 0, deaths: 0 },
 })
 
 const HEAT = [0, 8, 30, 75, 150, 270] // heat needed for each star
+const POINTS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west']
+const compass = (x, z, to) => POINTS[(Math.round(Math.atan2(to.x - x, z - to.z) / (Math.PI / 4)) + 8) % 8]
 
 async function create(ctx) {
   const map = buildMap()
@@ -86,7 +88,8 @@ async function create(ctx) {
   const save = ctx.save.data
   const def = newSave()
   for (const k in def) if (save[k] === undefined) save[k] = def[k]
-  const level = ctx.difficulty.level
+  let level = ctx.difficulty.level
+  ctx.difficulty.onChange(d => { level = d.level })
 
   // Markers: glowing columns for jobs and the objective, and floating pickups.
   const beamGeo = new THREE.CylinderGeometry(1.1, 1.1, 6, 20, 1, true).translate(0, 3, 0)
@@ -105,6 +108,17 @@ async function create(ctx) {
   for (let i = 0; i < 60; i++) gems.setColorAt(i, gemColor.set(0xffffff))
   scene.add(gems)
   const GEM = { cash: 0x5cf07a, health: 0xff4d6a, armor: 0x55a8ff, ammo: 0xffc040, conch: 0xff9ad5 }
+
+  // Arrows painted on the road, leading to wherever you're headed.
+  const arrowShape = new THREE.Shape()
+  ;[[0, 1.5], [1.4, -0.4], [0.75, -0.4], [0, 0.6], [-0.75, -0.4], [-1.4, -0.4]].forEach(([x, y], i) => (i ? arrowShape.lineTo(x, y) : arrowShape.moveTo(x, y)))
+  const arrows = new THREE.InstancedMesh(new THREE.ShapeGeometry(arrowShape).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffd93a, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide, fog: false }), 16)
+  arrows.frustumCulled = false; arrows.count = 0
+  scene.add(arrows)
+
+  // A ring at your feet, so you can find yourself from above.
+  const halo = new THREE.Mesh(new THREE.RingGeometry(0.62, 0.82, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x7ff6ff, transparent: true, opacity: 0.9, depthWrite: false, fog: false }))
+  halo.visible = false; scene.add(halo)
 
   // Police helicopter.
   const heli = new THREE.Group()
@@ -130,6 +144,13 @@ async function create(ctx) {
     ctx, map, fx, sites, diff: ctx.difficulty, player, cars: [], people: [], pickups: [], rockets: [],
     time: 0, hour: save.hour, wanted: 0, heat: 0, unseen: 0, waypoint: null,
     you: () => (player.car ? player.car : player),
+  }
+  W.north = () => save.view === 'north'
+  W.toggleView = () => {
+    save.view = W.north() ? 'follow' : 'north'
+    cam.free = 0; cam.pitch = 0.22
+    ctx.toast(W.north() ? 'Camera: north stays at the top' : 'Camera: follows you')
+    ctx.save.commit()
   }
   const ui = createUI(W, ctx.ui)
   const missions = createMissions(W)
@@ -174,7 +195,7 @@ async function create(ctx) {
   function crime(amount, x, z, always = false) {
     const seen = always || W.wanted > 0 || W.people.some(p => !p.dead && (p.kind === 'cop' ? dist(p.x, p.z, x, z) < 60 : p.kind === 'ped' && dist(p.x, p.z, x, z) < 28)) || W.cars.some(c => c.mode === 'police' && dist(c.x, c.z, x, z) < 70)
     if (!seen) return
-    W.heat += amount * [0.6, 1, 1.35][level]
+    W.heat += amount * ctx.difficulty.mix([0.6, 1, 1.35])
     W.unseen = 0
     let n = 0
     while (n < 5 && W.heat >= HEAT[n + 1]) n++
@@ -198,7 +219,7 @@ async function create(ctx) {
 
   function damagePlayer(amount) {
     if (down) return
-    amount *= [0.4, 0.75, 1.1][level]
+    amount *= ctx.difficulty.mix([0.4, 0.75, 1.1])
     const soak = Math.min(player.armor, amount * 0.75)
     player.armor -= soak
     player.hp -= amount - soak
@@ -246,7 +267,7 @@ async function create(ctx) {
     const mine = car === player.car
     if (force > 7) {
       let dmg = (force - 7) * 1.5
-      if (mine) dmg *= [0.35, 0.7, 1][level]
+      if (mine) dmg *= ctx.difficulty.mix([0.35, 0.7, 1])
       damageCar(car, dmg, mine || other === player.car)
       fx.spark(x, 0.7, z, Math.min(14, force))
     }
@@ -306,9 +327,13 @@ async function create(ctx) {
   // ---- shooting ----
   const HOSTILE = p => p.kind === 'foe' || (p.kind === 'cop' && W.wanted > 0)
 
+  /** The way an attack goes when there is nothing to lock on to. */
+  const aimDir = () => (!W.north() ? cam.yaw : player.car ? player.car.h : player.h)
+
   /** Picks what the player most likely means to hit near a heading. */
   function findTarget(heading, range, from) {
-    const cone = [0.62, 0.34, 0.15][level], me = from || W.you()
+    // with a fixed camera you can't aim by looking, so the lock is wider
+    const cone = ctx.difficulty.mix([0.62, 0.34, 0.15]) * (W.north() ? 2.4 : 1), me = from || W.you()
     let best = null, score = 1e9
     const consider = (o, limit, bias) => {
       const d = dist(me.x, me.z, o.x, o.z)
@@ -332,7 +357,7 @@ async function create(ctx) {
       if (t < 0 || t > best) return -1
       return Math.abs((ox - x) * dz - (oz - z) * dx) < r ? t : -1
     }
-    for (const p of W.people) if (!p.dead && p !== ignore) { const t = test(p.x, p.z, [0.75, 0.55, 0.45][level]); if (t >= 0) { best = t; person = p; car = null } }
+    for (const p of W.people) if (!p.dead && p !== ignore) { const t = test(p.x, p.z, ctx.difficulty.mix([0.75, 0.55, 0.45])); if (t >= 0) { best = t; person = p; car = null } }
     for (const c of W.cars) if (c !== ignore && !c.dead) {
       const fx_ = Math.sin(c.h) * c.spec.len * 0.27, fz_ = Math.cos(c.h) * c.spec.len * 0.27
       for (const k of [-1, 0, 1]) { const t = test(c.x + fx_ * k, c.z + fz_ * k, c.spec.wid * 0.55); if (t >= 0) { best = t; car = c; person = null } }
@@ -352,7 +377,7 @@ async function create(ctx) {
     const mx = p.x + Math.sin(heading) * 0.8, mz = p.z + Math.cos(heading) * 0.8
     fx.muzzle(mx, 1.35, mz)
     if (dist(p.x, p.z, me.x, me.z) < 50) gunSound(id)
-    const acc = [0.3, 0.48, 0.64][level] * clamp(1.25 - d / w.range, 0.3, 1) * (player.car ? 0.8 : player.moving > 1 ? 0.65 : 1)
+    const acc = ctx.difficulty.mix([0.3, 0.48, 0.64]) * clamp(1.25 - d / w.range, 0.3, 1) * (player.car ? 0.8 : player.moving > 1 ? 0.65 : 1)
     const hit = Math.random() < acc
     const miss = hit ? 0 : (Math.random() < 0.5 ? -1 : 1) * (0.6 + Math.random())
     const tx = me.x + Math.cos(heading) * miss, tz = me.z - Math.sin(heading) * miss
@@ -372,7 +397,7 @@ async function create(ctx) {
       const d = dist(p.x, p.z, o.x, o.z)
       if (d > w.range + 0.4 || Math.abs(wrap(Math.atan2(o.x - p.x, o.z - p.z) - p.h)) > 1.1) continue
       const ux = (o.x - p.x) / (d || 1), uz = (o.z - p.z) / (d || 1)
-      damagePerson(o, w.dmg * (mine ? [1.6, 1.15, 1][level] : 0.55), ux, uz, mine)
+      damagePerson(o, w.dmg * (mine ? ctx.difficulty.mix([1.6, 1.15, 1]) : 0.55), ux, uz, mine)
       if (!o.dead && id === 'bat' && mine) { o.down = 1; o.vx = ux * 4; o.vz = uz * 4 } else if (!o.dead) { o.x += ux * 0.3; o.z += uz * 0.3 }
       hit = true
       if (mine) break
@@ -388,7 +413,7 @@ async function create(ctx) {
     if (!id) return hint('nogun', 'You need a pistol or SMG to shoot from a car. Ram them instead.')
     const w = WEAPONS[id]
     if (w.melee) {
-      const t = findTarget(cam.yaw, 3.5)
+      const t = findTarget(aimDir(), 3.5)
       if (t && t.kind) player.h = Math.atan2(t.x - player.x, t.z - player.z)
       player.punch = 1; player.cool = w.rate
       ctx.audio.play('whoosh', { volume: 0.3 })
@@ -398,8 +423,8 @@ async function create(ctx) {
     save.weapons[id]--
     player.cool = w.rate
     const me = W.you()
-    const target = findTarget(cam.yaw, w.range)
-    let heading = cam.yaw
+    const target = findTarget(aimDir(), w.range)
+    let heading = aimDir()
     if (target) heading = Math.atan2(target.x - me.x, target.z - me.z)
     if (!inCar) { player.h = heading; player.aimT = 1.2 }
     const reach = inCar ? 2.4 : 0.9
@@ -412,10 +437,10 @@ async function create(ctx) {
       W.rockets.push({ x: mx, z: mz, h: heading, t: w.range / 45 })
     } else {
       for (let k = 0; k < (w.pellets || 1); k++) {
-        const a = heading + (Math.random() - 0.5) * 2 * w.spread * [0.5, 0.8, 1][level]
+        const a = heading + (Math.random() - 0.5) * 2 * w.spread * ctx.difficulty.mix([0.5, 0.8, 1])
         const r = hitscan(mx, mz, a, w.range, inCar || player)
         fx.tracer(mx, 1.35, mz, r.x, 1.15, r.z)
-        const dmg = w.dmg * [1.35, 1.1, 1][level]
+        const dmg = w.dmg * ctx.difficulty.mix([1.35, 1.1, 1])
         if (r.person) damagePerson(r.person, dmg, Math.sin(a), Math.cos(a), true)
         else if (r.car) { damageCar(r.car, dmg * 0.55, true); fx.spark(r.x, 1, r.z, 4); if (r.car.mode === 'parked') crime(0.5, r.x, r.z) }
         else if (r.d < w.range) fx.spark(r.x, 1.2, r.z, 3)
@@ -489,7 +514,7 @@ async function create(ctx) {
   function respawn() {
     const busted = down.title === 'BUSTED'
     down = null
-    const fee = Math.min([500, 2500, 8000][level], Math.round(save.money * [0.05, 0.1, 0.18][level]))
+    const fee = Math.min(ctx.difficulty.mix([500, 2500, 8000]), Math.round(save.money * ctx.difficulty.mix([0.05, 0.1, 0.18])))
     save.money -= fee
     save.stats.deaths++
     if (busted && level === 2) for (const id in save.weapons) if (WEAPONS[id].ammo) save.weapons[id] = 0
@@ -574,7 +599,7 @@ async function create(ctx) {
         let b
         do b = pick(map.blocks); while (dist(b.x0, b.z0, car.x, car.z) < 250)
         const d = dist(car.x, car.z, roadX(b.i) + BLOCK / 2, roadZ(b.j + 1))
-        fare = { x: roadX(b.i) + BLOCK / 2, z: roadZ(b.j + 1) - 3.4, stage: 'drop', pay: Math.round(d * 0.8), t: d / [8, 11, 14][level] + 15 }
+        fare = { x: roadX(b.i) + BLOCK / 2, z: roadZ(b.j + 1) - 3.4, stage: 'drop', pay: Math.round(d * 0.8), t: d / ctx.difficulty.mix([8, 11, 14]) + 15 }
         ui.say([['Passenger', pick(['Just drive. If anyone asks, I’ve been in this cab since noon.', 'Airport. There is no airport? Then somewhere with drinks.', 'My ex lives there. Slow down as we pass. No, faster.', 'I’m a life coach. Please don’t look at my life.'])]])
       } else {
         const pay = Math.round((fare.pay + Math.max(0, fare.t) * 3) * ctx.difficulty.reward)
@@ -589,7 +614,7 @@ async function create(ctx) {
 
   Object.assign(W, {
     alert, shoot, melee, crash, disturb, setWanted, crime, give, checkpoint, teleport, reset, enter, panelOpened, panelClosed,
-    arrest: dt => { if (!player.car && !down) { bust += dt * 2; if (bust > [2.6, 1.6, 1][level]) die('BUSTED') } },
+    arrest: dt => { if (!player.car && !down) { bust += dt * 2; if (bust > ctx.difficulty.mix([2.6, 1.6, 1])) die('BUSTED') } },
     markDirty: () => { dirty = true },
     say: lines => ui.say(lines),
     cutscene: (title, lines, done) => ui.cutscene(title, lines, done),
@@ -600,7 +625,7 @@ async function create(ctx) {
     objective() {
       if (missions.active) return missions.target() || W.waypoint
       if (fare) return fare
-      return W.waypoint
+      return W.waypoint || missions.markers().find(m => m.kind === 'story') || null
     },
   })
 
@@ -646,19 +671,19 @@ async function create(ctx) {
     if (sightT <= 0) {
       sightT = 0.5
       let seen = W.people.some(p => p.kind === 'cop' && !p.dead && dist(p.x, p.z, me.x, me.z) < 55 && map.sees(p.x, p.z, me.x, me.z)) ||
-        W.cars.some(c => c.mode === 'police' && !c.dead && dist(c.x, c.z, me.x, me.z) < [45, 65, 80][level] && map.sees(c.x, c.z, me.x, me.z))
+        W.cars.some(c => c.mode === 'police' && !c.dead && dist(c.x, c.z, me.x, me.z) < ctx.difficulty.mix([45, 65, 80]) && map.sees(c.x, c.z, me.x, me.z))
       if (heli.visible && dist(heli.position.x, heli.position.z, me.x, me.z) < 30) {
         let cover = false
         map.near(me.x, me.z, 5, b => { if (b.h > 5 && Math.hypot(me.x - clamp(me.x, b.x0, b.x1), me.z - clamp(me.z, b.z0, b.z1)) < 4.5) cover = true })
         if (!cover) seen = true
       }
       W.unseen = seen ? 0 : W.unseen + 0.5
-      const patience = [10, 14, 20][level] + stars * [2, 3, 4][level]
+      const patience = ctx.difficulty.mix([10, 14, 20]) + stars * ctx.difficulty.mix([2, 3, 4])
       if (W.unseen >= patience) { setWanted(0); ctx.audio.play('confirm'); ctx.toast('You lost them'); if (!missions.active) checkpoint() }
     }
     policeT -= dt
     if (policeT > 0 || !W.wanted) return
-    policeT = [4, 2.5, 1.8][level]
+    policeT = ctx.difficulty.mix([4, 2.5, 1.8])
     const cars = W.cars.filter(c => c.mode === 'police' && !c.dead).length
     const limit = Math.max(1, [0, 1, 2, 3, 4, 5][W.wanted] - (level === 0 ? 1 : 0))
     if (cars < limit) {
@@ -689,7 +714,7 @@ async function create(ctx) {
       } else if (c.mode === 'traffic') updateTraffic(c, dt, W)
       else if (c.mode === 'police') {
         const d = dist(c.x, c.z, me.x, me.z), onFoot = !player.car
-        driveTo(c, me.x, me.z, dt, W, { speed: c.spec.top * [0.66, 0.82, 0.95][level], stopAt: onFoot ? 9 : 0 })
+        driveTo(c, me.x, me.z, dt, W, { speed: c.spec.top * ctx.difficulty.mix([0.66, 0.82, 0.95]), stopAt: onFoot ? 9 : 0 })
         hitWalls(c, W)
         const slow = !onFoot && Math.abs(player.car.speed) < 3
         if (c.crew > 0 && d < 16 && (onFoot || slow) && Math.abs(c.speed) < 4 && W.people.length < 52) {
@@ -863,10 +888,13 @@ async function create(ctx) {
     // camera input
     const drag = input.look()
     const ax = drag.x ? 0 : input.axis('lookX'), ay = drag.y ? 0 : input.axis('lookY')
-    if (drag.x || drag.y || ax || ay) cam.free = 1.6
-    cam.yaw = wrap(cam.yaw - drag.x * 0.0062 - ax * 2.6 * dt)
-    cam.pitch = clamp(cam.pitch + drag.y * 0.004 + ay * 1.4 * dt, -0.05, 1.05)
-    cam.free -= dt
+    if (W.north()) cam.yaw = Math.PI
+    else {
+      if (drag.x || drag.y || ax || ay) cam.free = 1.6
+      cam.yaw = wrap(cam.yaw - drag.x * 0.0062 - ax * 2.6 * dt)
+      cam.pitch = clamp(cam.pitch + drag.y * 0.004 + ay * 1.4 * dt, -0.05, 1.05)
+      cam.free -= dt
+    }
 
     if (down) {
       player.fall = Math.min(1, player.fall + dt * 2.5); player.moving = 0; player.px = player.x; player.pz = player.z
@@ -884,7 +912,7 @@ async function create(ctx) {
       if (player.car && input.pressed('horn')) ctx.audio.synth({ type: 'square', from: 370, time: 0.3, volume: 0.14 })
       if (player.car && input.pressed('horn')) panic(player.car.x + Math.sin(player.car.h) * 6, player.car.z + Math.cos(player.car.h) * 6, 7)
       // health comes back on the easier settings once the shooting stops
-      if (player.hp < [100, 60, 0][level] && sinceHit > [3, 6, 0][level]) player.hp = Math.min([100, 60, 0][level], player.hp + [9, 3, 0][level] * dt)
+      if (player.hp < ctx.difficulty.mix([100, 60, 0]) && sinceHit > ctx.difficulty.mix([3, 6, 0])) player.hp = Math.min(ctx.difficulty.mix([100, 60, 0]), player.hp + ctx.difficulty.mix([9, 3, 0]) * dt)
     }
 
     updateCars(dt)
@@ -917,22 +945,8 @@ async function create(ctx) {
 
   // ---- drawing ----
   const look = new THREE.Vector3(), projected = new THREE.Vector3()
-  function render(alpha, frameDt) {
-    const car = player.car
-    const me = car || player
-    const x = lerp(me.px, me.x, alpha), z = lerp(me.pz, me.z, alpha)
-    const h = me.ph + wrap(me.h - me.ph) * alpha
-
-    // camera: behind the car, or orbiting on foot and drifting round to follow
-    if (car) {
-      if (cam.free <= 0) { const back = car.speed < -3 ? h + Math.PI : h; cam.yaw = wrap(cam.yaw + wrap(back - cam.yaw) * (1 - Math.exp(-4 * frameDt))); cam.pitch = damp(cam.pitch, 0.24, 2, frameDt) }
-    } else if (cam.free <= 0 && player.moving > 0.5 && ctx.input.device !== 'keys') {
-      const off = wrap(player.h - cam.yaw)
-      if (Math.abs(off) < 2.4) cam.yaw = wrap(cam.yaw + off * (1 - Math.exp(-1.1 * frameDt)))
-    } else if (cam.free <= 0 && player.moving > 0.5) {
-      // with keys only, turning with A and D swings the view too
-      cam.yaw = wrap(cam.yaw - ctx.input.axis('moveX') * 1.9 * frameDt)
-    }
+  /** The follow camera's place, once its heading is settled. */
+  function chase(car, x, z, frameDt) {
     const aiming = !car && player.aim > 0.3
     cam.dist = damp(cam.dist, car ? car.spec.len * 1.15 + 1.4 + Math.abs(car.speed) * 0.035 : aiming ? 3.6 : 5.2, 4, frameDt)
     const fx_ = Math.sin(cam.yaw), fz_ = Math.cos(cam.yaw)
@@ -951,9 +965,70 @@ async function create(ctx) {
     const fov = car ? 62 + Math.min(16, Math.max(0, Math.abs(car.speed) - 15) * 0.5) : aiming ? 52 : 62
     const base = view.w / view.h < 1.3 ? fov + 14 : fov
     if (Math.abs(camera.fov - base) > 0.1) { camera.fov = damp(camera.fov, base, 6, frameDt); camera.updateProjectionMatrix() }
+  }
+
+  /** Arrows along the streets towards the objective. */
+  const arrowAt = new THREE.Object3D()
+  function guide(x, z) {
+    const goal = W.objective()
+    let n = 0
+    if (goal && dist(x, z, goal.x, goal.z) > 14) {
+      const pts = map.route(x, z, goal.x, goal.z)
+      let next = 8, travelled = 0
+      for (let i = 1; i < pts.length && n < 16; i++) {
+        const a = pts[i - 1], b = pts[i], len = dist(a.x, a.z, b.x, b.z)
+        if (len < 0.1) continue
+        for (; next < travelled + len && n < 16; next += 7) {
+          const t = (next - travelled) / len
+          arrowAt.position.set(a.x + (b.x - a.x) * t, 0.13, a.z + (b.z - a.z) * t)
+          arrowAt.rotation.y = Math.atan2(b.x - a.x, b.z - a.z)
+          arrowAt.scale.setScalar(W.north() ? 1.25 : 0.85)
+          arrowAt.updateMatrix(); arrows.setMatrixAt(n++, arrowAt.matrix)
+        }
+        travelled += len
+      }
+    }
+    arrows.count = n; arrows.instanceMatrix.needsUpdate = true
+  }
+
+  function render(alpha, frameDt) {
+    const car = player.car
+    const me = car || player
+    const x = lerp(me.px, me.x, alpha), z = lerp(me.pz, me.z, alpha)
+    const h = me.ph + wrap(me.h - me.ph) * alpha
+
+    // camera: fixed to the north from above, or behind the car, or orbiting on foot
+    const north = W.north()
+    if (north) {
+      cam.yaw = Math.PI
+      // look a little ahead of the car, so there is time to react whichever way it points
+      cam.lx = damp(cam.lx || 0, car ? clamp(car.vx * 0.55, -16, 16) : 0, 2.5, frameDt)
+      cam.lz = damp(cam.lz || 0, car ? clamp(car.vz * 0.55, -12, 12) : 0, 2.5, frameDt)
+      cam.dist = damp(cam.dist, car ? 23 + Math.abs(car.speed) * 0.32 : 14.5, 3, frameDt)
+      const tx = x + cam.lx, tz = z + cam.lz, tilt = 1.08
+      cam.x = tx; cam.z = tz + cam.dist * Math.cos(tilt); cam.y = cam.dist * Math.sin(tilt)
+      const sh = cam.shake * (ctx.settings.reducedMotion ? 0 : 1)
+      camera.position.set(cam.x + (Math.random() - 0.5) * sh, cam.y, cam.z + (Math.random() - 0.5) * sh)
+      camera.lookAt(look.set(tx, 1, tz))
+      const fov = view.w / view.h < 1.3 ? 66 : 54
+      if (Math.abs(camera.fov - fov) > 0.1) { camera.fov = fov; camera.updateProjectionMatrix() }
+    } else if (car) {
+      if (cam.free <= 0) { const back = car.speed < -3 ? h + Math.PI : h; cam.yaw = wrap(cam.yaw + wrap(back - cam.yaw) * (1 - Math.exp(-4 * frameDt))); cam.pitch = damp(cam.pitch, 0.24, 2, frameDt) }
+    } else if (cam.free <= 0 && player.moving > 0.5 && ctx.input.device !== 'keys') {
+      const off = wrap(player.h - cam.yaw)
+      if (Math.abs(off) < 2.4) cam.yaw = wrap(cam.yaw + off * (1 - Math.exp(-1.1 * frameDt)))
+    } else if (cam.free <= 0 && player.moving > 0.5) {
+      // with keys only, turning with A and D swings the view too
+      cam.yaw = wrap(cam.yaw - ctx.input.axis('moveX') * 1.9 * frameDt)
+    }
+    if (!north) chase(car, x, z, frameDt)
+    scenery.cut(north ? { x, y: 1.2, z } : null)
 
     const night = scenery.setTime(W.hour, W.time, me)
     scenery.follow(camera)
+    guide(x, z)
+    halo.visible = north && !car
+    halo.position.set(x, 0.14, z)
 
     models.begin()
     for (const c of W.cars) {
@@ -977,17 +1052,17 @@ async function create(ctx) {
     }
     gems.count = n; gems.instanceMatrix.needsUpdate = true; gems.instanceColor.needsUpdate = true
     let b = 0
-    const beam = (bx, bz, color, s = 1) => {
+    const beam = (bx, bz, color, s = 1, tall = 1) => {
       if (b >= beams.length) return
       const m = beams[b++]
-      m.visible = true; m.position.set(bx, 0, bz); m.scale.set(s, 1, s); m.material.uniforms.uColor.value.set(color)
+      m.visible = true; m.position.set(bx, 0, bz); m.scale.set(s, tall, s); m.material.uniforms.uColor.value.set(color)
     }
     for (const m of missions.markers()) beam(m.x, m.z, m.color)
     const goal = W.objective()
-    if (goal && !goal.kind && goal !== W.waypoint) beam(goal.x, goal.z, fare === goal ? 0x4dff88 : 0xffe14d, missions.active ? 1.6 : 1.2)
-    else if (goal && goal.kind) beam(goal.x, goal.z, 0xff5040, 0.4)
+    if (goal && !goal.kind && goal !== W.waypoint) beam(goal.x, goal.z, fare === goal ? 0x4dff88 : 0xffe14d, missions.active ? 1.6 : 1.2, 5)
+    else if (goal && goal.maxHp && goal.kind) beam(goal.x, goal.z, 0xff5040, 0.4, 3)
     if (goal && goal.spec) beam(goal.x, goal.z, 0xffe14d, 0.5)
-    if (goal && goal === W.waypoint) beam(goal.x, goal.z, 0xc77dff, 1.2)
+    if (goal && goal === W.waypoint) beam(goal.x, goal.z, 0xc77dff, 1.2, 5)
     for (const s of sites) if (dist(s.x, s.z, x, z) < 70 && !missions.active) beam(s.x, s.z, s.id.startsWith('spray') ? 0x2a7fa0 : 0x2f6a58, s.id.startsWith('spray') ? 2.4 : 0.55)
     for (; b < beams.length; b++) beams[b].visible = false
 
@@ -1005,8 +1080,8 @@ async function create(ctx) {
     if (hudT <= 0) {
       hudT = 1 / 15
       let cross = null
-      if (!car && !WEAPONS[player.weapon].melee && !ui.isOpen) aimTarget = findTarget(cam.yaw, WEAPONS[player.weapon].range)
-      else if (car && W.cars.some(c => c.mission && c.mode === 'flee') && (save.weapons.smg > 0 || save.weapons.pistol > 0)) aimTarget = findTarget(cam.yaw, 55)
+      if (!car && !WEAPONS[player.weapon].melee && !ui.isOpen) aimTarget = findTarget(aimDir(), WEAPONS[player.weapon].range)
+      else if (car && W.cars.some(c => c.mission && c.mode === 'flee') && (save.weapons.smg > 0 || save.weapons.pistol > 0)) aimTarget = findTarget(aimDir(), 55)
       else aimTarget = null
       if (aimTarget) {
         projected.set(aimTarget.x, 1.2, aimTarget.z).project(camera)
@@ -1014,7 +1089,10 @@ async function create(ctx) {
       }
       let objective = missions.text()
       if (!objective && fare) objective = fare.stage === 'pickup' ? 'Pick up the fare' : `Take them there  ${Math.ceil(Math.max(0, fare.t))}s`
-      if (!objective && save.story === 0 && !missions.active) objective = `Walk into the gold light and press ${keyName('use')}`
+      const goal = W.objective()
+      if (!objective && save.story === 0 && goal && dist(x, z, goal.x, goal.z) <= 14) objective = `Walk into the gold light and press ${keyName('use')}`
+      else if (!objective && goal && goal.kind === 'story') objective = `Next job: ${goal.label}`
+      if (goal) { const d = dist(x, z, goal.x, goal.z); if (d > 14) objective = `${objective || 'Waypoint'}  ·  ${Math.round(d / 10) * 10} m ${compass(x, z, goal)}` }
       ui.hud({
         district: district(Math.floor(x / BLOCK + NX / 2), Math.floor(z / BLOCK + NZ / 2)),
         objective, prompt: ui.isOpen ? '' : promptText, countdown: missions.countdown, hurt: Math.min(0.85, hurt + (player.hp < 25 && !down ? 0.3 : 0)), cross,
@@ -1049,7 +1127,7 @@ async function create(ctx) {
     beforeSave() { save.hour = Math.round(W.hour * 100) / 100; save.armor = Math.round(player.armor); remember() },
     pause() { sound.silence() },
     pauseItems() {
-      const items = [{ label: 'Map and jobs', run: () => ui.map() }]
+      const items = [{ label: 'Map and jobs', run: () => ui.map() }, { label: W.north() ? 'Camera: follow me' : 'Camera: north at the top', run: () => W.toggleView() }]
       if (missions.active) items.push({ label: 'Abandon job', run: () => missions.abort() })
       items.push({ label: 'Go home', run: () => { missions.abort(); setWanted(0); const at = map.place('home', 'walk'); teleport(at.x, at.z + 1.5) } })
       return items
@@ -1069,7 +1147,6 @@ async function create(ctx) {
 
 export default {
   id: 'saltwater-city',
-  ready: true,
   saveVersion: 1,
   newSave,
   describe: d => (d.done ? `Story done · $${d.money.toLocaleString()}` : `Job ${d.story + 1}/${STORY.length} · $${d.money.toLocaleString()}`),

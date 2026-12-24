@@ -1,6 +1,7 @@
 import { read, write, remove } from './store.js'
 import { device } from './settings.js'
 import * as S from './saves.js'
+import { profile, absorbProfile, profileText } from './profile.js'
 
 /*
  * Saves live in a private GitHub repo as saves/<game>/<slot>.json, through GitHub's REST API.
@@ -69,7 +70,7 @@ export class Sync {
     return this.run()
   }
 
-  forgetBases() { for (const g of this.gameIds) for (const s of S.SLOTS) { S.setBase(g, s, null); S.setConflict(g, s, null) } }
+  forgetBases() { remove('profileSync'); for (const g of this.gameIds) for (const s of S.SLOTS) { S.setBase(g, s, null); S.setConflict(g, s, null) } }
   disconnect() { remove('github'); this.forgetBases(); this.set('idle') }
 
   /** Sync a moment after a checkpoint. Several in a row, such as trying paint colours, share one commit. */
@@ -123,6 +124,7 @@ export class Sync {
         firstError = firstError || e // one damaged save must not stop the others
       }
     }
+    await this.syncProfile(config, remote.get('saves/profile.json'))
     if (firstError) throw firstError
   }
 
@@ -162,6 +164,23 @@ export class Sync {
       S.putRaw(next); return this.push(config, next, sha)
     }
     S.setConflict(game, slot, { theirs, sha })
+  }
+
+  /** Achievements, bests and favorites always merge, so there is never anything to choose. */
+  async syncProfile(config, sha) {
+    const seen = read('profileSync')
+    if (sha && (!seen || seen.sha !== sha)) {
+      const theirs = await this.api(`/repos/${config.repo}/git/blobs/${sha}`, { raw: true })
+      try { absorbProfile(JSON.parse(theirs)) } catch (e) { if (!(e instanceof SyntaxError)) throw e } // damaged: replace it
+      if (theirs === profileText(profile)) { write('profileSync', { sha, text: theirs }); return }
+    }
+    const text = profileText(profile)
+    if (sha && seen && seen.sha === sha && seen.text === text) return
+    if (!sha && !Object.keys(profile.ach).length && !Object.keys(profile.best).length && !Object.keys(profile.fav).length) return
+    const res = await this.api(`/repos/${config.repo}/contents/saves/profile.json`, {
+      method: 'PUT', body: { message: `Progress from ${device.name}`, content: toB64(text), branch: config.branch, ...(sha ? { sha } : {}) },
+    }).catch(e => { if (e.code === 409 || e.code === 422) { this.schedule(); return null } throw e })
+    if (res) write('profileSync', { sha: res.content.sha, text })
   }
 
   async push(config, rec, sha) {

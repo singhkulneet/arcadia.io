@@ -1,12 +1,18 @@
 // Keeps the whole app on the device. The page is one file, so an update is all or nothing:
 // a new version downloads in the background and is used the next time the app opens.
-const CACHE = 'arcadia-b6ef6b1852dd'
+const CACHE = 'arcadia-9b3d2092865e'
 const FILES = ["./","./icon-180.png","./icon-192.png","./icon-512.png","./manifest.webmanifest"]
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE)
     .then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))
     .then(() => self.skipWaiting()))
+})
+// The airplane button asks for everything to be downloaded again. addAll changes nothing unless every file arrives.
+self.addEventListener('message', e => {
+  if (e.data !== 'store') return
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))
+    .then(() => e.ports[0].postMessage(true), () => e.ports[0].postMessage(false)))
 })
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys()

@@ -77,7 +77,8 @@ async function create(ctx) {
 
   const save = ctx.save.data
   for (const [k, v] of Object.entries(newSave())) if (save[k] === undefined) save[k] = v
-  const level = ctx.difficulty.level
+  let level = ctx.difficulty.level
+  ctx.difficulty.onChange(d => { level = d.level; if (match && match.ai) match.ai.setLevel(d.t); if (mode === 'menu' && screen) screen() })
   const view = new View(ctx)
   const hud = createHud(root)
   const sfx = createSfx(ctx.audio)
@@ -95,7 +96,7 @@ async function create(ctx) {
   const app = {
     device: () => ctx.input.device,
     sound: n => ctx.audio.play(n),
-    difficultyLabel: () => ({ fun: 'Fun', hard: 'Hard', brutal: 'Brutal' })[ctx.difficulty.id],
+    difficultyLabel: () => ctx.difficulty.label,
     exit: () => ctx.exit(),
     select: m => selectFlow(m),
     ladder: () => showLadder(),
@@ -185,7 +186,7 @@ async function create(ctx) {
   function start(setup) {
     const { kind, a, b } = setup
     const da = fighterById(a.id), db = fighterById(b.id)
-    const hc = HANDICAP[level]
+    const hc = ctx.difficulty.mix(HANDICAP)
     const echo = kind === 'arcade' && save.arcade && save.arcade.rung === LADDER - 1
     const edge = kind === 'arcade' && save.arcade ? save.arcade.rung / (LADDER - 1) : 0.3
     const duo = kind === 'duo'
@@ -198,7 +199,7 @@ async function create(ctx) {
     view.setStage(setup.stage)
     view.setActors([[da, a.palette], [db, b.palette]])
     view.previewKey = ''
-    match = { ...setup, sim, ai: duo ? null : new AI(level, edge), dummy: 'stand', names: [da.name, echo ? 'Echo' : db.name], bestCombo: 0 }
+    match = { ...setup, sim, ai: duo ? null : new AI(ctx.difficulty.t, edge), dummy: 'stand', names: [da.name, echo ? 'Echo' : db.name], bestCombo: 0 }
     screens.clear(); screen = null
     hud.show(true)
     hud.setup(match.names, sim.need)
@@ -373,7 +374,6 @@ async function create(ctx) {
 
 export default {
   id: 'iron-circuit',
-  ready: true,
   saveVersion: 1,
   newSave,
   describe: d => d.arcade ? `Ladder: ${fighterById(d.arcade.fighter).name.split(' ')[0]}, fight ${d.arcade.rung + 1} of ${LADDER}` : `${d.wins || 0} wins, ${Object.keys(d.cleared || {}).length} of ${FIGHTERS.length} ladders`,

@@ -6,8 +6,8 @@ import { WEAPONS } from './data.js'
 const CSS = `
 .sw{position:absolute;inset:0;font-size:14px;color:#fff;text-shadow:0 1px 3px #000,0 0 1px #000;overflow:hidden;font-variant-numeric:tabular-nums}
 .sw-tl{position:absolute;left:calc(var(--sl) + 10px);top:calc(var(--st) + 8px);display:grid;gap:4px;justify-items:start}
-.sw-map{width:132px;height:132px;border-radius:50%;border:2px solid rgba(255,255,255,.8);background:#1c2b36;pointer-events:auto;cursor:pointer}
-.sw-bar{width:132px;height:7px;background:rgba(0,0,0,.55);border-radius:4px;overflow:hidden}.sw-bar i{display:block;height:100%;background:#e4524a}.sw-bar.armor i{background:#6db6ff}
+.sw-map{width:150px;height:150px;border-radius:16px;border:2px solid rgba(255,255,255,.8);background:#1c2b36;pointer-events:auto;cursor:pointer}
+.sw-view{pointer-events:auto;min-height:38px;padding:3px 10px;font-size:12px;border-radius:99px;background:rgba(8,12,20,.6);color:#fff}.sw-bar{width:150px;height:7px;background:rgba(0,0,0,.55);border-radius:4px;overflow:hidden}.sw-bar i{display:block;height:100%;background:#e4524a}.sw-bar.armor i{background:#6db6ff}
 .sw-money{font-size:19px;font-weight:800;color:#8ef0a0}
 .sw-tr{position:absolute;right:calc(var(--sr) + 68px);top:calc(var(--st) + 14px);text-align:right}
 .sw-stars{font-size:21px;letter-spacing:2px;color:#ffd23f;height:24px}.sw-stars.fading{animation:swb .6s steps(2) infinite}@keyframes swb{50%{opacity:.25}}
@@ -24,7 +24,7 @@ const CSS = `
 .sw-hurt{position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 90px 30px #b1040c;opacity:0}
 .sw-panel{position:absolute;inset:0;display:grid;place-items:center;background:rgba(6,9,16,.62);pointer-events:auto;padding:calc(var(--st) + 8px) calc(var(--sr) + 10px) calc(var(--sb) + 8px) calc(var(--sl) + 10px);text-shadow:none}
 .sw-card{background:#141c2a;border:1px solid #38465e;border-radius:14px;padding:14px 16px;width:min(560px,100%);max-height:100%;overflow:auto;display:grid;gap:10px}
-.sw-card.wide{width:min(820px,100%)}.sw-card h2{margin:0;font-size:20px;color:#ffc86a}.sw-card p{margin:0;line-height:1.45}
+.sw-card.wide{width:100%;height:100%;grid-template-columns:minmax(0,1fr) 200px;grid-template-rows:minmax(0,1fr);gap:12px;padding:10px}.sw-card.wide canvas{width:100%;height:100%;max-height:none}.sw-side{display:grid;gap:8px;align-content:start;overflow:auto;min-height:0}.sw-side h2{margin:0}.sw-side button{min-height:40px;height:auto;padding:6px 10px;line-height:1.2}.sw-key{font-size:12px;line-height:1.6;color:#c6d2e6}.sw-key b{display:inline-block;width:18px;text-align:center;border-radius:99px;color:#10151e;margin-right:6px}.sw-card h2{margin:0;font-size:20px;color:#ffc86a}.sw-card p{margin:0;line-height:1.45}
 .sw-row{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
 .sw-list{display:grid;gap:6px}.sw-list button{display:flex;justify-content:space-between;gap:12px;text-align:left}
 .sw-card canvas{width:100%;height:auto;max-height:66vh;object-fit:contain;border-radius:8px;cursor:crosshair}
@@ -61,7 +61,8 @@ export function createUI(W, root) {
   const stars = h('div.sw-stars'), clock = h('div'), obj = h('div.sw-obj'), sub = h('div.sw-sub'), prompt = h('div.sw-prompt'), radio = h('div.sw-radio')
   const banner = h('div.sw-banner'), count = h('div.sw-count'), cross = h('div.sw-cross'), hurt = h('div.sw-hurt')
   const armorBar = h('div.sw-bar.armor', armor)
-  el.append(hurt, cross, h('div.sw-tl', mini, h('div.sw-bar', hp), armorBar, money, weapon), h('div.sw-tr', stars, clock), obj, radio, prompt, sub, banner, count)
+  const view = h('button.sw-view', { tabIndex: -1, onclick() { W.toggleView(); this.blur() } })
+  el.append(hurt, cross, h('div.sw-tl', mini, view, h('div.sw-bar', hp), armorBar, money, weapon), h('div.sw-tr', stars, clock), obj, radio, prompt, sub, banner, count)
   root.append(style, el)
   const city = drawCity(W.map)
   const mg = mini.getContext('2d')
@@ -91,21 +92,25 @@ export function createUI(W, root) {
   }
 
   function drawMini() {
-    const you = W.you(), zoom = W.player.car ? 1.5 : 2.2, S = mini.width
+    set(view, W.north() ? '▲ North up' : '⟳ Follow view')
+    const you = W.you(), zoom = W.player.car ? 0.95 : 1.3, S = mini.width
     mg.fillStyle = '#1d4f66'; mg.fillRect(0, 0, S, S)
     const sx = city.X(you.x), sz = city.Z(you.z), half = S / 2 / zoom * MAP_SCALE
     mg.drawImage(city.cv, sx - half, sz - half, half * 2, half * 2, 0, 0, S, S)
     const X = x => S / 2 + (x - you.x) * zoom, Z = z => S / 2 + (z - you.z) * zoom
-    path(mg, X, Z, 6)
+    path(mg, X, Z, 9)
     blips(mg, X, Z, false)
     const t = W.objective() // keep it on the rim when it is far away
     if (t) {
-      const dx = (t.x - you.x) * zoom, dz = (t.z - you.z) * zoom, d = Math.hypot(dx, dz)
-      if (d > S / 2 - 14) { mg.fillStyle = '#ffe14d'; mg.beginPath(); mg.arc(S / 2 + (dx / d) * (S / 2 - 14), S / 2 + (dz / d) * (S / 2 - 14), 10, 0, 7); mg.fill() }
+      const dx = (t.x - you.x) * zoom, dz = (t.z - you.z) * zoom
+      const edge = Math.max(Math.abs(dx), Math.abs(dz)), rim = S / 2 - 18
+      if (edge > rim) { mg.fillStyle = '#ffe14d'; mg.strokeStyle = '#000'; mg.lineWidth = 3; mg.beginPath(); mg.arc(S / 2 + (dx / edge) * rim, S / 2 + (dz / edge) * rim, 14, 0, 7); mg.fill(); mg.stroke() }
     }
     mg.save(); mg.translate(S / 2, S / 2); mg.rotate(Math.PI - W.you().h)
-    mg.fillStyle = '#fff'; mg.strokeStyle = '#000'; mg.lineWidth = 2
-    mg.beginPath(); mg.moveTo(0, -13); mg.lineTo(9, 10); mg.lineTo(0, 5); mg.lineTo(-9, 10); mg.closePath(); mg.stroke(); mg.fill(); mg.restore()
+    mg.fillStyle = '#fff'; mg.strokeStyle = '#000'; mg.lineWidth = 3
+    mg.beginPath(); mg.moveTo(0, -17); mg.lineTo(12, 13); mg.lineTo(0, 6); mg.lineTo(-12, 13); mg.closePath(); mg.stroke(); mg.fill(); mg.restore()
+    mg.font = '900 26px system-ui'; mg.textAlign = 'center'; mg.textBaseline = 'top'; mg.lineWidth = 5
+    mg.strokeText('N', S / 2, 6); mg.fillText('N', S / 2, 6)
   }
 
   // ---- panels ----
@@ -150,13 +155,22 @@ export function createUI(W, root) {
   function map() {
     const cv = h('canvas'); cv.width = city.cv.width; cv.height = city.cv.height
     const g = cv.getContext('2d')
+    const tag = (x, z, text, color) => {
+      g.font = '900 26px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = 7; g.strokeStyle = '#0b111c'; g.fillStyle = color
+      const half = g.measureText(text).width / 2 + 8, px = Math.max(half, Math.min(cv.width - half, city.X(x))), pz = city.Z(z) - 36
+      g.strokeText(text, px, pz); g.fillText(text, px, pz)
+    }
     const paint = () => {
       g.drawImage(city.cv, 0, 0)
-      path(g, city.X, city.Z, 6)
+      path(g, city.X, city.Z, 10)
       blips(g, city.X, city.Z, true)
+      for (const m of W.missions.markers()) if (m.kind === 'story') tag(m.x, m.z, m.label, '#ffd23f')
       const you = W.you()
-      g.fillStyle = '#fff'; g.strokeStyle = '#000'; g.lineWidth = 3
-      g.beginPath(); g.arc(city.X(you.x), city.Z(you.z), 9, 0, 7); g.fill(); g.stroke()
+      g.save(); g.translate(city.X(you.x), city.Z(you.z)); g.rotate(Math.PI - you.h)
+      g.fillStyle = '#fff'; g.strokeStyle = '#000'; g.lineWidth = 5
+      g.beginPath(); g.moveTo(0, -24); g.lineTo(17, 18); g.lineTo(0, 9); g.lineTo(-17, 18); g.closePath(); g.stroke(); g.fill(); g.restore()
+      tag(you.x, you.z, 'YOU', '#fff')
+      tag(WEST + (EAST - WEST) / 2, NORTH + 70, '▲ NORTH', '#fff')
     }
     cv.onclick = e => {
       const r = cv.getBoundingClientRect()
@@ -164,14 +178,17 @@ export function createUI(W, root) {
       W.waypoint = { x: (e.clientX - r.left - ox) / k / MAP_SCALE + WEST, z: (e.clientY - r.top - oy) / k / MAP_SCALE + NORTH }
       paint()
     }
+    const key = [['!', '#ffc63a', 'Next job'], ['H', '#69d6b4', 'Home'], ['G', '#e0b64c', 'Guns'], ['S', '#5cc8e8', 'Respray'], ['+', '#ffffff', 'Hospital'], ['F', '#39d0ff', 'Race'], ['K', '#ff4d5e', 'Gang corner'], ['£', '#e486c4', 'For sale']]
     const next = W.missions.markers()
-    const node = open('Saltwater City', [cv, h('p', '! story   F race   K gang corner   G guns   H home   S respray   + hospital. Tap the map to set a route.')], [
-      ...next.slice(0, 3).map(m => button(`Route: ${m.label}`, () => { W.waypoint = { x: m.x, z: m.z }; close() })),
+    const side = h('div.sw-side', h('h2', 'Map'), h('p', 'Tap anywhere to set a route.'),
+      ...next.slice(0, 3).map(m => button(`Go: ${m.label}`, () => { W.waypoint = { x: m.x, z: m.z }; close() })),
       W.missions.active ? button('Abandon job', () => { W.missions.abort(); close() }) : null,
       button('Clear route', () => { W.waypoint = null; paint() }),
       button('Close', close, { primary: true, 'data-first': true }),
-    ].filter(Boolean))
+      h('div.sw-key', ...key.map(([icon, color, name]) => { const b = h('b', icon); b.style.background = color; return h('div', b, name) })))
+    const node = open(null, [cv, side], [])
     node.firstChild.classList.add('wide')
+    node.firstChild.lastChild.remove() // no button row under a full-screen map
     paint()
   }
   mini.addEventListener('click', () => { if (!panel) map() })

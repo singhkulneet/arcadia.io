@@ -13,6 +13,9 @@ export const CSS = `
 .na-bar i{display:block;height:100%;background:linear-gradient(90deg,#00e5ff,#ff2a6d);transform-origin:left}
 .na-integ{width:180px;margin-top:6px}.na-integ i{background:linear-gradient(90deg,#ff3b3b,#8cff3a)}
 .na-drift{position:absolute;left:0;right:0;top:20%;text-align:center;font-size:clamp(16px,3vw,32px);color:#ffd319;font-style:italic}
+.na-item{position:absolute;left:50%;top:max(8px,env(safe-area-inset-top));transform:translateX(-50%);display:none;padding:4px 14px;border:2px solid #ffb319;border-radius:10px;background:rgba(10,12,24,.65);color:#ffd36b;text-align:center;white-space:nowrap;font-size:clamp(12px,2vw,18px)}
+.na-item.on{display:block}
+.na-item small{display:block;color:#cfe;opacity:.85;font-size:.75em}
 .na-msg{position:absolute;left:5%;right:5%;top:29%;text-align:center;font-size:clamp(26px,6vw,64px);font-style:italic;color:#fff;text-shadow:0 0 18px #ff2a6d,0 3px 8px #000}
 .na-screen{position:absolute;inset:0;display:flex;flex-direction:column;gap:10px;box-sizing:border-box;overflow-y:auto;pointer-events:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y;
   padding:calc(14px + var(--st,0px)) calc(20px + var(--sr,0px)) calc(14px + var(--sb,0px)) calc(20px + var(--sl,0px));
@@ -32,7 +35,10 @@ export const CSS = `
 .na-cash{color:#ffd319;font-weight:700}
 .na-grid{display:grid;gap:10px;grid-template-columns:1fr}
 @media (max-height:520px){
-  .na-screen{gap:6px}
+  .na-screen{gap:6px;padding-bottom:calc(6px + var(--sb,0px))}
+  .na-screen>*{max-width:min(600px,100% - 56px)}
+  .na-screen p{font-size:13px;line-height:1.3}
+  .na-screen h2{margin:0;font-size:16px}
   .na-screen h1{font-size:24px}
   .na-screen button{padding:5px 12px;min-height:40px}
   .na-grid{grid-template-columns:1fr 1fr;gap:6px}

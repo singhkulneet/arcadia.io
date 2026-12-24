@@ -415,7 +415,6 @@ async function create(ctx) {
 
 export default {
   id: 'skytether',
-  ready: true,
   saveVersion: 1,
   newSave,
   describe(d) {
