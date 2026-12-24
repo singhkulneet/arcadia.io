@@ -30,11 +30,12 @@ export function played(sec) {
   return m < 1 ? 'under a minute played' : m < 60 ? `${m} min played` : `${Math.floor(m / 60)} h ${m % 60} min played`
 }
 
-export function toast(text) {
-  const el = h('div.toast', text)
+/** kind 'news' stands out and stays longer. */
+export function toast(text, kind) {
+  const el = h('div.toast' + (kind ? '.' + kind : ''), text), stay = kind ? 5200 : 3200
   document.getElementById('toasts').append(el)
-  setTimeout(() => el.classList.add('out'), 3200)
-  setTimeout(() => el.remove(), 3600)
+  setTimeout(() => el.classList.add('out'), stay)
+  setTimeout(() => el.remove(), stay + 400)
 }
 
 // ---- layers: one screen is live at a time, the ones under it are inert

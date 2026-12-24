@@ -10,9 +10,9 @@ const SHAPES = [[[0, 0], [1, 0]], [[-1, 0], [0, 0], [1, 0]], [[0, 0], [1, 0], [0
 const COLORS = ['#e8625a', '#4aa8ff', '#52d68a', '#f2b93b', '#b476f0']
 const MARKS = ['●', '▲', '■', '◆', '✚'] // so colour is never the only difference
 const MODE = [
-  { colors: 3, fall: 0.85, keyEvery: 7, rise: 0, winds: 2, goal: 30 },
-  { colors: 4, fall: 0.62, keyEvery: 9, rise: 0, winds: 1, goal: 34 },
-  { colors: 5, fall: 0.48, keyEvery: 10, rise: 9, winds: 0, goal: 38 },
+  { colors: 3, fall: 0.85, keyEvery: 7, winds: 2, goal: 30 },
+  { colors: 4, fall: 0.62, keyEvery: 9, winds: 1, goal: 34 },
+  { colors: 5, fall: 0.48, keyEvery: 10, winds: 0, goal: 38 },
 ]
 const SONG = { bpm: 96, bars: 4, tracks: [
   { wave: 'triangle', volume: 0.12, decay: 0.3, notes: 'E2 - B2 - E3 - B2 - C2 - G2 - C3 - G2 - D2 - A2 - D3 - A2 - B1 - F#2 - B2 - D#3 -' },
@@ -40,7 +40,7 @@ export default {
     start: 'menu',
   },
   async create(ctx) {
-    const mode = MODE[ctx.difficulty.level], data = ctx.save.data
+    const mode = ctx.difficulty.mix(MODE), data = ctx.save.data
     let grid = [], piece = null, nextPiece = null, level = 0, score = 0, stones = 0, winds = mode.winds
     let playing = false, fall = 0, lock = 0, resolve = null, pieces = 0, chain = 0, clock = 0, repeat = 0
 
@@ -259,7 +259,8 @@ export default {
           else {
             resolve = null
             if (stones >= mode.goal) levelUp()
-            if (mode.rise && pieces % mode.rise === 0) rise()
+            const every = ctx.difficulty.t > 1 ? Math.round(9 + (2 - ctx.difficulty.t) * 14) : 0 // stones push up from below past Hard, more often towards Brutal
+            if (every && pieces % every === 0) rise()
             spawn()
           }
         } else if (resolve.t > 0.28) { crumble(resolve); resolve = { phase: 'fall', t: 0 } }
@@ -273,7 +274,7 @@ export default {
       if (i.pressed('back')) rotate(-1)
       if (i.pressed('drop')) return hardDrop()
       const interval = Math.max(0.09, mode.fall * 0.9 ** level)
-      if (!fits(piece.cells, piece.x, piece.y + 1)) { lock += dt; if (lock > (ctx.difficulty.level ? 0.42 : 0.7)) settle(); return }
+      if (!fits(piece.cells, piece.x, piece.y + 1)) { lock += dt; if (lock > ctx.difficulty.mix([0.7, 0.42, 0.42])) settle(); return }
       fall += dt * (i.down('soft') ? Math.max(1, interval / 0.045) : 1)
       while (fall >= interval && piece && fits(piece.cells, piece.x, piece.y + 1)) { fall -= interval; piece.y++; lock = 0 }
     }

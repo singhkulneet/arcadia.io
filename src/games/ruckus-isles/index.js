@@ -67,6 +67,10 @@ async function create(ctx) {
   let match = null, brains = [], mode = 'demo', config = null, phase = 'menu', clock = 0, slow = 0, skipped = false, held = 0, veiled = null
 
   const level = () => ctx.difficulty.level
+  ctx.difficulty.onChange(d => {
+    if (match) match.assist = d.assist
+    if (config) config.players.forEach((p, i) => { if (brains[i] && p.base !== undefined) brains[i].setSkill(cpuSkill(p.base)) })
+  })
 
   /** The fight that plays behind the menus. */
   function demo() {
@@ -104,13 +108,13 @@ async function create(ctx) {
   }
 
   /** Stronger foes on higher difficulties, on top of each match's own level. */
-  const cpuSkill = base => Math.min(3, base * (level() ? 0.6 : 0.5) + [0, 1.5, 2.6][level()])
+  const cpuSkill = base => Math.min(3, base * (level() ? 0.6 : 0.5) + ctx.difficulty.mix([0, 1.5, 2.6]))
 
   function startTour(i) {
     const t = TOUR[i]
     start({
       mode: 'tour', round: i, title: t.name, stage: t.stage, stocks: t.stocks, items: i > 0,
-      players: [{ id: chosen(save.fighter), human: true, team: 0 }, ...t.foes.map(f => ({ id: f.id, cpu: cpuSkill(f.cpu), team: 1, giant: f.giant }))],
+      players: [{ id: chosen(save.fighter), human: true, team: 0 }, ...t.foes.map(f => ({ id: f.id, cpu: cpuSkill(f.cpu), base: f.cpu, team: 1, giant: f.giant }))],
     })
   }
 
@@ -122,7 +126,7 @@ async function create(ctx) {
     const players = [{ id: chosen(save.fighter), human: true }]
     if (kind === 'versus') players.push({ id: chosen(save.fighter2), human: true })
     const cpus = kind === 'versus' ? save.extra : kind === 'training' ? 1 : save.foes
-    for (let i = 0; i < cpus; i++) players.push({ id: chosen(save.picks[i], players.map(p => p.id)), cpu: cpuSkill(0.5) })
+    for (let i = 0; i < cpus; i++) players.push({ id: chosen(save.picks[i], players.map(p => p.id)), cpu: cpuSkill(0.5), base: 0.5 })
     players.forEach((p, i) => { p.team = i })
     const stage = save.stage === 'random' ? any(STAGES).id : save.stage
     // Playing again re-rolls anything that was left to chance.
@@ -145,7 +149,7 @@ async function create(ctx) {
         if (i >= save.tour) { save.tour = i + 1; if (t.reward) note = t.reward + '!' }
         if (i + 1 < TOUR.length) next = i + 1
         else { title = 'Champion!'; note = 'You have won the Isle Tour.' }
-      } else note = level() ? 'Try again, or pick Fun from the Arcadia menu.' : 'Tip: shield, then answer. Up + Special brings you back.'
+      } else note = level() ? 'Try again, or lower the difficulty from Pause.' : 'Tip: shield, then answer. Up + Special brings you back.'
     }
     // Saved before any celebration: people close the app the moment they see they won.
     ctx.save.commit()

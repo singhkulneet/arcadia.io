@@ -1,5 +1,6 @@
 // What the menu shows. It loads with the menu, so keep the game itself out of here.
 import { rnd, svg, grad, towers } from '../../shell/art-kit.js'
+import progress from './progress.js'
 
 function art() {
   const r = rnd(11)
@@ -28,5 +29,6 @@ export default {
   order: 10,
   main: true, // one of the five big games, listed first
   ready: true,
+  progress,
   art,
 }

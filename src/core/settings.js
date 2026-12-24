@@ -1,4 +1,5 @@
 import { read, write, uid } from './store.js'
+import { toStep } from './difficulty.js'
 
 function guessDeviceName() {
   const ua = navigator.userAgent
@@ -17,7 +18,8 @@ const DEFAULTS = {
   touchScale: 1, touchOpacity: 0.55, touchSwap: false,
   haptics: true, reducedMotion: null, showFps: false,
   difficulty: {},   // per game id
-  lastGame: null,
+  lastGame: null, recent: [],
+  adopted: {},      // the last save from another device whose difficulty was taken over, per game id
 }
 
 export const settings = Object.assign({}, DEFAULTS, read('settings', {}))
@@ -41,10 +43,11 @@ export function renameDevice(name) {
   write('device', device)
 }
 
-export const DIFFICULTIES = {
-  fun: { id: 'fun', level: 0, assist: 1, reward: 1, label: 'Fun', note: 'Forgiving, with light assists.' },
-  hard: { id: 'hard', level: 1, assist: 0.4, reward: 1.5, label: 'Hard', note: 'Smarter opponents, better rewards.' },
-  brutal: { id: 'brutal', level: 2, assist: 0, reward: 2.25, label: 'Brutal', note: 'No assists. Mistakes get punished.' },
+export const difficultyFor = gameId => toStep(settings.difficulty[gameId])
+/** A save that arrives from another device brings its difficulty along, once. After that the choice made here counts. */
+export function adoptDifficulty(save) {
+  if (!save || save.device.id === device.id || settings.adopted[save.game] === save.rev) return
+  setSetting('adopted', { ...settings.adopted, [save.game]: save.rev })
+  setDifficulty(save.game, save.step || save.difficulty)
 }
-export const difficultyFor = gameId => DIFFICULTIES[settings.difficulty[gameId]] || DIFFICULTIES.fun
-export const setDifficulty = (gameId, id) => setSetting('difficulty', { ...settings.difficulty, [gameId]: id })
+export const setDifficulty = (gameId, d) => setSetting('difficulty', { ...settings.difficulty, [gameId]: toStep(d) })

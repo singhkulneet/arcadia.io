@@ -1,7 +1,8 @@
 import { h, openLayer, ask, toast, ago, played } from './dom.js'
 import { openInstall, canInstall } from './install.js'
 import * as S from '../core/saves.js'
-import { settings, setSetting, device, renameDevice, reducedMotion, DIFFICULTIES } from '../core/settings.js'
+import { settings, setSetting, device, renameDevice, reducedMotion } from '../core/settings.js'
+import { stepLabel, toStep } from '../core/difficulty.js'
 import { audio } from '../core/audio.js'
 import { titleOf } from './catalog.js'
 import { versionLine, changes, historyUrl } from './version.js'
@@ -9,7 +10,7 @@ import { read, write, storageWorks, bytesUsed } from '../core/store.js'
 import { offline, offlineText, onOffline, storedGames, storeAll, fetchUpdate } from './offline.js'
 
 export const saveLine = s => [s.summary, `${s.device.id === device.id ? 'this device' : s.device.name}, ${ago(s.savedAt)}`].filter(Boolean).join(' · ')
-const panel = (title, close, ...body) => h('div.sheet', { role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
+export const panel = (title, close, ...body) => h('div.sheet', { role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
   h('header', h('h2', title), h('button.quiet', { onclick: () => { audio.play('back'); close() } }, 'Close')), h('div.body', body, versionLine()))
 
 // ---- export and import
@@ -72,7 +73,7 @@ export function openSaves(game, { onLoad, saveHere, gameIds, onDelete }) {
       const auto = slot === 'auto'
       const name = auto ? 'Autosave' : save && save.name ? save.name : `Slot ${slot}`
       return h('div.slot' + (save ? '' : '.empty'),
-        h('div.what', h('b', name), save && !auto && save.name ? h('span.tag', `Slot ${slot}`) : null, save ? h('span.tag', DIFFICULTIES[save.difficulty].label) : null,
+        h('div.what', h('b', name), save && !auto && save.name ? h('span.tag', `Slot ${slot}`) : null, save ? h('span.tag', stepLabel(toStep(save.step || save.difficulty))) : null,
           h('p', save ? saveLine(save) : 'Empty'), save ? h('p.dimtext', played(save.playSeconds)) : null),
         h('div.row',
           saveHere && !auto ? h('button.primary', { 'data-k': 's' + slot, async onclick() {

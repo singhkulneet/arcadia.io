@@ -1,11 +1,13 @@
 // Every folder in src/games/ that has an info.js, found at build time. Adding a game means adding a folder.
 import found from 'games:all'
+import { isFavorite } from '../core/profile.js'
 
 /** Menu groups, in the order their buttons appear. A game names one in its info.js. */
 export const CATEGORIES = {
   racing: 'Racing',
   fighting: 'Fighting',
   action: 'Action',
+  sports: 'Sports',
   strategy: 'Strategy',
   duel: 'Duels',
   party: 'Party',
@@ -38,6 +40,7 @@ export function filters(recent) {
   const all = [['all', 'All', () => true]]
   const rest = [['together', 'With a friend', playableTogether], ...Object.entries(CATEGORIES).map(([id, label]) => [id, label, g => g.category === id])]
     .filter(([id, , test]) => { const n = catalog.filter(test).length; return (n > 1 || (id === 'together' && n)) && n < catalog.length })
-  if (catalog.length > 6 && recent.length > 1) all.push(['recent', 'Recent', g => recent.includes(g.id)])
+  if (catalog.some(g => isFavorite(g.id))) all.push(['favorites', 'Favorites', g => isFavorite(g.id)])
+  if (catalog.length > 6 && recent.length) all.push(['recent', 'Recent', g => recent.includes(g.id)])
   return rest.length ? [...all, ...rest] : all
 }

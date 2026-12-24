@@ -72,13 +72,13 @@ export function flight(solid, x, y, angle, tx, ty, tvx = 0, tvy = 0, ghost = fal
 
 export class Bot {
   constructor(seat, level, random = Math.random) {
-    this.seat = seat; this.level = level; this.random = random
+    this.seat = seat; this.level = level; this.k = BOTS[level]; this.random = random
     this.t = 0; this.rest = 1; this.cmd = noCommand(); this.drawFor = 0; this.goal = null; this.step = null
     this.stuck = 0; this.lastX = 0; this.seen = new Set()
   }
 
   think(sim, nav, dt) {
-    const p = sim.players[this.seat], k = BOTS[this.level], cmd = noCommand()
+    const p = sim.players[this.seat], k = this.k, cmd = noCommand()
     cmd.jump = this.cmd.jump
     if (!p.alive) return (this.cmd = noCommand())
     this.t -= dt; this.rest -= dt

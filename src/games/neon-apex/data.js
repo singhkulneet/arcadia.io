@@ -106,6 +106,8 @@ export const DIFFICULTY = {
   brutal: { id: 'brutal', name: 'Brutal', skill: 1.12, rubberAhead: 0.0,  rubberBehind: 0.21, assist: 0.0, wall: 1.0, cash: 2.2, nitroRegen: 0.0, aiNitro: true, block: 1.0, cops: 4, copSpeed: 1.10, ram: 0.15, rivalPower: 1.06, targetScale: 1, knockout: 19, hesitate: 0.7 }
 };
 
+export const DIFFICULTIES = [DIFFICULTY.fun, DIFFICULTY.hard, DIFFICULTY.brutal];
+
 // Effective stats for a car with upgrade levels 0..3.
 export function carStats(id, up) {
   const c = CARS.find(x => x.id === id) || CARS[0];

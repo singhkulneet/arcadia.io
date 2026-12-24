@@ -1,3 +1,4 @@
+import progress from './progress.js'
 export default {
   id: 'sandbox',
   title: 'Sandbox',
@@ -7,5 +8,6 @@ export default {
   players: { max: 1 },
   order: 999,
   ready: true,
+  progress,
   art: () => '',
 }

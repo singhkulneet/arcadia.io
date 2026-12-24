@@ -31,7 +31,7 @@ export class Watch {
   constructor(run, perks = {}) {
     this.map = MAPS.find(m => m.id === run.map) || MAPS[0]
     this.d = run.d || 0
-    this.rule = RULES[this.d]
+    this.rule = run.rule || RULES[this.d] // the game passes one that follows the difficulty setting
     this.perks = perks
     this.paths = this.map.paths.map(buildPath)
     const end = this.map.paths[0][this.map.paths[0].length - 1]

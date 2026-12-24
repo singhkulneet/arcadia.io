@@ -62,13 +62,13 @@ function build(kit) {
       beat += gap
       ctx.audio.synth({ type: 'sine', from: 190, to: 70, time: 0.16, volume: 0.55 })
       ctx.audio.synth({ noise: 1, time: 0.05, volume: 0.2, filter: 2500 })
-      if (kit.solo) { const c = CPU[kit.level]; team[1].cpuAt = Math.random() < c.hit ? gap + rand(-0.05, 0.08) : null }
+      if (kit.solo) { const c = kit.ctx.difficulty.mix(CPU); team[1].cpuAt = Math.random() < c.hit ? gap + rand(-0.05, 0.08) : null }
     }
     for (const p of [0, 1]) {
       const t = team[p]
       t.slip = Math.max(0, t.slip - dt)
       if (kit.isCpu(p)) {
-        if (t.cpuAt !== null && (t.cpuAt -= dt) <= 0) { heave(1, CPU[kit.level].power * 1.15); say(t, 'Heave'); t.cpuAt = null }
+        if (t.cpuAt !== null && (t.cpuAt -= dt) <= 0) { heave(1, kit.ctx.difficulty.mix(CPU).power * 1.15); say(t, 'Heave'); t.cpuAt = null }
       } else if (kit.pressed(p)) tap(p)
     }
     // Long pulls end faster: the mud gets slicker and every heave carries further.

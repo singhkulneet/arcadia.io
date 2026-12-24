@@ -1,6 +1,6 @@
 // Ink Riot: a chaotic stick-figure brawler. sim.js is the fight, render.js draws it, screens.js holds the menus.
 import { World, makeRng } from './sim.js'
-import { makeBrain, think } from './ai.js'
+import { makeBrain, think, SKILL } from './ai.js'
 import { Renderer } from './render.js'
 import { Screens } from './screens.js'
 import { SONGS } from './music.js'
@@ -47,7 +47,9 @@ export default {
 
   async create(ctx) {
     const save = ctx.save.data
-    const level = ctx.difficulty.level, rules = RULES[level]
+    const rules = ctx.difficulty.mix(RULES), skill = ctx.difficulty.mix(SKILL)
+    let level = ctx.difficulty.level
+    ctx.difficulty.onChange(d => { level = d.level; if (world) for (const f of world.fighters) if (!f.human) { f.power = rules.foePower; f.speedScale = rules.foeSpeed; f.rest = rules.foeRest } })
     const view = new Renderer(ctx.canvas)
     view.setQuality(ctx.quality)
     view.resize(ctx.view)
@@ -86,7 +88,7 @@ export default {
         color: spec.ink || FOE_INKS[i % FOE_INKS.length], hat: boss ? (spec.boss === 'The Smudge King' ? 6 : spec.boss === 'The Headmaster' ? 5 : 2) : spec.hat || 0,
       })
       f.power = rules.foePower; f.speedScale = rules.foeSpeed; f.rest = rules.foeRest
-      f.ai = makeBrain(level, world.rng)
+      f.ai = makeBrain(skill, world.rng)
       if (boss) f.ammo = WEAPONS[spec.weapon].ammo ? 99 : 0
       return f
     }

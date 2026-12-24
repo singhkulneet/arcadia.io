@@ -115,7 +115,7 @@ function create(ctx) {
     event = ev;
     screens.clear();
     const save = saved();
-    race = makeRace(ev, ctx.difficulty.id, ownedStats(save), { paint: paintOf(save, save.car), glow: glowOf(save, save.car), seed: Math.floor(Math.random() * 1e6) });
+    race = makeRace(ev, ctx.difficulty, ownedStats(save), { paint: paintOf(save, save.car), glow: glowOf(save, save.car), seed: Math.floor(Math.random() * 1e6) });
     loadWorld(race.track, race.features);
     skids.length = 0;
     for (const pod of race.pods) { const at = race.track.at(pod.s, pod.lat); pod.x = at.x; pod.y = at.y; pod.z = at.z; }
