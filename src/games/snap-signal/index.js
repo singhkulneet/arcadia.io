@@ -115,7 +115,7 @@ function build(kit) {
       g.fillStyle = c.deep; g.beginPath(); g.arc(x, cy + d * 14, 150, 0, 7); g.fill()
       g.fillStyle = c.main; g.beginPath(); g.arc(x, cy - 12 + d * 20, 128, 0, 7); g.fill()
       kit.text(kit.isCpu(p) ? 'CPU' : 'TAP', x, cy - 12 + d * 20, p, 62)
-      kit.text(String(kit.scores[p]), x, 150, p, 130, c.main)
+      if (kit.phase !== 'menu') kit.text(String(kit.scores[p]), x, 150, p, 130, c.main)
     }
     if (kit.phase === 'play' || kit.phase === 'point') {
       if (shown) {

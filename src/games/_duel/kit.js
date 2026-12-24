@@ -189,12 +189,12 @@ export function createDuel(ctx, spec) {
   }
 
   // ---- menus
-  function screen(html, buttons) {
+  function screen(title, lines, buttons) {
     ctx.setControls('menu')
     const box = document.createElement('div'); box.className = 'duel-menu'
     const card = document.createElement('div'); card.className = 'duel-card'
-    card.innerHTML = html
-    card.append(...buttons)
+    const el = (tag, text) => { const n = document.createElement(tag); n.textContent = text; return n }
+    card.append(el('h2', title), ...lines.filter(Boolean).map(t => el('p', t)), ...buttons)
     box.append(card); overlay.replaceChildren(box)
     const first = card.querySelector('button.primary')
     if (first && ctx.input.device !== 'touch') first.focus()
@@ -211,8 +211,8 @@ export function createDuel(ctx, spec) {
     game.reset(0)
     const d = ctx.save.data
     const how = ctx.input.device === 'touch' ? spec.how.touch : spec.how.keys
-    const record = d.friendMatches || d.cpuLosses || d.cpuWins.some(Boolean) ? `<p>Against the computer: ${d.cpuWins.reduce((a, b) => a + b, 0)} won, ${d.cpuLosses} lost, best run ${d.best}. Two players: Blue ${d.friendWins[0]}, Red ${d.friendWins[1]}.</p>` : ''
-    screen(`<h2>${spec.title}</h2><p>${how}</p>${record}`, [
+    const record = d.friendMatches || d.cpuLosses || d.cpuWins.some(Boolean) ? `Against the computer: ${d.cpuWins.reduce((a, b) => a + b, 0)} won, ${d.cpuLosses} lost, best run ${d.best}. Two players: Blue ${d.friendWins[0]}, Red ${d.friendWins[1]}.` : ''
+    screen(spec.title, [how, record], [
       button(`Play the computer (${ctx.difficulty.id[0].toUpperCase() + ctx.difficulty.id.slice(1)})`, () => begin(true), true),
       button('Two players', () => begin(false)),
     ])

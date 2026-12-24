@@ -231,7 +231,7 @@ function build(kit) {
   function draw(g, a) {
     const rich = kit.quality.level >= 1
     // Scores sit beside the middle line, facing their owner.
-    for (const p of [0, 1]) {
+    for (const p of kit.phase === 'menu' ? [] : [0, 1]) {
       const x = W / 2 + (p ? 250 : -250)
       g.globalAlpha = 0.8
       kit.text(String(kit.scores[p]), x, H / 2, p, 170, COLORS[p].main)
