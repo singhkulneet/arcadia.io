@@ -31,7 +31,6 @@ export function carParts(def) {
   for (const side of [1, -1]) glow.push(box((nose - tail) * 0.55, 0.07, 0.05, (nose + tail) / 2 - 0.1, -0.2, side * (hw + 0.005)))
   // The burner at the back.
   const noz = new THREE.CylinderGeometry(0.2, 0.3, 0.5, 10).toNonIndexed(); noz.rotateZ(Math.PI / 2); noz.translate(tail - 0.12, -0.12, 0); trim.push(noz)
-  for (const side of [1, -1]) for (const ax of s.axle) trim.push(box(s.wheel * 2.5, 0.1, 0.16, ax, s.wheel - 0.36 + 0.14, side * (hw - 0.04))) // arches
   if (s.spoiler) { trim.push(box(0.5, 0.07, s.w * s.spoiler * 0.92, tail + 0.3, roof + 0.02, 0)); for (const side of [1, -1]) trim.push(box(0.1, roof - deck + 0.1, 0.08, tail + 0.32, (roof + deck) / 2, side * hw * 0.6)) }
   if (s.fin) for (let i = 0; i < s.fin; i++) body.push(box(0.9, 0.42, 0.07, tail + 0.55, deck + 0.2, s.fin === 1 ? 0 : (i ? 0.55 : -0.55), 0, -0.35))
   if (s.bar) { trim.push(box(0.14, 0.5, s.w * 0.85, nose + 0.1, -0.12, 0)); for (const side of [1, -1]) trim.push(box(0.3, 0.1, 0.1, nose - 0.02, 0, side * hw * 0.6)) }

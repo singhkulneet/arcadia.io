@@ -82,6 +82,9 @@ export class View {
     this.glassMat = keep(new THREE.MeshStandardMaterial({ color: '#0d1420', roughness: 0.08, metalness: 0.9 }))
     this.trimMat = keep(new THREE.MeshStandardMaterial({ color: '#17191f', roughness: 0.6, metalness: 0.4 }))
     this.pmrem = new THREE.PMREMGenerator(this.renderer)
+    // A lamp that rides with the camera in the menus, so the car on show is never a silhouette.
+    this.fill = new THREE.DirectionalLight('#ffffff', 0)
+    this.scene.add(this.fill, this.fill.target)
   }
 
   /** Builds the stadium for a theme and the two sides' colours. */
@@ -301,7 +304,9 @@ export class View {
       V.set(Math.cos(this.orbit) * rad, h, Math.sin(this.orbit) * rad)
       this.camPos.lerp(V, Math.min(1, dt * 3)); this.camLook.lerp(V2.set(0, 0.9, 0), Math.min(1, dt * 4)); this.camUp.set(0, 1, 0)
       fov = 46
+      this.fill.intensity = 2.4; this.fill.position.copy(this.camPos).add(V3.set(0, 4, 0)); this.fill.target.position.set(0, 0.5, 0)
     } else {
+      this.fill.intensity = 0
       const v = this.cars[this.focus], c = sim.cars[this.focus], b = this.ball.position
       const speed = Math.hypot(c.vx, c.vy, c.vz)
       const wall = 1 - Math.max(0, Math.min(1, (c.uy - 0.3) / 0.6))
@@ -335,6 +340,9 @@ export class View {
     if (this.shake > 0.01 && !calm) { const s = this.shake * 0.45; cam.position.x += (Math.random() - 0.5) * s; cam.position.y += (Math.random() - 0.5) * s; cam.position.z += (Math.random() - 0.5) * s }
     this.shake *= Math.exp(-dt * 6)
     cam.up.copy(this.camUp); cam.lookAt(this.camLook)
+    // In the menus the car stands to the right of the buttons.
+    const shift = this.mode === 'menu' && aspect > 1.2 ? 0.2 : 0
+    if (shift !== this.shift) { this.shift = shift; const { w, h } = this.ctx.view; if (shift) cam.setViewOffset(w, h, -w * shift, 0, w, h); else cam.clearViewOffset() }
 
     // Sparks
     const n = this.pCount, pos = this.pPos, vel = this.pVel, tint = this.pTint
@@ -366,7 +374,7 @@ export class View {
     this.sparkMat.uniforms.scale.value = this.ctx.view.h * this.ctx.view.dpr * 0.4
   }
   setQuality(q) { this.quality = q; this.applyQuality(); this.resize(this.ctx.view) }
-  resize(view) { applyView(this.renderer, this.camera, view); this.sparkMat.uniforms.scale.value = view.h * view.dpr * 0.4 }
+  resize(view) { this.shift = null; this.camera.clearViewOffset(); applyView(this.renderer, this.camera, view); this.sparkMat.uniforms.scale.value = view.h * view.dpr * 0.4 }
 
   destroy() {
     for (const c of this.cars) for (const m of c.mats) m.dispose()

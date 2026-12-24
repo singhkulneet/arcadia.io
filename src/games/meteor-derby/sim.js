@@ -280,7 +280,9 @@ export class Sim {
       }
       if (c.flip) { c.flipT += dt; if (c.flipT >= TUNE.flipTime) c.flip = null }
       // Tilting in the air. Left alone, the car rights itself so landings are kind.
-      const wantPitch = c.flip ? 0 : -clamp(inp.pitch, -1, 1) * TUNE.pitch, wantYaw = c.flip ? 0 : clamp(inp.steer, -1, 1) * TUNE.yaw
+      // On the kinder settings a person's stick tips the nose less, so driving forward into a jump doesn't dive.
+      const help = c.human ? this.assist : 0
+      const wantPitch = c.flip ? 0 : -clamp(inp.pitch, -1, 1) * TUNE.pitch * (1 - 0.6 * help), wantYaw = c.flip ? 0 : clamp(inp.steer, -1, 1) * TUNE.yaw
       const k = Math.min(1, dt * 11)
       c.pitchRate += (wantPitch - c.pitchRate) * k; c.yawRate += (wantYaw - c.yawRate) * k
       let a = -c.pitchRate * dt, ca = Math.cos(a), sa = Math.sin(a)
@@ -290,8 +292,8 @@ export class Sim {
       rx = c.fy * c.uz - c.fz * c.uy; ry = c.fz * c.ux - c.fx * c.uz; rz = c.fx * c.uy - c.fy * c.ux
       a = c.yawRate * dt; ca = Math.cos(a); sa = Math.sin(a)
       c.fx = c.fx * ca + rx * sa; c.fy = c.fy * ca + ry * sa; c.fz = c.fz * ca + rz * sa
-      if (Math.abs(inp.pitch) < 0.15 && !wantBoost && c.air > 0.25) {
-        const lv = Math.min(1, dt * 3.2)
+      if ((Math.abs(inp.pitch) < 0.15 || help > 0) && !wantBoost && c.air > 0.25) {
+        const lv = Math.min(1, dt * 3.2 * (Math.abs(inp.pitch) < 0.15 ? 1 : 0.7 * help))
         c.ux += (0 - c.ux) * lv; c.uy += (1 - c.uy) * lv; c.uz += (0 - c.uz) * lv
       }
       this.square(c)

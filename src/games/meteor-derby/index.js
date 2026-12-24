@@ -263,8 +263,13 @@ async function create(ctx) {
       items.push({ label: 'Leave match', run() { go('title') } })
       return items
     },
-    gate: { phase: () => mode !== 'match' ? (screens.open && match && match.done ? 'over' : 'menu') : sim.phase === 'over' ? 'over' : 'play' },
+    gate: {
+      phase: () => mode !== 'match' ? 'menu' : sim.phase === 'over' ? 'over' : 'play',
+      /** Draw calls and triangles of the last frame, for the speed check. */
+      cost: () => ({ calls: view.renderer.info.render.calls, triangles: view.renderer.info.render.triangles }),
+    },
     get sim() { return sim },
+    get view() { return view },
     destroy() { sound.destroy(); view.destroy(); style.remove(); root.remove() },
   }
 }
