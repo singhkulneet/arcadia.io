@@ -16,8 +16,8 @@ export const WEAPONS = [
   W('wasp', 'Wasp 9', 'smg', { dmg: 19, rpm: 860, mag: 32, reserve: 192, reload: 1.7, hip: 0.026, kick: 0.009, range: 15, far: 0.5, zoom: 1.15, move: 1.08, len: 0.5, cost: 900, text: 'Fast and light. Wins up close.' }),
   W('tallow', 'Tallow K', 'smg', { dmg: 23, rpm: 690, mag: 28, reserve: 168, reload: 1.8, hip: 0.028, kick: 0.011, range: 20, far: 0.55, zoom: 1.15, move: 1.06, len: 0.52, cost: 1000, text: 'Hits harder than an SMG should.' }),
   W('flit', 'Flit', 'smg', { dmg: 16, rpm: 1100, mag: 40, reserve: 200, reload: 1.6, hip: 0.024, kick: 0.008, range: 12, far: 0.45, zoom: 1.12, move: 1.1, len: 0.42, level: 4, cost: 950, text: 'Empties in two seconds. So does whoever is in front of it.' }),
-  W('hod', 'Hod 12', 'shotgun', { dmg: 16, pellets: 8, rpm: 80, mag: 6, reserve: 36, reload: 0.55, shells: true, hip: 0.048, aim: 0.034, kick: 0.05, range: 10, far: 0.25, zoom: 1.1, auto: false, head: 1.2, cost: 900, text: 'Pump action. One good shot ends it.' }),
-  W('gavel', 'Gavel', 'shotgun', { dmg: 11, pellets: 7, rpm: 215, mag: 8, reserve: 48, reload: 2.6, hip: 0.058, aim: 0.042, kick: 0.035, range: 9, far: 0.25, zoom: 1.1, auto: false, head: 1.2, cost: 1100, text: 'Semi-automatic. Keep pulling.' }),
+  W('hod', 'Hod 12', 'shotgun', { dmg: 17, pellets: 8, rpm: 88, mag: 6, reserve: 36, reload: 0.55, shells: true, hip: 0.046, aim: 0.032, kick: 0.05, range: 12, far: 0.25, zoom: 1.1, auto: false, head: 1.2, cost: 900, text: 'Pump action. One good shot ends it.' }),
+  W('gavel', 'Gavel', 'shotgun', { dmg: 12, pellets: 7, rpm: 215, mag: 8, reserve: 48, reload: 2.6, hip: 0.052, aim: 0.038, kick: 0.035, range: 11, far: 0.25, zoom: 1.1, auto: false, head: 1.2, cost: 1100, text: 'Semi-automatic. Keep pulling.' }),
   W('twinjaw', 'Twinjaw', 'shotgun', { dmg: 16, pellets: 10, rpm: 260, mag: 2, reserve: 30, reload: 1.7, hip: 0.07, aim: 0.055, kick: 0.07, range: 8, far: 0.2, zoom: 1.08, auto: false, head: 1.2, len: 0.6, level: 5, cost: 800, text: 'Two barrels. Two chances.' }),
   W('farcall', 'Farcall', 'sniper', { dmg: 105, rpm: 46, mag: 5, reserve: 30, reload: 2.9, hip: 0.09, aim: 0, kick: 0.06, range: 200, far: 1, zoom: 4.2, scope: true, move: 0.92, auto: false, head: 2.2, len: 1.05, cost: 1500, text: 'Bolt action. Chest or head and they drop.' }),
   W('needle', 'Needle DMR', 'sniper', { dmg: 52, rpm: 250, mag: 12, reserve: 60, reload: 2.4, hip: 0.06, aim: 0.0008, kick: 0.03, range: 120, far: 0.85, zoom: 2.6, scope: true, auto: false, head: 2, len: 0.9, cost: 1400, text: 'Semi-automatic scope rifle. Two to the chest.' }),
@@ -60,7 +60,7 @@ export const BOT_GUNS = ['kestrel', 'orrin', 'wasp', 'tallow', 'hod', 'anvil', '
 // How computer soldiers behave at Fun, Hard and Brutal: seconds before they shoot, aim wander in radians, turn rate,
 // the share of their damage that reaches a person, how often they strafe, and how well they use their guns.
 export const BOT_SKILL = [
-  { react: 0.62, wander: 0.085, turn: 3.6, hurt: 0.42, strafe: 0.15, head: 0, nade: 0, chase: 0.3, rivalHp: 80 },
+  { react: 0.7, wander: 0.09, turn: 3.4, hurt: 0.34, strafe: 0.15, head: 0, nade: 0, chase: 0.3, rivalHp: 75 },
   { react: 0.3, wander: 0.036, turn: 6.5, hurt: 0.8, strafe: 0.65, head: 0.25, nade: 0.5, chase: 0.7, rivalHp: 100 },
   { react: 0.15, wander: 0.016, turn: 11, hurt: 1, strafe: 0.95, head: 0.6, nade: 1, chase: 1, rivalHp: 100 },
 ]

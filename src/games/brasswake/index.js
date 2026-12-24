@@ -340,7 +340,7 @@ async function create(ctx) {
     resume() { lastDevice = ''; online.hold(false) },
     pauseItems() { return m ? [{ label: m.mode === 'zom' ? 'End the run and bank it' : 'Leave the match', run() { if (online.active()) online.leave(); else if (m.mode === 'zom') { m.winner = -1; m.phase = 'over'; results() } else { bank(true); toMenu() } } }] : [] },
     /** For the tests: the match, the player and the picture. */
-    peek() { return { m, me, view, state, config, start } },
+    peek() { return { m, me, view, state, config, start, save } },
     destroy() { online.leave(true); sound.music(null); view.destroy() },
   }
 }
