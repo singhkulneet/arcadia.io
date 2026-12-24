@@ -598,6 +598,8 @@ export default {
       resize(v) { view = v; applyView(renderer, camera, v); camera.fov = v.w / v.h < 1.2 ? 58 : 42; camera.updateProjectionMatrix() },
       setQuality(q) { renderer.shadowMap.enabled = q.shadows && q.level >= 3 },
       pause() { sound.quiet() },
+      // For the quality gate: "play" only while there is something to press.
+      gate: { phase: () => state === 'over' ? 'over' : state === 'presnap' || state === 'live' || state === 'kick' && kick.team === 0 ? 'play' : 'menu' },
       pauseItems: () => match && state !== 'over' ? [{ label: 'Leave this game (progress is kept)', run() { title() } }] : [],
       destroy() {
         close()
