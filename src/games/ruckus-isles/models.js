@@ -16,9 +16,14 @@ const DIMS = {
   inkwell: { hip: 0.68, torso: 0.46, sh: 0.34, legW: 0.22, thigh: 0.34, shin: 0.32, upper: 0.34, fore: 0.32 },
   rook: { hip: 1.0, torso: 0.6, sh: 0.34, legW: 0.17, thigh: 0.5, shin: 0.48, upper: 0.38, fore: 0.36 },
   nim: { hip: 0.76, torso: 0.44, sh: 0.26, legW: 0.13, thigh: 0.36, shin: 0.38, upper: 0.32, fore: 0.3 },
+  kestra: { hip: 0.86, torso: 0.52, sh: 0.3, legW: 0.15, thigh: 0.42, shin: 0.42, upper: 0.33, fore: 0.31 },
+  hobb: { hip: 0.66, torso: 0.68, sh: 0.56, legW: 0.3, thigh: 0.3, shin: 0.34, upper: 0.38, fore: 0.38 },
+  orla: { hip: 0.82, torso: 0.52, sh: 0.3, legW: 0.17, thigh: 0.4, shin: 0.4, upper: 0.32, fore: 0.3 },
+  tock: { hip: 0.78, torso: 0.56, sh: 0.4, legW: 0.19, thigh: 0.36, shin: 0.4, upper: 0.34, fore: 0.32 },
+  fennel: { hip: 0.88, torso: 0.54, sh: 0.34, legW: 0.19, thigh: 0.42, shin: 0.44, upper: 0.34, fore: 0.32 },
 }
 // Second colourway, for doubles.
-const ALT = { juniper: '#d85a8a', bulwark: '#2f9c6a', inkwell: '#5ab8ff', rook: '#5a7ae8', nim: '#ffc4a0', tamsin: '#36c5d6', gruff: '#b98ad8', zibby: '#f2a33c', ember: '#74d4ff', marrow: '#4f7fe0', volt: '#ff8a5c' }
+const ALT = { kestra: '#c86ae8', hobb: '#6a8ac9', orla: '#6ad49a', tock: '#4f7fe0', fennel: '#e8955a', juniper: '#d85a8a', bulwark: '#2f9c6a', inkwell: '#5ab8ff', rook: '#5a7ae8', nim: '#ffc4a0', tamsin: '#36c5d6', gruff: '#b98ad8', zibby: '#f2a33c', ember: '#74d4ff', marrow: '#4f7fe0', volt: '#ff8a5c' }
 
 function parts(id, alt, baseColor) {
   const main = alt ? ALT[id] : baseColor, dark = mix(main, '#14102a', 0.55), pale = mix(main, '#ffffff', 0.55)
@@ -317,6 +322,110 @@ function parts(id, alt, baseColor) {
       fo.add(sphere(0.07), fur, { p: [0, -d.fore, 0] })
       fo.add(sphere(0.035), '#ffe58a', { p: [0.06, -d.fore - 0.04, 0.03], glow: 1 })
     })
+  } else if (id === 'kestra') {
+    // A lean glassblower: furnace goggles, a short cape of a collar, two glass blades.
+    const skin = '#c98a6a', hair = '#e8603a', cloth = '#25324f'
+    P.torso.add(capsule(0.19, 0.24, 14), cloth, { p: [0, 0.28, 0], shade: 0.25 })
+    P.torso.add(box(0.1, 0.36, 0.34), main, { p: [0.13, 0.3, 0] })
+    P.torso.add(torus(0.2, 0.06, 8, 18), main, { p: [0, 0.52, 0], r: [PI / 2, 0, 0] })
+    for (let i = 0; i < 3; i++) P.torso.add(new THREE.OctahedronGeometry(0.06), '#c8fbff', { p: [0.19, 0.18 + i * 0.12, 0.1], glow: 0.8, flat: true })
+    P.hips.add(sphere(0.17), cloth, { s: [1, 0.8, 1.1] }); P.hips.add(torus(0.18, 0.035), '#ffd45a', { p: [0, 0.08, 0], r: [PI / 2, 0, 0] })
+    P.head.add(sphere(0.29, 20, 16), skin, { p: [0, 0.3, 0] })
+    P.head.add(sphere(0.31, 18, 12), hair, { p: [-0.08, 0.38, 0], s: [1, 0.92, 1.03] })
+    for (let i = 0; i < 4; i++) P.head.add(cone(0.11 - i * 0.015, 0.3, 7), hair, { p: [-0.16 - i * 0.12, 0.66 - i * 0.1, 0], r: [0, 0, 0.7 + i * 0.3], flat: true })
+    for (const s of [-1, 1]) { P.head.add(torus(0.09, 0.03), '#6a3f2e', { p: [0.25, 0.48, s * 0.11], r: [0, PI / 2, 0] }); P.head.add(sphere(0.075), '#ffb45a', { p: [0.24, 0.48, s * 0.11], s: [0.45, 1, 1], glow: 0.9 }) }
+    eyes(P.head, 0.3, 0.245, 0.11, 0.072, '#2fa8c0')
+    both((th, sh, up, fo) => {
+      limb(th, 0.09, d.thigh, cloth); limb(sh, 0.075, d.shin - 0.06, main)
+      sh.add(capsule(0.09, 0.12), '#3a2430', { p: [0.04, -d.shin + 0.06, 0], r: [0, 0, PI / 2] })
+      limb(up, 0.08, d.upper, main); limb(fo, 0.065, d.fore - 0.04, skin)
+      fo.add(sphere(0.085), '#3a2430', { p: [0, -d.fore, 0] })
+      fo.add(cone(0.06, 0.78, 4), '#c8fbff', { p: [0.44, -d.fore, 0], r: [0, 0, -PI / 2], s: [1, 1, 0.35], glow: 0.6, flat: true })
+      fo.add(torus(0.08, 0.025), '#ffd45a', { p: [0.07, -d.fore, 0], r: [0, PI / 2, 0] })
+    })
+  } else if (id === 'hobb') {
+    // A walrus off the docks: knitted cap, striped jersey, great flat flippers for hands.
+    const hide = alt ? '#8a93a8' : '#a9735a', jersey = main, cream = '#f4ead8'
+    P.torso.add(sphere(0.46, 20, 16), jersey, { p: [0, 0.36, 0], s: [1, 1.05, 1.15], shade: 0.3 })
+    for (let i = 0; i < 3; i++) P.torso.add(torus(0.44 - Math.abs(i - 1) * 0.05, 0.035, 6, 26), cream, { p: [0, 0.2 + i * 0.17, 0], r: [PI / 2, 0, 0], s: [1.02, 1.17, 1] })
+    P.hips.add(sphere(0.3), '#3a3f5a', { s: [1, 0.75, 1.25] }); P.hips.add(torus(0.3, 0.05), '#6a3f2e', { p: [0, 0.14, 0], r: [PI / 2, 0, 0], s: [1, 1.2, 1] })
+    P.head.add(sphere(0.29, 18, 14), hide, { p: [0.04, 0.24, 0], s: [1, 0.95, 1.1] })
+    for (const s of [-1, 1]) {
+      P.head.add(sphere(0.17, 14, 10), '#d9a98a', { p: [0.27, 0.14, s * 0.13], s: [0.9, 0.8, 1] })
+      P.head.add(cone(0.055, 0.36, 8), '#fff6e0', { p: [0.34, -0.08, s * 0.11], r: [PI, 0, 0.14] })
+      for (let i = 0; i < 3; i++) P.head.add(cyl(0.006, 0.006, 0.22, 4), cream, { p: [0.34, 0.14 - i * 0.04, s * 0.27], r: [s * (1.3 - i * 0.2), 0, 0] })
+    }
+    P.head.add(sphere(0.06), '#3a1d20', { p: [0.4, 0.24, 0] })
+    eyes(P.head, 0.36, 0.25, 0.11, 0.055)
+    P.head.add(sphere(0.3, 18, 10), '#c4463f', { p: [0, 0.42, 0], s: [1, 0.62, 1.08] }); P.head.add(torus(0.27, 0.06, 8, 22), '#e8604f', { p: [0, 0.42, 0], r: [PI / 2, 0, 0], s: [1.03, 1.1, 1] }); P.head.add(sphere(0.09), cream, { p: [-0.06, 0.64, 0] })
+    both((th, sh, up, fo) => {
+      limb(th, 0.17, d.thigh, '#3a3f5a'); limb(sh, 0.14, d.shin - 0.1, '#3a3f5a')
+      sh.add(box(0.4, 0.14, 0.3), '#2a2430', { p: [0.09, -d.shin + 0.06, 0] })
+      up.add(sphere(0.2), jersey, {}); limb(up, 0.13, d.upper, jersey); limb(fo, 0.12, d.fore - 0.04, hide)
+      fo.add(sphere(0.2, 14, 10), hide, { p: [0.03, -d.fore - 0.08, 0], s: [1, 1.15, 0.6], shade: -0.2 })
+    })
+  } else if (id === 'orla') {
+    // A beekeeper: wide veiled hat, quilted smock, smoker can on her back.
+    const skin = '#e8b48c', smock = '#f6efd8', dark2 = '#4a3a2a'
+    P.torso.add(capsule(0.23, 0.22, 14), smock, { p: [0, 0.28, 0], shade: 0.2 })
+    P.torso.add(cyl(0.22, 0.33, 0.32, 16), main, { p: [0, 0.05, 0], shade: 0.3 })
+    P.torso.add(torus(0.23, 0.035, 6, 20), dark2, { p: [0, 0.18, 0], r: [PI / 2, 0, 0] })
+    P.torso.add(cyl(0.14, 0.14, 0.34, 12), '#9aa4b8', { p: [-0.3, 0.3, 0] }); P.torso.add(cone(0.14, 0.18, 12), '#9aa4b8', { p: [-0.3, 0.56, 0] }); P.torso.add(sphere(0.09), '#e8e8f0', { p: [-0.34, 0.72, 0] })
+    P.hips.add(sphere(0.19), dark2, { s: [1, 0.8, 1.15] })
+    P.head.add(sphere(0.27, 20, 16), skin, { p: [0, 0.28, 0] })
+    P.head.add(sphere(0.29, 16, 12), '#3a2430', { p: [-0.09, 0.32, 0] })
+    eyes(P.head, 0.29, 0.225, 0.105, 0.07, '#4a7a3a')
+    P.head.add(cyl(0.52, 0.54, 0.035, 24), '#e8c46a', { p: [0, 0.52, 0] }); P.head.add(cyl(0.22, 0.28, 0.2, 18), '#e8c46a', { p: [0, 0.63, 0] }); P.head.add(torus(0.27, 0.03, 6, 22), main, { p: [0, 0.56, 0], r: [PI / 2, 0, 0] })
+    for (let i = 0; i < 10; i++) { const a = i / 10 * PI * 2; if (Math.cos(a) > 0.6) continue; P.head.add(cyl(0.007, 0.007, 0.42, 4), '#d8d0b8', { p: [Math.cos(a) * 0.46, 0.3, Math.sin(a) * 0.46] }) }
+    both((th, sh, up, fo) => {
+      limb(th, 0.095, d.thigh, dark2); limb(sh, 0.085, d.shin - 0.08, dark2)
+      sh.add(capsule(0.11, 0.12), main, { p: [0.05, -d.shin + 0.07, 0], r: [0, 0, PI / 2], shade: 0.3 })
+      limb(up, 0.095, d.upper, smock); limb(fo, 0.08, d.fore - 0.04, smock)
+      fo.add(cyl(0.11, 0.09, 0.16, 10), main, { p: [0, -d.fore + 0.08, 0] }); fo.add(sphere(0.1), main, { p: [0, -d.fore - 0.02, 0] })
+    })
+  } else if (id === 'tock') {
+    // A tin bandsman: tall plumed shako, a key in the back, a drum at the hip and two sticks.
+    const tin = '#dfe4ee', brass = '#d9a63a', navy = '#27305a'
+    P.torso.add(cyl(0.27, 0.23, 0.56, 16), main, { p: [0, 0.29, 0], shade: 0.25 })
+    for (let i = 0; i < 3; i++) for (const s of [-1, 1]) { P.torso.add(sphere(0.035), brass, { p: [0.25, 0.14 + i * 0.14, s * 0.09], glow: 0.3 }); P.torso.add(box(0.02, 0.02, 0.14), brass, { p: [0.26, 0.14 + i * 0.14, 0] }) }
+    for (const s of [-1, 1]) P.torso.add(sphere(0.13), brass, { p: [0, 0.54, s * 0.34], s: [1.2, 0.5, 1] })
+    P.torso.add(cyl(0.035, 0.035, 0.26, 8), brass, { p: [-0.36, 0.34, 0], r: [0, 0, PI / 2] }); for (const s of [-1, 1]) P.torso.add(torus(0.11, 0.035, 8, 16), brass, { p: [-0.5, 0.34 + s * 0.11, 0] })
+    P.hips.add(sphere(0.2), navy, { s: [1, 0.8, 1.15] }); P.hips.add(cyl(0.24, 0.24, 0.24, 18), '#f4ead8', { p: [0.3, -0.02, 0], r: [0, 0, 1.2] }); P.hips.add(torus(0.245, 0.03, 6, 20), main, { p: [0.4, 0.02, 0], r: [0, PI / 2, 1.2] })
+    P.head.add(sphere(0.25, 18, 14), tin, { p: [0, 0.27, 0] })
+    for (const s of [-1, 1]) { P.head.add(sphere(0.06), navy, { p: [0.22, 0.3, s * 0.1], s: [0.5, 1.2, 1] }); P.head.add(sphere(0.022), '#9ff0ff', { p: [0.255, 0.32, s * 0.1], glow: 1 }); P.head.add(sphere(0.055), '#ff8a8a', { p: [0.19, 0.19, s * 0.17], s: [0.4, 0.8, 1] }) }
+    P.head.add(box(0.03, 0.02, 0.18), navy, { p: [0.25, 0.14, 0] })
+    P.head.add(cyl(0.24, 0.22, 0.42, 18), navy, { p: [0, 0.66, 0] }); P.head.add(torus(0.235, 0.03, 6, 22), brass, { p: [0, 0.48, 0], r: [PI / 2, 0, 0] }); P.head.add(sphere(0.07), brass, { p: [0.23, 0.68, 0], s: [0.3, 1, 1], glow: 0.4 }); P.head.add(sphere(0.11), main, { p: [0, 1, 0], s: [1, 1.5, 1], glow: 0.3 })
+    both((th, sh, up, fo) => {
+      limb(th, 0.095, d.thigh, navy); limb(sh, 0.085, d.shin - 0.1, navy)
+      sh.add(box(0.3, 0.12, 0.2), '#1d1b33', { p: [0.06, -d.shin + 0.05, 0] }); th.add(sphere(0.07), brass, { p: [0, -d.thigh, 0] })
+      limb(up, 0.085, d.upper, main); limb(fo, 0.07, d.fore - 0.04, main); up.add(sphere(0.07), brass, { p: [0, -d.upper, 0] })
+      fo.add(sphere(0.09), tin, { p: [0, -d.fore, 0] })
+      fo.add(cyl(0.025, 0.025, 0.56, 6), '#a5663f', { p: [0.28, -d.fore, 0], r: [0, 0, -PI / 2] }); fo.add(sphere(0.065), '#f4ead8', { p: [0.58, -d.fore, 0] })
+    })
+  } else if (id === 'fennel') {
+    // A mountain goat in climbing gear: curled horns, beard, rope coil and a red scarf.
+    const fur = alt ? '#c9bfb0' : '#efe8da', horn = '#8a6a4a', coat = main, gear = '#5a4030'
+    P.torso.add(capsule(0.23, 0.24, 14), coat, { p: [0, 0.29, 0], shade: 0.3 })
+    P.torso.add(torus(0.23, 0.06, 8, 20), '#d8483f', { p: [0, 0.52, 0], r: [PI / 2, 0, 0] })
+    for (let i = 0; i < 3; i++) P.torso.add(torus(0.19 - i * 0.012, 0.03, 6, 20), '#e8c46a', { p: [-0.25 - i * 0.02, 0.3, 0], r: [0, PI / 2, i * 0.15] })
+    P.torso.add(box(0.05, 0.5, 0.07), gear, { p: [0.21, 0.3, 0], r: [-0.7, 0, 0] })
+    P.hips.add(sphere(0.21), gear, { s: [1, 0.8, 1.15] }); P.hips.add(cone(0.08, 0.22, 7), fur, { p: [-0.24, 0.04, 0], r: [0, 0, 1.1] })
+    P.head.add(sphere(0.25, 18, 14), fur, { p: [0, 0.29, 0] })
+    P.head.add(capsule(0.13, 0.16, 12), fur, { p: [0.22, 0.22, 0], r: [0, 0, -PI / 2 - 0.2] })
+    P.head.add(sphere(0.06), '#d98a8a', { p: [0.39, 0.22, 0], s: [0.7, 0.8, 1.2] })
+    P.head.add(cone(0.08, 0.3, 7), fur, { p: [0.24, -0.04, 0], r: [PI, 0, -0.2], flat: true })
+    eyes(P.head, 0.36, 0.2, 0.12, 0.07, '#4a3410', '#ffe9a0')
+    for (const s of [-1, 1]) {
+      for (let i = 0; i < 6; i++) { const a = 0.5 + i * 0.55; P.head.add(sphere(0.09 - i * 0.01, 8, 6), horn, { p: [-0.02 - Math.sin(a) * 0.24, 0.46 + Math.cos(a) * 0.2, s * (0.14 + i * 0.028)], flat: true }) }
+      P.head.add(cone(0.07, 0.26, 7), fur, { p: [-0.06, 0.34, s * 0.3], r: [s * 1.9, 0, 0] })
+    }
+    both((th, sh, up, fo, z) => {
+      limb(th, 0.12, d.thigh, gear); limb(sh, 0.075, d.shin - 0.06, fur)
+      sh.add(cyl(0.08, 0.11, 0.13, 8), '#3a2a20', { p: [0.02, -d.shin + 0.05, 0], flat: true })
+      limb(up, 0.095, d.upper, coat); limb(fo, 0.075, d.fore - 0.04, fur)
+      fo.add(sphere(0.095), gear, { p: [0, -d.fore, 0] })
+      if (z > 0) { fo.add(cyl(0.028, 0.028, 0.62, 6), '#a5663f', { p: [0.22, -d.fore, 0], r: [0, 0, -PI / 2] }); fo.add(cone(0.05, 0.34, 6), '#c9d2e4', { p: [0.52, -d.fore + 0.11, 0], r: [0, 0, 0.35] }); fo.add(cone(0.05, 0.2, 6), '#c9d2e4', { p: [0.52, -d.fore - 0.09, 0], r: [PI, 0, 0] }) }
+    })
   }
   return { P, main, pale }
 }
@@ -413,7 +522,7 @@ export function buildFighter(def, alt = false, outline = true) {
   }
   // Scarf or cape: a chain that trails behind whatever the body does.
   const chain = []
-  const tail = { tamsin: '#ffd45a', marrow: '#27305a', juniper: '#ff7a3d', rook: main }[def.id]
+  const tail = { kestra: main, fennel: '#d8483f', tamsin: '#ffd45a', marrow: '#27305a', juniper: '#ff7a3d', rook: main }[def.id]
   if (tail) {
     const col = tail
     let parent = torso

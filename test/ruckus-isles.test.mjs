@@ -6,7 +6,7 @@ import { FIGHTERS, STAGES } from '../src/games/ruckus-isles/data.js'
 import { makeMatch, step, noInput } from '../src/games/ruckus-isles/sim.js'
 
 function setup(fighter, stage) {
-  const m = makeMatch({ mode: 'quick', stage, stocks: 3, items: false, players: [{ id: fighter, team: 0, human: true, cpu: 0 }, { id: 'gruff', team: 1, human: true, cpu: 0 }] })
+  const m = makeMatch({ mode: 'quick', stage, stocks: 3, items: false, seed: 1, players: [{ id: fighter, team: 0, human: true, cpu: 0 }, { id: 'gruff', team: 1, human: true, cpu: 0 }] })
   for (let i = 0; i < 240; i++) step(m, [noInput(), noInput()])
   m.vents = [] // the lava would only get in the way here
   return m
@@ -65,4 +65,93 @@ test('one held jump reaches the low perches', () => {
     for (const f of FIGHTERS) if (!reaches(f.id, stage, i, 1, 30)) missed.push(`${f.id} on ${stage.id} platform ${i}`)
   })
   assert.deepEqual(missed, [])
+})
+
+// ---- recovery, balance and an easy start, all seeded so a run always gives the same answer.
+import { makeBrain } from '../src/games/ruckus-isles/ai.js'
+import { TOUR } from '../src/games/ruckus-isles/data.js'
+
+const seeded = seed => () => { let t = (seed = (seed + 0x6D2B79F5) >>> 0); t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }
+
+test('the same seed and the same buttons give the same match', () => {
+  const play = () => {
+    const m = makeMatch({ stage: 'forge', seed: 7, items: true, players: [{ id: 'orla' }, { id: 'kestra' }] })
+    const brains = [makeBrain(2, seeded(1)), makeBrain(2, seeded(2))]
+    for (let i = 0; i < 3000; i++) step(m, m.fighters.map((f, n) => brains[n](m, f)))
+    return JSON.stringify([m.seed, m.fighters.map(f => [f.x, f.y, f.damage, f.stocks, f.state]), m.items.length])
+  }
+  assert.equal(play(), play())
+})
+
+test('every fighter can get back from off the edge with jumps and the up special', () => {
+  const lost = []
+  for (const def of FIGHTERS) for (const [out, depth] of [[2, 0], [4, 1], [3, -2], [5, -1], [3, 2.5]]) {
+    const m = setup(def.id, 'flat'), [f, other] = m.fighters, home = m.platforms[0], edge = home.w / 2
+    Object.assign(f, { x: edge + out, y: -depth, vx: 0, vy: -1, grounded: false, ground: null, state: 'air', t: 0, jumps: def.jumps || 1, damage: 20 })
+    let back = false
+    for (let i = 0; i < 360 && !back && f.state !== 'dead'; i++) {
+      other.x = -5; other.y = 0
+      const inp = noInput()
+      inp.x = f.x > edge - 1.5 ? -1 : f.x < -edge + 1.5 ? 1 : 0
+      if (f.state === 'attack' && f.move.kind === 'jet') { inp.y = f.y < 1.5 ? -1 : 0; inp.x = inp.y && inp.x ? inp.x * 0.5 : inp.x } else if (f.state === 'attack' && f.move.kind === 'teleport') inp.y = -1
+      else if (f.state === 'air' && f.vy <= 0 && f.y < 0.5 && Math.abs(f.x) > edge - 0.3) {
+        if (f.jumps > 0) { inp.jumpP = inp.jump = true } else if (!f.usedUp) { inp.y = -1; inp.specialP = inp.special = true }
+      }
+      if (f.y < 0) inp.jump = true
+      step(m, [inp, noInput()])
+      back = f.state === 'ledge' || (f.grounded && f.ground === home)
+    }
+    if (!back) lost.push(`${def.id} from ${out} out, ${depth} down`)
+  }
+  assert.deepEqual(lost, [])
+})
+
+test('no fighter or single move runs away with computer matches', () => {
+  const won = {}, played = {}, finishers = {}
+  let kos = 0, seed = 100
+  const ids = FIGHTERS.map(f => f.id)
+  for (let round = 0; round < 4; round++) for (let a = 0; a < ids.length; a++) for (let b = a + 1; b < ids.length; b++) {
+    const pair = round % 2 ? [ids[b], ids[a]] : [ids[a], ids[b]]
+    const m = makeMatch({ stage: ['meadow', 'flat', 'triad', 'wings'][round], seed: ++seed, stocks: 2, items: false, players: pair.map(id => ({ id })) })
+    const brains = [makeBrain(2, seeded(seed * 2)), makeBrain(2, seeded(seed * 2 + 1))]
+    for (let i = 0; i < 60 * 240 && !m.over; i++) {
+      step(m, m.fighters.map((f, n) => brains[n](m, f)))
+      for (const e of m.events) if (e.type === 'ko' && e.by >= 0) { kos++; const key = `${m.fighters[e.by].def.id} ${e.move}`; finishers[key] = (finishers[key] || 0) + 1 }
+    }
+    for (const f of m.fighters) played[f.def.id] = (played[f.def.id] || 0) + 1
+    if (m.over && m.winner != null) won[m.fighters[m.winner].def.id] = (won[m.fighters[m.winner].def.id] || 0) + 1
+    else for (const f of m.fighters) won[f.def.id] = (won[f.def.id] || 0) + 0.5
+  }
+  const rates = ids.map(id => [id, +((won[id] || 0) / played[id]).toFixed(2)])
+  assert.deepEqual(rates.filter(([, r]) => r > 0.64 || r < 0.36), [], JSON.stringify(rates))
+  // No one move of one fighter, or one kind of move across everyone, should end most lives.
+  const byMove = {}
+  for (const [k, n] of Object.entries(finishers)) byMove[k.split(' ')[1]] = (byMove[k.split(' ')[1]] || 0) + n
+  console.log(JSON.stringify(byMove))
+  for (const [move, n] of Object.entries(byMove)) assert.ok(n / kos < 0.4, `${move} ends ${n} of ${kos} lives`)
+})
+
+test('a clumsy player mashing at random wins the first tour match on the base setting', () => {
+  const t = TOUR[0]
+  let wins = 0
+  for (let n = 0; n < 40; n++) {
+    const rand = seeded(500 + n)
+    const m = makeMatch({ stage: t.stage, seed: n + 1, stocks: t.stocks, items: false, assist: 1, players: [{ id: 'tamsin', human: true, team: 0 }, { id: t.foes[0].id, team: 1 }] })
+    const brain = makeBrain(0, seeded(900 + n))
+    let x = 0, y = 0
+    for (let i = 0; i < 60 * 240 && !m.over; i++) {
+      const me = m.fighters[0], foe = m.fighters[1], inp = noInput()
+      // Mostly heads for the rival, often not; presses something a few times a second.
+      if (i % 24 === 0) { const r = rand(); x = r < 0.6 ? Math.sign(foe.x - me.x) : r < 0.8 ? 0 : -Math.sign(foe.x - me.x); y = rand() < 0.2 ? (rand() < 0.5 ? -1 : 1) : 0 }
+      inp.x = x; inp.y = y
+      if (!me.grounded && Math.abs(me.x) > 7) { inp.x = -Math.sign(me.x); if (rand() < 0.08) { inp.y = -1; inp.specialP = inp.special = true } else if (rand() < 0.1) inp.jumpP = inp.jump = true } else {
+        if (me.grounded && Math.abs(me.x + inp.x * 1.5) > 8) inp.x = 0
+        const r = rand()
+        if (r < 0.09) inp.attackP = inp.attack = true; else if (r < 0.11) inp.specialP = inp.special = true; else if (r < 0.125) inp.jumpP = inp.jump = true
+      }
+      step(m, [inp, brain(m, foe)])
+    }
+    if (m.over && m.winner === 0) wins++
+  }
+  assert.ok(wins >= 26, `won ${wins} of 40`)
 })

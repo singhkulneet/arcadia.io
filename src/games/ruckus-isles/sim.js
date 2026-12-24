@@ -12,11 +12,20 @@ export function makeMatch(opts) {
   const stage = stageById(opts.stage)
   const m = {
     stage, t: 0, frame: 0, over: false, winner: null, items: [], shots: [], events: [], nextItem: 420,
-    itemsOn: opts.items !== false, assist: opts.assist ?? 0, endless: !!opts.endless, rand: opts.rand || Math.random,
-    platforms: stage.platforms.map(p => ({ ...p, bx: p.x, by: p.y, dx: 0, dy: 0 })),
-    vents: stage.vents ? [{ x: -6, t: 0 }, { x: 6, t: 300 }] : [],
+    itemsOn: opts.items !== false, assist: opts.assist ?? 0, endless: !!opts.endless, hazards: opts.hazards !== false,
+    seed: (opts.seed ?? Math.random() * 4294967296) >>> 0,
+    // With hazards off nothing moves and nothing erupts.
+    platforms: stage.platforms.map(p => ({ ...p, bx: p.x, by: p.y, dx: 0, dy: 0, move: opts.hazards === false ? null : p.move })),
+    vents: stage.vents && opts.hazards !== false ? [{ x: -6, t: 0 }, { x: 6, t: 300 }] : [],
     fighters: [],
   }
+  // Chance comes from the seed, never from the device.
+  m.rand = opts.rand || (() => {
+    let t = (m.seed = (m.seed + 0x6D2B79F5) >>> 0)
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  })
   opts.players.forEach((p, i) => {
     const def = fighterById(p.id)
     const size = p.giant ? 1.6 : def.big || 1
@@ -126,9 +135,11 @@ export function hurt(m, v, src, dir, owner, at) {
     return true
   }
   wear()
+  // Remembered so a knockout can be traced to the move that did it.
+  v.lastMove = src.name || (owner < 0 ? 'hazard' : 'other')
   v.damage = Math.min(999, v.damage + dmg)
-  if (a && a !== v) { a.dealt += dmg; v.lastHit = a.i; gain(a, dmg * 0.55) }
-  gain(v, dmg * 0.4)
+  if (a && a !== v) { a.dealt += dmg; v.lastHit = a.i; gain(a, dmg * 0.3) }
+  gain(v, dmg * 0.22)
   v.flash = 8
   const resist = (v.buff === 'star' ? 1.5 : 1) * (v.giant ? 1.45 : 1) * (1 + v.def.weight) / 2
   // Launch grows with the victim's damage, more steeply for strong hits, so small ones stay combo starters.
@@ -292,7 +303,7 @@ function runMove(m, f, inp) {
       const power = 1 + f.charge / 95
       const count = mv.count || 1
       for (let n = 0; n < count; n++) m.shots.push({
-        kind: k === 'boomerang' ? 'kite' : mv.shot, owner: f.i, x: f.x + f.facing * 0.9 * f.size, y: f.y + 1.2 * f.size + n * 0.25,
+        kind: mv.shot || 'kite', owner: f.i, x: f.x + f.facing * 0.9 * f.size, y: f.y + 1.2 * f.size + n * 0.25,
         vx: f.facing * (k === 'boomerang' ? 21 : mv.speed * (1 - n * 0.18)), vy: (mv.lift || 0) + n * 1.2, gravity: mv.gravity || 0,
         from: f.moveName, name: f.moveName, size: (mv.size || 0.55) * (1 + (power - 1) * 0.7), life: mv.life || 100, dmg: mv.dmg * power, kb: mv.kb * (1 + (power - 1) * 0.5), grow: mv.grow * (1 + (power - 1) * 0.4), boom: mv.boom, angle: mv.angle, bounce: mv.bounce || 0, back: k === 'boomerang', age: 0, hit: new Set(),
       })
@@ -329,7 +340,7 @@ function superMove(m, f, mv, t) {
   f.invuln = Math.max(f.invuln, 2)
   if (age < 0) { f.vx *= 0.8; f.vy = 0; if (t % 5 === 0) emit(m, 'gather', { f: f.i }); return }
   const strike = (v, src, dir) => { v.invuln = 0; if (v.state === 'shield') v.shield = Math.min(v.shield, 20); hurt(m, v, src, dir, f.i, { x: v.x, y: v.y + v.size }) }
-  const tick = { dmg: 2.6, kb: 2.5, grow: 0, angle: 80 }, end = { dmg: 10, kb: 13, grow: 16, angle: 45 }
+  const tick = { name: 'super', dmg: 2, kb: 2.5, grow: 0, angle: 80 }, end = { name: 'super', dmg: 8, kb: 11, grow: 11, angle: 45 }
   if (f.def.super !== 'rush') { f.vx = 0; f.vy = 0 }
   if (f.def.super === 'beam') {
     if (age === 0) emit(m, 'beam', { f: f.i, x: f.x, y: f.y + 1.1 * f.size, dir: f.facing, life: mv.active / 60 })
@@ -342,7 +353,7 @@ function superMove(m, f, mv, t) {
   } else if (f.def.super === 'quake') {
     if (age === 0) {
       emit(m, 'quake', { f: f.i, x: f.x, y: f.y })
-      for (const v of foesOf(m, f)) if (v.grounded || v.state === 'ledge' || Math.hypot(v.x - f.x, v.y - f.y) < 7) strike(v, { dmg: 28, kb: 13, grow: 16, angle: 80 }, sign(v.x - f.x))
+      for (const v of foesOf(m, f)) if (v.grounded || v.state === 'ledge' || Math.hypot(v.x - f.x, v.y - f.y) < 7) strike(v, { name: 'super', dmg: 22, kb: 11, grow: 11, angle: 80 }, sign(v.x - f.x))
     }
   } else {
     // Rush: chase the nearest rival and cut them again and again.
@@ -436,7 +447,7 @@ function control(m, f, inp) {
       else if (f.t > 55) dir = 'fwd'
     }
     if (dir) {
-      const th = { fwd: { dmg: 8, kb: 10, grow: 9, angle: 40 }, back: { dmg: 10, kb: 10, grow: 12, angle: 40 }, up: { dmg: 7, kb: 11, grow: 9, angle: 88 }, down: { dmg: 6, kb: 8, grow: 6, angle: 72 } }[dir]
+      const th = { name: 'throw-' + dir, ...{ fwd: { dmg: 8, kb: 10, grow: 9, angle: 40 }, back: { dmg: 10, kb: 10, grow: 12, angle: 40 }, up: { dmg: 7, kb: 11, grow: 9, angle: 88 }, down: { dmg: 6, kb: 8, grow: 6, angle: 72 } }[dir] }
       f.holding = null; v.heldBy = null; setState(v, 'air'); v.invuln = 0
       setState(f, 'lag'); f.stun = 16
       hurt(m, v, th, dir === 'back' ? -f.facing : f.facing, f.i, { x: v.x, y: v.y + 1 })
@@ -567,7 +578,7 @@ function physics(m, f) {
 
 function ko(m, f) {
   const b = m.stage.blast
-  emit(m, 'ko', { f: f.i, x: clamp(f.x, b.left + 3, b.right - 3), y: clamp(f.y, b.bottom + 3, b.top - 3), by: f.lastHit })
+  emit(m, 'ko', { f: f.i, x: clamp(f.x, b.left + 3, b.right - 3), y: clamp(f.y, b.bottom + 3, b.top - 3), by: f.lastHit, move: f.lastMove })
   f.falls++
   if (f.lastHit >= 0) m.fighters[f.lastHit].kos++
   f.lastHit = -1
