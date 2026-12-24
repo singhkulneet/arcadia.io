@@ -92,7 +92,7 @@ function dryDock() {
   B.perk(-19, 18.6, 'iron'); B.perk(19, -18.6, 'quick'); B.perk(-28.6, -17, 'hot'); B.perk(28.6, 17, 'wind')
   return finish(B, {
     id: 'drydock', name: 'Dry Dock', text: 'A container yard at dusk. Three lanes, and a gantry walkway that sees all of them.', ground: 'asphalt', fence: 'concrete', crate: { x: 5.5, z: 2.5 }, bench: { x: -5.5, z: -2.5 },
-    sky: { top: '#2a2f5a', mid: '#c8623f', low: '#ffbf7a', sun: [-0.55, 0.32, -0.6], sunColor: '#ffb070', light: 2.6, amb: ['#8fa0ff', '#5a3a2a', 0.85], fog: ['#c98a66', 0.0105], weather: 'dust' },
+    sky: { top: '#2a2f5a', mid: '#c8623f', low: '#ffbf7a', sun: [-0.55, 0.32, -0.6], sunColor: '#ffb070', light: 2.8, amb: ['#b9b0ff', '#7a5040', 1.25], fog: ['#c98a66', 0.0105], weather: 'dust' },
   })
 }
 
