@@ -14,22 +14,24 @@ export function createHud(root, onCam) {
   fg.style.strokeDasharray = LEN
   const boostNum = el('b', '34'), boost = el('div.md-boost', svg, boostNum, el('small', 'BOOST'))
   const speed = el('div.md-speed'), call = el('div.md-call'), count = el('div.md-count'), note = el('div.md-note'), hint = el('div.md-hint'), arrow = el('div.md-arrow')
+  const film = el('div.md-film', el('b', 'REPLAY'), el('small')), intro = el('div.md-intro', el('b'), el('i', 'v'), el('b'), el('small'))
+  film.hidden = true
   const cam = el('button.md-cam.hit', 'CAM: BALL'); cam.type = 'button'; cam.onclick = onCam
-  const hud = el('div.md-hud', bug, boost, speed, call, count, note, hint, arrow, cam)
+  const hud = el('div.md-hud', bug, boost, speed, call, count, note, hint, arrow, film, intro, cam)
   hud.hidden = true
   root.append(hud)
-  let callT = 0, noteT = 0, hintT = 0, countT = 0, last = {}
+  let callT = 0, noteT = 0, hintT = 0, countT = 0, introT = 0, last = {}
   const set = (node, key, text) => { if (last[key] !== text) { last[key] = text; node.textContent = text } }
 
   return {
-    show(on) { hud.hidden = !on },
+    show(on) { hud.hidden = !on; if (!on) { intro.classList.remove('on'); introT = 0 } },
     teams(a, b, colors) { sideL.firstChild.textContent = a; sideR.lastChild.textContent = b; sideL.style.setProperty('--c', colors[0]); sideR.style.setProperty('--c', colors[1]); last = {} },
     score(s, popped) {
       set(sideL.lastChild, 'a', String(s[0])); set(sideR.firstChild, 'b', String(s[1]))
       if (popped != null) { const n = popped ? sideR : sideL; n.classList.remove('pop'); void n.offsetWidth; n.classList.add('pop') }
     },
     clock(sim) {
-      set(time, 't', sim.practice ? 'Free' : (sim.overtime ? '+' : '') + clockText(sim.overtime ? Math.floor(sim.clock) : sim.clock))
+      set(time, 't', sim.practice ? (sim.tag || 'Free') : (sim.overtime ? '+' : '') + clockText(sim.overtime ? Math.floor(sim.clock) : sim.clock))
       time.classList.toggle('low', !sim.overtime && !sim.practice && sim.clock <= 10)
       set(tag, 'tag', sim.overtime ? 'Next goal wins' : '')
     },
@@ -54,6 +56,15 @@ export function createHud(root, onCam) {
     count(text) { count.textContent = text; count.classList.remove('on'); void count.offsetWidth; count.classList.add('on'); countT = 0.8 },
     note(text, secs = 1.6) { note.textContent = text; note.classList.add('on'); noteT = secs },
     hint(text, secs = 6) { hint.textContent = text; hint.classList.toggle('on', !!text); hintT = secs },
+    /** The badge over a goal shown again; null takes it away. */
+    replay(text) { film.hidden = text == null; root.classList.toggle('film', text != null); if (text != null) film.lastChild.textContent = text },
+    /** Who is playing whom, shown as the camera sweeps in. */
+    intro(a, b, sub, colors, secs = 2.6) {
+      const [na, , nb, small] = intro.children
+      na.textContent = a; nb.textContent = b; small.textContent = sub
+      na.style.setProperty('--c', colors[0]); nb.style.setProperty('--c', colors[1])
+      intro.classList.add('on'); introT = secs
+    },
     /** x, y in CSS pixels, or null to hide. */
     arrow(x, y, angle) {
       arrow.hidden = x == null
@@ -64,6 +75,7 @@ export function createHud(root, onCam) {
       if (noteT > 0 && (noteT -= dt) <= 0) note.classList.remove('on')
       if (hintT > 0 && (hintT -= dt) <= 0) hint.classList.remove('on')
       if (countT > 0 && (countT -= dt) <= 0) count.classList.remove('on')
+      if (introT > 0 && (introT -= dt) <= 0) intro.classList.remove('on')
     },
   }
 }

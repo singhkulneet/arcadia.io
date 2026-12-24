@@ -10,9 +10,34 @@ const V = new THREE.Vector3(), V2 = new THREE.Vector3(), V3 = new THREE.Vector3(
 const X = new THREE.Vector3(1, 0, 0), Z = new THREE.Vector3(0, 0, 1), WHITE = new THREE.Color('#ffffff'), Q2 = new THREE.Quaternion()
 const S = { d: 0, nx: 0, ny: 0, nz: 0 }
 const MAXP = 1100
+const TAIL = 20
+const GLITTER = ['#ffd76a', '#ffffff', '#ff7a5c', '#8dffb0', '#9fdcff']
+
+/** A driver's name on a small plate, drawn once. */
+function nameTexture(name, color) {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 64
+  const g = c.getContext('2d')
+  g.font = '800 34px system-ui, -apple-system, "Segoe UI", sans-serif'
+  const w = Math.min(236, g.measureText(name).width + 44), x = (256 - w) / 2
+  const box = (bx, bw, r) => { g.beginPath(); if (g.roundRect) g.roundRect(bx, 8, bw, 48, r); else g.rect(bx, 8, bw, 48); g.fill() }   // older phones have no rounded boxes
+  g.fillStyle = 'rgba(8,10,20,.72)'; box(x, w, 14)
+  g.fillStyle = color; box(x, 12, [14, 0, 0, 14])
+  g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(name, 128 + 6, 33, 200)
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace
+  return t
+}
 
 const SPARK_VERT = 'attribute float size; attribute vec4 tint; uniform float scale; varying vec4 vTint; void main(){ vTint = tint; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = size * scale / max(0.5, -mv.z); gl_Position = projectionMatrix * mv; }'
 const SPARK_FRAG = 'varying vec4 vTint; void main(){ float d = length(gl_PointCoord - 0.5) * 2.0; float a = smoothstep(1.0, 0.1, d); gl_FragColor = vec4(vTint.rgb * a * vTint.a, 1.0); }'
+
+const NEAR = new THREE.Vector3()
+/** The car closest to the ball, so a replay keeps the scorer in the picture. */
+function v0(cars, sim, ball) {
+  let best = Infinity
+  NEAR.copy(ball)
+  for (const c of cars) { const d = c.pos.distanceToSquared(ball); if (d < best) { best = d; NEAR.copy(c.pos) } }
+  return best < 900 ? NEAR : NEAR.copy(ball)
+}
 
 export class View {
   constructor(ctx) {
@@ -41,7 +66,17 @@ export class View {
     this.ring = new THREE.Mesh(keep(new THREE.RingGeometry(BALL_R * 0.82, BALL_R * 1.08, 28)), keep(new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.7, depthWrite: false, blending: THREE.AdditiveBlending })))
     this.ring.rotation.x = -Math.PI / 2; this.ring.renderOrder = 2
     this.beam = new THREE.Mesh(keep(new THREE.CylinderGeometry(0.09, 0.09, 1, 6, 1, true)), keep(new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.28, depthWrite: false, blending: THREE.AdditiveBlending })))
-    this.scene.add(this.ball, this.ballGlow, this.ring, this.beam)
+    // The comet tail behind a fast ball: a ribbon turned to face the camera.
+    const tg = keep(new THREE.BufferGeometry()), ti = []
+    this.tailPos = new Float32Array(TAIL * 6); this.tailCol = new Float32Array(TAIL * 6)
+    for (let i = 0; i < TAIL - 1; i++) ti.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2)
+    tg.setAttribute('position', new THREE.BufferAttribute(this.tailPos, 3).setUsage(THREE.DynamicDrawUsage))
+    tg.setAttribute('color', new THREE.BufferAttribute(this.tailCol, 3).setUsage(THREE.DynamicDrawUsage))
+    tg.setIndex(ti)
+    this.tail = new THREE.Mesh(tg, keep(new THREE.MeshBasicMaterial({ vertexColors: true, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, side: THREE.DoubleSide, fog: false })))
+    this.tail.frustumCulled = false; this.tail.renderOrder = 6; this.tail.visible = false
+    this.tailPts = Array.from({ length: TAIL }, () => new THREE.Vector3()); this.tailOn = 0
+    this.scene.add(this.ball, this.ballGlow, this.ring, this.beam, this.tail)
 
     // Boost pads
     const padGeo = keep(new THREE.CylinderGeometry(1, 1, 0.08, 18)), padMat = keep(new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, map: this.dot }))
@@ -116,7 +151,7 @@ export class View {
 
   /** list: [{ def, paint, accent, hot, cool, human }] in the same order as the sim's cars. */
   setCars(list) {
-    for (const c of this.cars) { this.scene.remove(c.group); for (const m of c.mats) m.dispose() }
+    for (const c of this.cars) { this.scene.remove(c.group, c.marker); if (c.tag) this.scene.remove(c.tag); for (const m of c.mats) m.dispose() }
     this.cars = list.map(spec => {
       const parts = carParts(spec.def), group = new THREE.Group(), tilt = new THREE.Group()
       const accent = new THREE.Color(spec.accent)
@@ -136,7 +171,15 @@ export class View {
       tilt.add(body, glass, trim, strips, f1, f2)
       group.add(tilt, ug)
       this.scene.add(group, marker)
-      return { spec, parts, group, tilt, f1, f2, marker, mats: [paint, glow, flame, core, under, mark], q: new THREE.Quaternion(), pos: new THREE.Vector3(), lean: 0, squat: 0, burn: 0, fresh: true, hot: new THREE.Color(spec.hot), cool: new THREE.Color(spec.cool), accent }
+      const mats = [paint, glow, flame, core, under, mark]
+      let tag = null
+      if (spec.name && !spec.human) {
+        const map = nameTexture(spec.name, spec.accent), tm = new THREE.SpriteMaterial({ map, transparent: true, depthWrite: false, fog: false })
+        tag = new THREE.Sprite(tm); tag.renderOrder = 9; tag.center.set(0.5, 0)
+        mats.push(map, tm)
+        this.scene.add(tag)
+      }
+      return { spec, parts, group, tilt, f1, f2, marker, tag, mats, q: new THREE.Quaternion(), pos: new THREE.Vector3(), lean: 0, squat: 0, burn: 0, fresh: true, hot: new THREE.Color(spec.hot), cool: new THREE.Color(spec.cool), accent }
     })
     this.wheels.count = this.cars.length * 4
   }
@@ -176,6 +219,9 @@ export class View {
         this.burst(e.x, e.y, e.z, WHITE, 80, 20, 1.6, 1.1, 4)
         this.wave.position.set(e.x, Math.max(1, e.y), e.z); this.wave.material.color.copy(color); this.wave.visible = true; this.waveT = 0
         this.wave.lookAt(e.x - Math.sign(e.x), Math.max(1, e.y), e.z)
+        // Glitter comes down over the end where it went in.
+        const end = Math.sign(e.x), n = Math.ceil(70 * this.quality.particles)
+        for (let i = 0; i < n; i++) this.spark(end * (ARENA.hx - Math.random() * 26), 11 + Math.random() * 6, (Math.random() - 0.5) * 44, (Math.random() - 0.5) * 3, -1 - Math.random() * 3, (Math.random() - 0.5) * 3, i % 3 ? C.set(GLITTER[i % GLITTER.length]) : color, 1.5 + Math.random(), 1.8 + Math.random() * 1.4, 4)
         this.shake = 1; this.excite = 1
         this.flash = { side: e.team === 0 ? 1 : 0, amount: 1 }
       } else if (e.type === 'save') this.excite = Math.max(this.excite, 0.5)
@@ -206,6 +252,30 @@ export class View {
       this.ring.position.set(bx, 0.06, bz); this.ring.scale.setScalar(k); this.ring.material.opacity = 0.75 / k + 0.12
       this.ring.material.color.copy(this.ballTint)
       if (this.beam.visible) { this.beam.position.set(bx, by / 2, bz); this.beam.scale.set(1, by, 1) }
+    }
+
+    // Comet tail: each point chases the one before it, so the ribbon bends through the air behind the ball.
+    const pts = this.tailPts, tp = this.tailPos, tc = this.tailCol
+    if (hide || pts[0].distanceToSquared(this.ball.position) > 64) for (const p of pts) p.copy(this.ball.position)
+    pts[0].copy(this.ball.position)
+    const follow = 1 - Math.exp(-dt * 34)
+    for (let i = 1; i < TAIL; i++) pts[i].lerp(pts[i - 1], follow)
+    this.tailOn += ((hide ? 0 : Math.max(0, Math.min(1, (speed - 13) / 20))) - this.tailOn) * Math.min(1, dt * 6)
+    this.tail.visible = this.tailOn > 0.03
+    if (this.tail.visible) {
+      for (let i = 0; i < TAIL; i++) {
+        const p = pts[i], k = 1 - i / (TAIL - 1)
+        V.subVectors(pts[Math.max(0, i - 1)], pts[Math.min(TAIL - 1, i + 1)])
+        V2.subVectors(this.camPos, p)
+        V3.crossVectors(V, V2)
+        const l = V3.length()
+        if (l > 1e-5) V3.multiplyScalar(BALL_R * 0.85 * (0.25 + 0.75 * k) / l); else V3.set(0, 0, 0)
+        tp[i * 6] = p.x + V3.x; tp[i * 6 + 1] = p.y + V3.y; tp[i * 6 + 2] = p.z + V3.z
+        tp[i * 6 + 3] = p.x - V3.x; tp[i * 6 + 4] = p.y - V3.y; tp[i * 6 + 5] = p.z - V3.z
+        const a = this.tailOn * 0.55 * k * k
+        tc[i * 6] = tc[i * 6 + 3] = this.ballTint.r * a; tc[i * 6 + 1] = tc[i * 6 + 4] = this.ballTint.g * a; tc[i * 6 + 2] = tc[i * 6 + 5] = this.ballTint.b * a
+      }
+      this.tail.geometry.attributes.position.needsUpdate = this.tail.geometry.attributes.color.needsUpdate = true
     }
 
     // Cars
@@ -247,6 +317,15 @@ export class View {
       }
       // Dust off the tyres in hard bends.
       if (c.grounded && Math.abs(c.steer) > 0.75 && Math.abs(vf) > 17 && Math.random() < 0.5 * this.quality.particles) { V.set(-1.2, -0.7, (Math.random() - 0.5) * 2).applyQuaternion(v.q).add(v.pos); this.spark(V.x, V.y, V.z, c.vx * 0.2, 1.5, c.vz * 0.2, C.set('#8a8578'), 3, 0.5, -1) }
+      // Flat out: thin white streaks off the back wheels.
+      if (c.grounded && vf > 33 && Math.random() < this.quality.particles) for (const side of [-1, 1]) { V.set(-1.3, -0.55, side * 0.95).applyQuaternion(v.q).add(v.pos); this.spark(V.x, V.y, V.z, c.vx * 0.55, c.vy * 0.55, c.vz * 0.55, WHITE, 1.1, 0.22) }
+      v.marker.visible = !v.spec.human
+      if (v.tag) {
+        const far = this.camPos.distanceTo(v.pos), k = Math.max(0.75, Math.min(3.4, far * 0.042))
+        v.tag.visible = far > 5
+        v.tag.position.set(v.pos.x, v.pos.y + 3.3, v.pos.z); v.tag.scale.set(3.6 * k, 0.9 * k, 1)
+        v.tag.material.opacity = far > 70 ? 0.55 : 0.95
+      }
       v.marker.position.set(v.pos.x, v.pos.y + 2.6 + Math.sin(t * 4 + i) * 0.12, v.pos.z); v.marker.rotation.y = t * 2
       // Wheels
       for (const wh of v.parts.wheels) {
@@ -279,14 +358,14 @@ export class View {
   /** A car alone on the centre spot, for the menus and the garage. */
   showcase(dt) {
     this.time += dt
-    this.ball.visible = this.ballGlow.visible = this.ring.visible = this.beam.visible = false
+    this.ball.visible = this.ballGlow.visible = this.ring.visible = this.beam.visible = this.tail.visible = false
     this.blobs.count = 0
     let w = 0
     this.cars.forEach((v, i) => {
       v.pos.set(i * 5.5 - (this.cars.length - 1) * 2.75, TUNE.ride, 0)
       v.q.setFromAxisAngle(V.set(0, 1, 0), 0.5)
       v.group.position.copy(v.pos); v.group.quaternion.copy(v.q); v.tilt.rotation.set(0, 0, 0)
-      v.f1.visible = v.f2.visible = false; v.marker.visible = false
+      v.f1.visible = v.f2.visible = false; v.marker.visible = false; if (v.tag) v.tag.visible = false
       for (const wh of v.parts.wheels) { V.set(wh.x, wh.y, wh.z).applyQuaternion(v.q).add(v.pos); M.compose(V, v.q, V3.set(wh.r, wh.r, 1)); this.wheels.setMatrixAt(w++, M) }
     })
     this.wheels.instanceMatrix.needsUpdate = true
@@ -310,7 +389,14 @@ export class View {
       const v = this.cars[this.focus], c = sim.cars[this.focus], b = this.ball.position
       const speed = Math.hypot(c.vx, c.vy, c.vz)
       const wall = 1 - Math.max(0, Math.min(1, (c.uy - 0.3) / 0.6))
-      if (sim.phase === 'over') {
+      if (this.mode === 'replay') {
+        // A camera on the touchline near the goal, turning to follow the ball and closing in as it comes.
+        const f = this.film
+        V.set(f.x * (ARENA.hx - 17), 6, f.side * (ARENA.hz - 9))
+        V2.copy(b).lerp(v0(this.cars, sim, b), 0.12); V2.y = Math.max(1.2, V2.y * 0.85)
+        const far = V.distanceTo(V2)
+        fov = Math.max(20, Math.min(52, Math.atan(11 / Math.max(6, far)) * 114.6))
+      } else if (sim.phase === 'over') {
         this.orbit += dt * 0.5
         V.set(v.pos.x + Math.cos(this.orbit) * 10, v.pos.y + 4, v.pos.z + Math.sin(this.orbit) * 10); V2.copy(v.pos)
       } else if (this.ballCam && sim.phase !== 'goal') {
@@ -326,12 +412,19 @@ export class View {
         V.copy(v.pos).addScaledVector(this.camDir, -9.2).add(V2.set(c.ux * wall * 3, 3.4 * (1 - wall) + c.uy * wall * 3, c.uz * wall * 3))
         V2.copy(v.pos).addScaledVector(this.camDir, 7); V2.y += 1.4
       }
+      if (this.mode !== 'replay' && sim.phase === 'countdown' && sim.kickoffs === 1 && !sim.practice && !calm) {
+        // Before the first kickoff the camera sweeps in from high over the pitch.
+        let k = Math.max(0, Math.min(1, (sim.timer - 0.7) / 2.2)); k = k * k * (3 - 2 * k)
+        const a = Math.atan2(v.pos.z, v.pos.x) + k * 1.3
+        V.lerp(V3.set(Math.cos(a) * 36, 12, Math.sin(a) * 22), k); V2.lerp(V3.set(0, 2, 0), k * 0.85)
+      }
       surface(V.x, V.y, V.z, S)
       if (S.d < 1.2) V.addScaledVector(V3.set(S.nx, S.ny, S.nz), 1.2 - S.d)   // keep the camera inside the glass
       if (V.y < 1) V.y = 1
+      if (this.cut) { this.camPos.copy(V); this.camLook.copy(V2); this.camUp.set(0, 1, 0); this.cut = false }
       this.camPos.lerp(V, Math.min(1, dt * 9)); this.camLook.lerp(V2, Math.min(1, dt * 11))
       this.camUp.lerp(V3.set(0, 1, 0), Math.min(1, dt * 5)).normalize()
-      fov = 62 + (calm ? 0 : Math.min(11, Math.max(0, speed - 22) * 0.8))
+      if (this.mode !== 'replay') fov = 62 + (calm ? 0 : Math.min(11, Math.max(0, speed - 22) * 0.8))
     }
     const aspect = this.ctx.view.w / this.ctx.view.h
     if (aspect < 1.25) fov += (1.25 - aspect) * 34

@@ -31,7 +31,7 @@ export function createScreens(root, api) {
           button('go', tap(() => api.go('fixture', club ? next : CLUBS.length - 1), 'confirm'), club ? `Play ${club.name}` : 'Defend the title', el('small', club ? `Ladder match ${next + 1} of ${CLUBS.length} · ${sizeText(club.size)}` : 'You hold the ladder. Play The Long Dark again.')),
           button('', tap(() => api.go('ladder')), 'Ladder', el('small', `${wins} of ${CLUBS.length} clubs beaten`)),
           button('', tap(() => api.go('quick')), 'Quick match', el('small', 'Pick the sides, the arena and the length')),
-          button('', tap(() => api.go('free')), 'Free play', el('small', 'The arena to yourself. Learn the ball and the walls.')),
+          button('', tap(() => api.go('training')), 'Training', el('small', 'Three drills and free play. Learn the ball and the walls.')),
           button('', tap(() => api.go('garage')), 'Garage', el('small', `${byId(CARS, save.car).name} · ${byId(PAINTS, save.paint).name}`)),
           button('', tap(() => api.go('help')), 'How to play'),
           button('', tap(() => api.exit(), 'back'), 'Leave'),
@@ -54,6 +54,25 @@ export function createScreens(root, api) {
         el('p', `${sizeText(club.size)} at ${arena.name}. ${save.minutes} minutes, and next goal wins if it ends level.`),
         club.size > 1 ? el('p', `Driving with you: ${api.mates(club.size - 1).join(' and ')}.`) : null,
         el('div.md-col', button('go', tap(start, 'confirm'), 'Kick off', el('small', save.ladder[index] ? `Best so far ${stars(save.ladder[index])}` : 'First meeting')), back(() => api.go('title'))))
+    },
+
+    training(drills, bests, starsFor, start) {
+      show('', el('h2', 'Training'), el('p', 'Eight balls a drill. Three earn a star, five earn two, seven earn three.'),
+        el('div.md-col',
+          drills.map(d => { const best = bests[d.id] || 0; return button('md-drill', tap(() => start(d.id), 'confirm'), el('div', d.name, el('small', d.text)), el('em', stars(starsFor(best)), el('small', best ? `Best ${best} of ${d.balls.length}` : 'Not tried'))) }),
+          button('', tap(() => api.go('free'), 'confirm'), 'Free play', el('small', 'The arena to yourself, no clock.')),
+          back(() => api.go('title'))))
+    },
+
+    drill(r) {
+      show('', el('h3', 'Training'), el('h2', r.def.name),
+        el('div.md-score', `${r.made} of ${r.total}`),
+        el('div.md-stars', stars(r.stars)),
+        el('p', r.record ? 'A new best.' : r.stars === 3 ? 'Nothing left to teach you here.' : r.made >= r.best ? r.def.tip : `Your best is ${r.best}. ${r.def.tip}`),
+        el('div.md-col',
+          r.next && r.stars > 0 ? button('go', tap(r.next.run, 'confirm'), r.next.label) : null,
+          button(r.next && r.stars > 0 ? '' : 'go', tap(r.again, 'confirm'), 'Go again'),
+          button('', tap(() => api.go('training')), 'Training menu')))
     },
 
     quick(q, change, start) {
@@ -113,7 +132,7 @@ export function createScreens(root, api) {
     },
 
     result(r, next) {
-      const rows = r.table.map(p => { const tr = el('tr' + (p.me ? '.me' : ''), el('td', Object.assign(el('i'), { style: `--c:${p.color}` }), p.name), el('td', String(p.goals)), el('td', String(p.assists)), el('td', String(p.saves)), el('td', String(p.shots)), el('td', String(p.points))); return tr })
+      const rows = r.table.map((p, at) => { const tr = el('tr' + (p.me ? '.me' : ''), el('td', Object.assign(el('i'), { style: `--c:${p.color}` }), p.name, at === 0 && r.table.length > 2 ? el('small', 'MVP') : null), el('td', String(p.goals)), el('td', String(p.assists)), el('td', String(p.saves)), el('td', String(p.shots)), el('td', String(p.points))); return tr })
       show('full',
         el('h2', r.won ? (r.title ? 'Champions of the ladder' : 'You win') : 'Beaten this time'),
         el('div.md-score', `${r.score[0]} – ${r.score[1]}`),

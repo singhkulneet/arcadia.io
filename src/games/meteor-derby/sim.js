@@ -403,10 +403,10 @@ export class Sim {
       c.stats.touches++; c.stats.points += 2
       if (!c.grounded && c.y > 4) c.stats.aerials++
       if (threat && !(after.goal >= 0 && after.goal !== c.team)) { c.stats.saves++; c.stats.points += 50; this.events.push({ type: 'save', car: c.i }) }
-      else if (after && after.goal === c.team && !(before && before.goal === c.team)) { c.stats.shots++; c.stats.points += 20 }
+      else if (after && after.goal === c.team && !(before && before.goal === c.team)) { c.stats.shots++; c.stats.points += 20; this.events.push({ type: 'shot', car: c.i }) }
       this.touches.unshift({ car: c.i, t: this.tick, air: !c.grounded && c.y > 4, flip: flipping })
       if (this.touches.length > 6) this.touches.length = 6
-      this.events.push({ type: 'hit', car: c.i, power, flip: flipping, x: b.x - nx * BALL_R, y: b.y - ny * BALL_R, z: b.z - nz * BALL_R })
+      this.events.push({ type: 'hit', car: c.i, power, flip: flipping, off: !c.grounded, air: !c.grounded && c.y > 4, x: b.x - nx * BALL_R, y: b.y - ny * BALL_R, z: b.z - nz * BALL_R })
       c.hitCool = 0.12
     }
     this.aheadAt = -99

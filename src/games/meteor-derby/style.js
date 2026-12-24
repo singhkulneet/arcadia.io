@@ -36,6 +36,19 @@ export const CSS = `
 .md-hint.on{opacity:1}
 .md-arrow{position:absolute;left:0;top:0;width:0;height:0;border-left:11px solid transparent;border-right:11px solid transparent;border-bottom:20px solid #fff;filter:drop-shadow(0 0 5px #9fdcff);margin:-10px 0 0 -11px}
 .md-cam{position:absolute;left:calc(10px + var(--sl,0px));top:calc(8px + var(--st,0px));pointer-events:auto;font:inherit;font-size:11px;font-weight:800;color:#f4f6ff;background:rgba(8,10,20,.7);border:1px solid rgba(255,255,255,.25);border-radius:10px;min-width:64px;min-height:44px;padding:4px 10px;letter-spacing:.04em}
+.md-film{position:absolute;left:50%;top:calc(64px + var(--st,0px));transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:4px 14px;border-radius:10px;background:rgba(190,30,30,.85);border:1px solid rgba(255,255,255,.4);white-space:nowrap}
+.md-film b{font-size:15px;letter-spacing:.16em;animation:md-blink 1s steps(2,start) infinite}
+.md-film small{font-size:11px;font-weight:600;opacity:.9}
+.md-root.film .md-call,.md-root.film .md-boost,.md-root.film .md-speed,.md-root.film .md-note,.md-root.film .md-hint{display:none}
+.md-intro{position:absolute;left:0;right:0;top:calc(52px + var(--st,0px));display:flex;flex-wrap:wrap;justify-content:center;align-items:baseline;gap:4px 14px;padding:0 12px;opacity:0;transition:opacity .4s;font-style:italic}
+.md-intro.on{opacity:1}
+.md-intro b{font-size:clamp(18px,6vh,38px);font-weight:900;border-bottom:5px solid var(--c);text-shadow:2px 3px 0 #0a0c1a;white-space:nowrap}
+.md-intro i{font-size:clamp(13px,4vh,20px);opacity:.8}
+.md-intro small{flex-basis:100%;text-align:center;font-style:normal;font-size:12px;font-weight:600;letter-spacing:.06em;opacity:.9}
+.md-screen td small{margin-left:7px;padding:1px 6px;border-radius:6px;background:#ffd76a;color:#1a1200;font-size:10px;font-weight:800;letter-spacing:.08em}
+.md-drill{display:grid!important;grid-template-columns:1fr auto;gap:10px;align-items:center}
+.md-drill em{font-style:normal;color:#ffd76a;letter-spacing:.1em;white-space:nowrap;text-align:right}
+.md-drill em small{color:#f4f6ff}
 .md-screen{position:absolute;inset:0;display:flex;flex-direction:column;gap:9px;box-sizing:border-box;overflow-y:auto;pointer-events:auto;touch-action:pan-y;-webkit-overflow-scrolling:touch;
   padding:calc(12px + var(--st,0px)) calc(70px + var(--sr,0px)) calc(26px + var(--sb,0px)) calc(18px + var(--sl,0px));background:linear-gradient(90deg,rgba(6,8,18,.95),rgba(6,8,18,.78) 44%,rgba(6,8,18,.05) 72%)}
 .md-screen.full{background:rgba(6,8,18,.9)}
@@ -73,6 +86,7 @@ export const CSS = `
 .md-gift{padding:6px 12px;border-radius:10px;background:rgba(255,180,46,.16);border:1px solid rgba(255,215,106,.5);font-size:14px}
 @keyframes md-slam{from{transform:scale(2.1);opacity:0}}
 @keyframes md-pop{40%{transform:scale(1.35)}}
+@keyframes md-blink{50%{opacity:.35}}
 @media (max-width:720px){.md-screen>*{max-width:76%}}
-@media (prefers-reduced-motion:reduce){.md-call.on,.md-count.on,.md-side.pop strong,.md-boost.pulse{animation:none}}
+@media (prefers-reduced-motion:reduce){.md-film b,.md-call.on,.md-count.on,.md-side.pop strong,.md-boost.pulse{animation:none}}
 `

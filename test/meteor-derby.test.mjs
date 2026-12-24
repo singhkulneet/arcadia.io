@@ -7,6 +7,8 @@ import { Sim, seeded, ballStep, TUNE, CAR_BOX } from '../src/games/meteor-derby/
 import { ARENA, BALL_R, surface } from '../src/games/meteor-derby/arena.js'
 import { Bot, skillSet } from '../src/games/meteor-derby/ai.js'
 import { CARS, CLUBS, RIVAL_SKILL, MATE_SKILL } from '../src/games/meteor-derby/data.js'
+import { DRILLS, Drill, drillStars } from '../src/games/meteor-derby/drills.js'
+import { Tape } from '../src/games/meteor-derby/replay.js'
 
 const S = {}
 const room = o => surface(o.x, o.y, o.z, S).d
@@ -177,6 +179,72 @@ test('a clumsy beginner wins the first ladder matches on Fun', () => {
   }
 })
 
+/** A simple way to hit a dropping ball: park under where it comes down, jump as it arrives. */
+function leap(sim) {
+  const c = sim.cars[0], inp = sim.inputs[0], b = sim.ball, a = sim.lookAhead()
+  const tgt = a.pts.find((p, i) => i > 0 && p.y < a.pts[i - 1].y && p.y < 5.4) || a.pts[a.pts.length - 1]
+  const dx = tgt.x - c.x, dz = tgt.z - c.z, d = Math.hypot(dx, dz), sp = Math.hypot(c.vx, c.vz)
+  inp.steer = Math.max(-1, Math.min(1, Math.atan2(dx * -c.fz + dz * c.fx, dx * c.fx + dz * c.fz) * 2.5))
+  inp.throttle = d > 1.5 ? (sp * tgt.t > d + 2 ? 0.2 : 1) : sp > 3 ? -1 : 0
+  inp.boost = d > 14 && tgt.t < 1.2
+  inp.jump = !c.grounded || (Math.hypot(b.x - c.x, b.z - c.z) < 3.2 && b.vy < 0 && b.y < 8.2 && b.y > 3.6)
+}
+
+test('training: every ball can be made, none is made by sitting still, and a drill ends after eight', () => {
+  assert.deepEqual([0, 2, 3, 4, 5, 6, 7, 8].map(drillStars), [0, 0, 1, 1, 2, 2, 3, 3])
+  for (const def of DRILLS) {
+    assert.equal(def.balls.length, 8)
+    const made = def.balls.map(() => false)
+    for (const who of ['still', 'away', 0.3, 0.6, 0.95, 'leap']) {
+      if (who === 'leap' && def.id !== 'flyer') continue
+      const sim = new Sim({ cars: [{ team: 0, human: who === 'leap' }], practice: true, random: seeded(5) })
+      const bot = typeof who === 'number' ? new Bot(sim, sim.cars[0], who, sim.random) : null
+      const d = new Drill(sim, def)
+      let steps = 0, served = 0
+      while (!d.done && steps++ < 60 * 200) {
+        if (bot) bot.update()
+        else if (who === 'leap') leap(sim)
+        else if (who === 'away' && sim.phase === 'countdown') { sim.cars[0].x = 40; sim.cars[0].z = 28 }
+        if (sim.phase === 'countdown' && sim.timer > 1.39) served++
+        sim.step(); d.after(sim.events); sim.events.length = 0
+        assert.ok(Math.abs(sim.cars[0].x) < ARENA.hx + ARENA.goalD && Number.isFinite(sim.ball.x))
+      }
+      assert.ok(d.done, `${def.id} with ${who} never ended`)
+      assert.equal(d.results.length, 8); assert.equal(d.made, d.results.filter(Boolean).length)
+      if (typeof who === 'string' && who !== 'leap') assert.equal(d.made, 0, `${def.id}: ${d.made} made by a car that never moved (${who}): ${d.results}`)
+      else d.results.forEach((ok, i) => { if (ok) made[i] = true })
+    }
+    assert.ok(made.every(Boolean), `${def.id}: no driver made ball ${made.indexOf(false) + 1}`)
+  }
+})
+
+test('the replay tape gives back what was played, in order, and forgets at a kickoff', () => {
+  const sim = new Sim({ cars: [{ team: 0 }, { team: 1 }, { team: 0 }, { team: 1 }], random: seeded(9) })
+  const bots = sim.cars.map(c => new Bot(sim, c, 0.7, sim.random)), tape = new Tape(sim), kept = []
+  for (let i = 0; i < 60 * 9; i++) {
+    for (const b of bots) b.update()
+    sim.step()
+    if (sim.phase === 'play') { tape.record(sim); kept.push({ bx: sim.ball.x, by: sim.ball.y, cars: sim.cars.map(c => [c.x, c.y, c.z, c.fx, c.uy, c.grounded, c.boosting, !!c.flip]), hits: sim.events.filter(e => e.type === 'hit').length }) }
+    sim.events.length = 0
+  }
+  assert.ok(kept.length > 250 && tape.count === 200, `kept ${kept.length}, tape ${tape.count}`)
+  const out = tape.frame(), from = kept.length - tape.count, near = (a, b) => Math.abs(a - b) < 1e-3
+  let hits = 0
+  for (let i = 0; i < tape.count; i++) {
+    const k = kept[from + i]; tape.read(i, out)
+    assert.ok(near(out.ball.x, k.bx) && near(out.ball.y, k.by), `ball at step ${i}`)
+    out.cars.forEach((c, n) => { const w = k.cars[n]; assert.ok(near(c.x, w[0]) && near(c.y, w[1]) && near(c.z, w[2]) && near(c.fx, w[3]) && near(c.uy, w[4]), `car ${n} at step ${i}`); assert.deepEqual([c.grounded, c.boosting, !!c.flip], w.slice(5)) })
+    assert.equal(tape.eventsAt(i).filter(e => e.type === 'hit').length, k.hits); hits += k.hits
+  }
+  assert.ok(hits > 0, 'no touch of the ball in the kept seconds')
+  // Between two steps it is half way; past either end it holds still.
+  tape.read(10.5, out); assert.ok(near(out.ball.x, (kept[from + 10].bx + kept[from + 11].bx) / 2))
+  tape.read(999, out); assert.ok(near(out.ball.x, kept[kept.length - 1].bx))
+  tape.read(-5, out); assert.ok(near(out.ball.x, kept[from].bx))
+  tape.clear(); assert.equal(tape.count, 0)
+  tape.record(sim); tape.read(0, out); assert.ok(near(out.ball.x, sim.ball.x))
+})
+
 // ---- the real page, with real fingers
 const FILE = 'file://' + resolve('dist/dev.html')
 let browser
@@ -259,6 +327,71 @@ test('keys on a computer: a match is won, saved and counted, and the next club o
   await page.waitForSelector('.md-gift')
   await page.click('text=Next: Tin Lanterns')
   await page.waitForSelector('text=Ladder match 2')
+  assert.deepEqual(errors, [])
+  await ctx.close()
+})
+
+test('keys on a computer: a goal is shown again, Space skips it, and it can be switched off', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } })
+  const page = await ctx.newPage(), errors = []
+  page.on('pageerror', e => errors.push(e.message))
+  await page.goto(`${FILE}#play=meteor-derby`)
+  await page.waitForFunction(() => window.__shell && __shell.session && __shell.session.running)
+  await page.keyboard.press('Enter'); await page.keyboard.press('Enter')
+  await page.waitForFunction(() => __shell.session.instance.sim && __shell.session.instance.sim.phase === 'play', null, { timeout: 20000 })
+  const state = () => page.evaluate(() => { const r = __shell.session.instance, s = r.sim; return { phase: s.phase, tick: s.tick, score: s.score.join(), mode: r.view.mode, badge: !document.querySelector('.md-film').hidden, shown: [r.view.ball.position, ...r.view.cars.map(c => c.pos)].map(p => p.x.toFixed(2) + ' ' + p.z.toFixed(2)).join() } })
+  // Two seconds of play, then the ball is sent into the far goal.
+  const score = () => page.evaluate(() => { const s = __shell.session.instance.sim; __shell.step(120); s.place(30, 2, 0, 40, 1, 0); for (let i = 0; i < 12 && s.phase === 'play'; i++) __shell.step(10) })
+  await score()
+  let a = await state()
+  assert.equal(a.phase, 'goal'); assert.equal(a.score, '1,0'); assert.equal(a.mode, 'match')
+  await page.evaluate(() => __shell.step(90))
+  a = await state()
+  assert.equal(a.mode, 'replay'); assert.ok(a.badge, 'no REPLAY badge')
+  await page.evaluate(() => __shell.step(40))
+  let b = await state()
+  assert.equal(b.tick, a.tick, 'the match went on behind the replay'); assert.notEqual(b.shown, a.shown, 'the replay stood still')
+  // Left alone it ends by itself and the kickoff follows.
+  await page.evaluate(() => __shell.step(60 * 6))
+  b = await state()
+  assert.equal(b.mode, 'match'); assert.ok(!b.badge); assert.ok(b.phase === 'countdown' || b.phase === 'play', b.phase)
+  // Again, and this time skip it.
+  await page.evaluate(() => { const s = __shell.session.instance.sim; for (let i = 0; i < 30 && s.phase !== 'play'; i++) __shell.step(10) })
+  await score()
+  await page.evaluate(() => __shell.step(90))
+  assert.equal((await state()).mode, 'replay')
+  await page.keyboard.down('Space'); await page.evaluate(() => __shell.step(2)); await page.keyboard.up('Space')
+  b = await state()
+  assert.equal(b.mode, 'match'); assert.equal(b.score, '2,0')
+  await page.evaluate(() => __shell.step(60))
+  assert.equal((await state()).phase, 'countdown')
+  // Switched off in the pause menu's setting: no replay.
+  await page.evaluate(() => { const s = __shell.session.instance.sim; __shell.session.ctx.save.data.replays = false; for (let i = 0; i < 30 && s.phase !== 'play'; i++) __shell.step(10) })
+  await score()
+  await page.evaluate(() => __shell.step(90))
+  b = await state()
+  assert.equal(b.mode, 'match'); assert.equal(b.score, '3,0')
+  assert.deepEqual(errors, [])
+  await ctx.close()
+})
+
+test('touch on an iPhone: Training opens from the menu, a drill counts a goal, ends after eight balls and keeps the best', async () => {
+  const { ctx, page, errors, playing } = await open({ width: 844, height: 390 })
+  await page.tap('text=Training')
+  await page.waitForSelector('text=Not tried')
+  await page.tap('button:has-text("Striker")')
+  await playing()
+  // The first ball is helped over the line; the rest are left to run out of time.
+  await page.evaluate(() => { const r = __shell.session.instance, s = r.sim; s.place(40, 2, 0, 40, 1, 0); __shell.step(40) })
+  assert.equal(await page.textContent('.md-side strong'), '1')
+  await page.evaluate(() => { const r = __shell.session.instance; for (let i = 0; i < 80 && r.gate.phase() !== 'over'; i++) __shell.step(120) })
+  await page.waitForSelector('.md-screen h2:has-text("Striker")')
+  assert.match(await page.textContent('.md-score'), /1 of 8/)
+  assert.equal(await page.evaluate(() => __shell.session.ctx.save.data.drills.striker), 1)
+  await page.tap('text=Training menu')
+  await page.waitForSelector('text=Best 1 of 8')
+  await page.tap('button:has-text("Free play")')
+  assert.deepEqual(await page.evaluate(() => { __shell.step(240); const s = __shell.session.instance.sim; return [s.practice, s.phase, s.tag || ''] }), [true, 'play', ''])
   assert.deepEqual(errors, [])
   await ctx.close()
 })
