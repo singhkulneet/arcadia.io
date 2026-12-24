@@ -2,7 +2,8 @@
 import test, { before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
-import { readFile } from 'node:fs/promises'
+import { readFile, mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { resolve, extname } from 'node:path'
 import { chromium } from 'playwright'
 import { FakeGitHub } from './fake-github.mjs'
@@ -66,6 +67,42 @@ test('the web version opens again with the internet off', async () => {
   await playSandbox(again)
   assert.deepEqual(errors, [])
   await ctx.close()
+})
+
+test('every game starts after the app is closed and opened again with no internet', async () => {
+  const dir = await mkdtemp(tmpdir() + '/arcadia-'), size = { viewport: { width: 1200, height: 700 } }
+  const own = http.createServer((q, r) => server.emit('request', q, r)).listen(0), url = `http://localhost:${own.address().port}/`
+  let app = await chromium.launchPersistentContext(dir, size), page = app.pages()[0]
+  await page.goto(url); await page.waitForSelector('text=Ready for airplane mode')
+  await app.close(); own.closeAllConnections(); await new Promise(done => own.close(done)) // the website is gone from here on
+  for (let visit = 0; visit < 2; visit++) {
+    app = await chromium.launchPersistentContext(dir, size); page = app.pages()[0]
+    const errors = []; page.on('pageerror', e => errors.push(e.message))
+    await page.goto(url); await page.waitForSelector('text=Ready for airplane mode')
+    const n = await page.locator('.window:not(.soon)').count()
+    await page.click('.sign'); await page.waitForSelector(`text=All ${n} games are on this device`)
+    assert.equal(await page.locator('.sheet td.good').count(), n); await page.keyboard.press('Escape')
+    await page.setViewportSize({ width: 480, height: 270 })
+    for (let i = 0; visit && i < n; i++) {
+      const tile = page.locator('.window:not(.soon)').nth(i)
+      if (await tile.getAttribute('aria-pressed') === 'false') await tile.click()
+      await page.click('.big'); await page.waitForFunction(() => window.__shell.session && window.__shell.session.running, null, { timeout: 60000 })
+      await page.keyboard.press('Escape'); await page.click('.pause >> text=Back to menu')
+    }
+    assert.deepEqual(errors, []); await app.close()
+  }
+  await rm(dir, { recursive: true, force: true })
+})
+
+test('a damaged offline copy is noticed, and the airplane button downloads it again', async () => {
+  const { ctx, page, errors } = await open(site)
+  await page.waitForSelector('text=Ready for airplane mode')
+  const cut = () => page.evaluate(async () => { const c = await caches.open((await caches.keys())[0]), t = await (await c.match('./')).text(); await c.put('./', new Response(t.slice(0, t.length / 2), { headers: { 'content-type': 'text/html' } })) })
+  await cut()
+  await page.click('.sign'); await page.waitForSelector('text=/^0 of \\d+ games are on this device/')
+  await page.click('text=Download every game'); await page.waitForSelector('text=/^All \\d+ games are on this device/')
+  await ctx.setOffline(true); await page.reload(); await page.waitForSelector('text=Ready for airplane mode')
+  assert.deepEqual(errors, []); await ctx.close()
 })
 
 test('Refresh loads a newly published version, and says so when there is none', async () => {

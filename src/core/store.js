@@ -39,6 +39,14 @@ export function remove(key) {
   if (s) s.removeItem(PREFIX + key); else mem.delete(key)
 }
 
+/** Bytes used by everything whose key starts with this. Browsers keep this storage as two bytes a letter. */
+export function bytesUsed(start = '') {
+  const s = ls()
+  let n = 0
+  if (s) for (let i = 0; i < s.length; i++) { const k = s.key(i); if (k.startsWith(PREFIX + start)) n += 2 * (k.length + s.getItem(k).length) }
+  return n
+}
+
 export const uid = () => Array.from(crypto.getRandomValues(new Uint8Array(9)), b => b.toString(36).padStart(2, '0')).join('').slice(0, 14)
 
 export function askForProtectedStorage() {

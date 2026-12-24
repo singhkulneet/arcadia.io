@@ -8,6 +8,12 @@ self.addEventListener('install', e => {
     .then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))
     .then(() => self.skipWaiting()))
 })
+// The airplane button asks for everything to be downloaded again. addAll changes nothing unless every file arrives.
+self.addEventListener('message', e => {
+  if (e.data !== 'store') return
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))
+    .then(() => e.ports[0].postMessage(true), () => e.ports[0].postMessage(false)))
+})
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys()
     .then(keys => Promise.all(keys.filter(k => k.startsWith('arcadia-') && k !== CACHE).map(k => caches.delete(k))))

@@ -2,7 +2,7 @@ import { h, openLayer, topLayer, ask, toast, moveFocus } from './shell/dom.js'
 import { catalog, infoOf, titleOf, filters, playersText } from './shell/catalog.js'
 import { versionLine, versionText, version } from './shell/version.js'
 import { Session } from './shell/session.js'
-import { openSaves, openSettings, openSync, openChanges, syncText, resolveConflicts, saveLine } from './shell/panels.js'
+import { openSaves, openSettings, openSync, openChanges, openOffline, syncText, resolveConflicts, saveLine } from './shell/panels.js'
 import { offline, initOffline, onOffline, offlineText, fetchUpdate } from './shell/offline.js'
 import * as S from './core/saves.js'
 import { Sync } from './core/sync.js'
@@ -97,7 +97,7 @@ function buildMenu() {
     const [text] = offlineText()
     const on = offline.state === 'ready'
     signs.replaceChildren(
-      h('button.sign' + (on ? '.lit' : offline.state === 'failed' || offline.state === 'needs-icon' ? '.warn' : ''), { onclick: () => ask(offlineText()[0], offlineText()[1], [{ label: 'OK', primary: true }]) }, h('i', { html: ICONS.plane }), h('span', text)),
+      h('button.sign' + (on ? '.lit' : offline.state === 'failed' || offline.state === 'needs-icon' ? '.warn' : ''), { onclick: () => openOffline(catalog.filter(g => g.ready)) }, h('i', { html: ICONS.plane }), h('span', text)),
       h('button.sign' + (sync.state === 'ok' ? '.lit' : sync.state === 'error' ? '.warn' : ''), { 'aria-label': `Sync. ${syncText(sync)}`, onclick: syncPanel }, h('i', { html: ICONS.sync }), h('span', syncText(sync))),
       ...(offline.onDisk && !sync.config ? [] : [h('button.sign.refresh' + (refreshing ? '.spin' : offline.updateReady ? '.lit' : ''), { disabled: refreshing, 'aria-label': 'Refresh', onclick: refreshAll }, h('i', { html: ICONS.refresh }), h('span', refreshing ? 'Refreshing' : offline.updateReady ? 'Update ready' : 'Refresh'))]))
   }
@@ -112,7 +112,7 @@ function buildMenu() {
 
 const refresh = () => { if (menu) { menu.drawWindows(); menu.drawInfo(); menu.drawSigns() } }
 const syncPanel = () => openSync({ sync, onSynced: afterSync })
-const settingsPanel = () => openSettings({ openSyncMenu: session ? null : syncPanel })
+const settingsPanel = () => openSettings({ games: catalog.filter(g => g.ready), openSyncMenu: session ? null : syncPanel })
 function toggleFullscreen() { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}) }
 
 /** Brings in newer saves and the newest version, then reloads if there was one. */
