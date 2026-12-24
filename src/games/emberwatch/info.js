@@ -1,5 +1,6 @@
 // What the menu shows. It loads with the menu, so keep the game itself out of here.
 import { rnd, svg, grad } from '../../shell/art-kit.js'
+import progress from './progress.js'
 
 function art() {
   const r = rnd(61)
@@ -25,5 +26,6 @@ export default {
   players: { max: 1 },
   order: 70,
   ready: true,
+  progress,
   art,
 }

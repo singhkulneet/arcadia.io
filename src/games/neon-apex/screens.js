@@ -1,14 +1,14 @@
 // In-game menus: hub, career, quick race, garage, event briefing and results.
-import { CITY, CARS, PAINTS, GLOWS, UPGRADES, UPGRADE_COST, ITEMS, TRACKS, CREWS, EVENTS, DIFFICULTY, carStats } from './data.js';
+import { CITY, CARS, PAINTS, GLOWS, UPGRADES, UPGRADE_COST, ITEMS, TRACKS, CREWS, EVENTS, DIFFICULTIES, carStats } from './data.js';
 import { fmtTime, hex } from './core.js';
 
-const targetOf = (e, d) => Math.round(((e.target || 0) * DIFFICULTY[d].targetScale) / 100) * 100;
+const targetOf = (e, d) => Math.round(((e.target || 0) * d.mix(DIFFICULTIES).targetScale) / 100) * 100;
 const TYPE = { circuit: 'Circuit race', duel: 'Boss duel', drift: 'Drift challenge', pursuit: 'Police escape', knockout: 'Knockout' };
 const trackName = id => TRACKS.find(t => t.id === id).name;
 const css = n => '#' + n.toString(16).padStart(6, '0');
 
 export function newSave() {
-  return { cash: 0, car: 'kestrel', owned: { kestrel: true }, up: {}, paint: {}, glow: {}, done: {}, best: {} };
+  return { cash: 0, car: 'kestrel', owned: { kestrel: true }, up: {}, paint: {}, glow: {}, done: {}, best: {}, races: 0, wins: 0 };
 }
 // A save can arrive from an imported file or another device, and parts of it are shown in menu HTML.
 // Keep only known ids and numbers in range, so nothing in a save can ever be read as markup.
@@ -24,6 +24,8 @@ export function cleanSave(save) {
   save.paint = pick(save.paint, cars, index(PAINTS));
   save.glow = pick(save.glow, cars, index(GLOWS));
   save.done = pick(save.done, EVENTS.map(e => e.id), v => Number.isInteger(v) ? num(v, 1, 3) : undefined);
+  save.wins = Math.floor(num(save.wins, 0, 1e9, Object.keys(save.done).length));
+  save.races = Math.floor(num(save.races, 0, 1e9, save.wins));
   save.best = pick(save.best, TRACKS.map(t => t.id), v => num(v, 0, 1e6));
   return save;
 }
@@ -35,7 +37,9 @@ export const isOpen = (save, i) => i === 0 || !!save.done[EVENTS[i - 1].id] || !
 // Pays out a finished race and records progress. Returns the money earned.
 export function settle(save, event, result, difficulty) {
   let pay = 0;
+  save.races++;
   if (result.win) {
+    save.wins++;
     pay = event.cash * (save.done[event.id] ? 0.4 : 1);
     if (!event.quick) save.done[event.id] = Math.max(save.done[event.id] || 0, difficulty.level + 1);
   } else pay = event.cash * (result.reason === 'Finished' ? 0.2 : 0.1);
@@ -89,7 +93,7 @@ export function createScreens(app) {
     app.preview(app.save().car);
     const s = app.save(), next = EVENTS.findIndex(e => !s.done[e.id]);
     show([
-      `<h1>NEON APEX</h1><p>Racing around ${CITY} · ${app.difficulty.id.toUpperCase()} · ${money()}</p>`,
+      `<h1>NEON APEX</h1><p>Racing around ${CITY} · ${app.difficulty.label.toUpperCase()} · ${money()}</p>`,
       next >= 0 && { label: 'Race next: ' + EVENTS[next].name, sub: `${TYPE[EVENTS[next].type]} · ${trackName(EVENTS[next].track)}`, cls: 'go', run: () => brief(EVENTS[next], hub) },
       { grid: [
         { label: 'Career', sub: `${Object.keys(s.done).length} of ${EVENTS.length} events won`, run: career },
@@ -116,8 +120,8 @@ export function createScreens(app) {
 
   function brief(e, back) {
     const crew = CREWS.find(c => c.id === e.crew);
-    const goal = e.type === 'knockout' ? `Six cars. Every ${DIFFICULTY[app.difficulty.id].knockout} seconds the one running last is out. Be the only one left.`
-      : e.type === 'drift' ? `Bank ${targetOf(e, app.difficulty.id).toLocaleString('en')} drift points in ${e.laps} lap. Hold Drift while turning. Hitting a wall loses the current chain.`
+    const goal = e.type === 'knockout' ? `Six cars. Every ${app.difficulty.mix(DIFFICULTIES).knockout} seconds the one running last is out. Be the only one left.`
+      : e.type === 'drift' ? `Bank ${targetOf(e, app.difficulty).toLocaleString('en')} drift points in ${e.laps} lap. Hold Drift while turning. Hitting a wall loses the current chain.`
       : e.type === 'pursuit' ? 'Get clear of the police. Keep moving and do not let them ram you to a stop.'
       : e.type === 'duel' ? `One on one, ${e.laps} laps. Win it.`
       : `${e.laps} laps. ${app.difficulty.id === 'fun' ? 'Finish in the top three.' : 'Only first place counts.'}`;
@@ -173,7 +177,7 @@ export function createScreens(app) {
     const title = result.win ? (result.reason === 'Escaped' ? 'ESCAPED' : 'YOU WIN') : result.reason === 'Busted' ? 'BUSTED' : 'NOT THIS TIME';
     show([
       `<h1>${title}</h1><p>${event.name}</p>`,
-      `<p>${event.type === 'drift' ? `Drift score ${result.score.toLocaleString('en')} of ${targetOf(event, app.difficulty.id).toLocaleString('en')}` : event.type === 'pursuit' ? `Time ${fmtTime(result.time)}` : event.type === 'knockout' ? `Lasted ${fmtTime(result.time)}` : `Place ${result.place} · Time ${fmtTime(result.time)}`}</p>`,
+      `<p>${event.type === 'drift' ? `Drift score ${result.score.toLocaleString('en')} of ${targetOf(event, app.difficulty).toLocaleString('en')}` : event.type === 'pursuit' ? `Time ${fmtTime(result.time)}` : event.type === 'knockout' ? `Lasted ${fmtTime(result.time)}` : `Place ${result.place} · Time ${fmtTime(result.time)}`}</p>`,
       result.style > 0 && `<p>Style ${result.style.toLocaleString('en')}${result.takedowns ? ` · ${result.takedowns} takedown${result.takedowns > 1 ? 's' : ''}` : ''}</p>`,
       `<p class="na-cash">+$${pay.toLocaleString('en')}</p>`,
       result.win && !event.quick && next && { label: 'Next: ' + next.name, cls: 'go', run: () => brief(next, hub) },

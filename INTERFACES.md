@@ -25,7 +25,7 @@ every push and stops it if it finds one. Don't bypass it with `--no-verify`.
 
 - `npm run build` writes `games.html` in the top folder (the single file) and `docs/` (the iPhone version, for GitHub Pages).
 - `npm run dev` writes `dist/dev.html`, which adds a "sandbox" reference game (`src/games/sandbox/`).
-- `dist/dev.html#play=neon-apex` skips the menu and starts a game. Add `&difficulty=brutal` or `&quality=saver`.
+- `dist/dev.html#play=neon-apex` skips the menu and starts a game. Add `&difficulty=9` (1 to 9) or `&quality=saver`.
   In dev builds `window.__shell` exposes the running session: `__shell.session.instance`, `.step(n)` to
   advance n fixed steps with the loop stopped, `.press(action, on)`.
 
@@ -97,7 +97,7 @@ export default {
 | `ctx.ui` | A `<div>` over the canvas for HUD and in-game menus. `pointer-events: none`; elements with class `hit` (and buttons) take taps. Respect `var(--sl) --sr --st --sb` (safe-area insets). |
 | `ctx.view` | `{ w, h, dpr, portrait }` in CSS pixels. `dpr` is already limited by quality. |
 | `ctx.quality` | Current quality object, below. |
-| `ctx.difficulty` | `{ id: 'fun'\|'hard'\|'brutal', level: 0\|1\|2, assist: 1\|0.4\|0, reward: 1\|1.5\|2.25 }`, fixed for the session. Change how opponents behave, not only their stats. |
+| `ctx.difficulty` | Nine steps from Fun to Brutal, which the player can change on the pause screen while your game runs. See "Difficulty". |
 | `ctx.input` | Controls, below. |
 | `ctx.audio` | Sound, below. |
 | `ctx.save` | `{ data, commit() }`. |
@@ -109,6 +109,32 @@ export default {
 
 Helper for 3D: `import { createRenderer } from '../../core/gfx.js'` gives a configured
 `THREE.WebGLRenderer`. Call `applyView(renderer, camera, ctx.view)` in `resize` and `setQuality`.
+
+## Difficulty
+
+The shell shows the control, in the menu and on the pause screen. Don't add your own.
+
+- Tune a game at three points, Fun, Hard and Brutal, as a constant array of three rows, and read it with `ctx.difficulty.mix(ROWS)`. Numbers are filled in between (whole numbers stay whole if all three are); names and on/off values change with the tier.
+- With three objects, `mix` gives one live object that follows every change. Keep the object, not copies of its values.
+- `step` 1 to 9, `t` 0 to 2 in quarters, `level` 0, 1 or 2 (the last tier reached: use it for stars and records), `id`, `label`, `assist` 1 to 0, `reward` 1 to 2.25.
+- `onChange(f)` runs `f(difficulty)` after a change, for anything that has to be rebuilt.
+- Change how opponents behave, not only their stats.
+
+## Progress: stars, scores, achievements, daily challenges
+
+`src/games/<id>/progress.js`, imported by `info.js` as `progress`, describes them. Each `of` is a function that reads a number out of your save data, and must cope with an old save that lacks the field. The shell does the rest: the Progress screen, the signs during play, the daily pick, and syncing between devices.
+
+```js
+export default {
+  stars: { max: 45, of: d => ..., text: 'How to earn them.' },
+  scores: [{ id: 'cash', label: 'Most cash held', money: true, of: d => d.cash }], // the highest value ever seen is kept
+  stats: [{ id: 'wins', label: 'Races won', of: d => d.wins }],
+  goals: [{ id: 'five', title: 'Known in town', text: 'Win 5 events', of: d => d.wins, goal: 5 }], // achievements. Never reuse an id
+  daily: [{ id: 'win2', text: 'Win 2 races', of: d => d.wins, goal: 2 }], // counts how much it rises today; best: true means reach it once
+}
+```
+
+Everything is read when you call `ctx.save.commit()`, so keep running totals (games, wins, knockouts) in the save and commit after each round. Bigger must be better: a best lap time can't be a score. `npm test` checks each file.
 
 ## Quality
 

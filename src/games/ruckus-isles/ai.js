@@ -16,9 +16,11 @@ export function skillOf(level) {
 }
 
 export function makeBrain(level, rand = Math.random) {
-  const s = skillOf(level)
+  let s = skillOf(level)
   let wait = 20 + rand() * 20, plan = { x: 0, y: 0 }, tap = {}, hold = { attack: 0, shield: 0, jump: 0 }, prevY = 0
-  return function think(m, f) {
+  think.setSkill = l => { s = skillOf(l) }
+  return think
+  function think(m, f) {
     const inp = noInput()
     if (f.out || f.state === 'dead') return inp
     const foes = m.fighters.filter(o => o.team !== f.team && !o.out && o.state !== 'dead')

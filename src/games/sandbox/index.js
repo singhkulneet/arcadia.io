@@ -29,7 +29,7 @@ export default {
       update(dt) {
         p.px = p.x; p.py = p.y
         g.looked = (g.looked || 0) + ctx.input.look().x
-        const speed = 260 - 40 * ctx.difficulty.level
+        const speed = 260 - 40 * ctx.difficulty.t
         p.vx += (ctx.input.axis('x') * speed - p.vx) * 0.18; p.vy += (ctx.input.axis('y') * speed - p.vy) * 0.18
         if (ctx.input.pressed('dash')) { p.vx *= 4; p.vy *= 4; ctx.audio.play('whoosh'); ctx.input.rumble(0.5, 60) }
         p.x = Math.max(-view.w / 2, Math.min(view.w / 2, p.x + p.vx * dt)); p.y = Math.max(-view.h / 2, Math.min(view.h / 2, p.y + p.vy * dt))

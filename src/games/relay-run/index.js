@@ -41,7 +41,7 @@ export default {
     start: 'menu',
   },
   async create(ctx) {
-    const mode = MODE[ctx.difficulty.level], data = ctx.save.data
+    const mode = ctx.difficulty.mix(MODE), data = ctx.save.data
     let lanes = new Map(), leg = 0, score = 0, cam = 0, camPrev = 0, chase = -8, playing = false, clock = 0
     let shields = mode.shields, jets = 2, far = 0, legTime = 0, queued = null, dead = 0
     const bot = { x: 1, y: 3, hop: null, face: 1 }

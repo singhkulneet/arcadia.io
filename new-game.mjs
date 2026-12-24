@@ -11,6 +11,7 @@ const text = JSON.stringify
 await mkdir(dir)
 await writeFile(`${dir}/info.js`, `// What the menu shows. It loads with the menu, so keep the game itself out of here.
 import { svg, grad } from '../../shell/art-kit.js'
+import progress from './progress.js'
 
 export default {
   id: ${text(id)},
@@ -22,7 +23,15 @@ export default {
   orientation: 'landscape', // or 'portrait' or 'any'
   order: ${(others + 1) * 10},
   ready: false, // true when it's worth playing
+  progress,
   art: () => svg(${text(id)}, grad('${id}-sky', [[0, '#2f9fe8'], [1, '#fff0c4']]), '<rect width="200" height="280" fill="url(#${id}-sky)"/>'),
+}
+`)
+await writeFile(`${dir}/progress.js`, `// Stars, scores, achievements and daily challenges, all read from the save. See "Progress" in INTERFACES.md.
+export default {
+  scores: [{ id: 'best', label: 'Best score', of: d => d.best }],
+  goals: [{ id: 'ten', title: 'Getting there', text: 'Score 10', of: d => d.best, goal: 10 }],
+  daily: [{ id: 'ten', text: 'Score 10', of: d => d.best, goal: 10, best: true }],
 }
 `)
 await writeFile(`${dir}/index.js`, `// ${title}. The contract is in INTERFACES.md.

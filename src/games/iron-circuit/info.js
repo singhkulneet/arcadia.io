@@ -1,5 +1,6 @@
 // What the menu shows. It loads with the menu, so keep the game itself out of here.
 import { svg, grad } from '../../shell/art-kit.js'
+import progress from './progress.js'
 
 function art() {
   const spark = 'M100 118 l-9 21 11 -4 -13 26 24 -31 -12 3 13 -17Z'
@@ -23,5 +24,6 @@ export default {
   order: 20,
   main: true, // one of the five big games, listed first
   ready: true,
+  progress,
   art,
 }

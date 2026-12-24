@@ -1,5 +1,6 @@
 // What the menu shows. It loads with the menu, so keep the game itself out of here.
 import { svg, grad } from '../../shell/art-kit.js'
+import progress from './progress.js'
 
 function art() {
   const isle = (x, y, s) => `<g transform="translate(${x} ${y}) scale(${s})"><path d="M-44 0 q8 26 24 32 l8 22 11 -13 7 9 9 -20 q20 -8 29 -30Z" fill="#8a5a3c"/><path d="M-20 32 l8 22 11 -13 7 9 9 -20 -14 -14Z" fill="#6d432c"/><path d="M-48 1 q2 -11 14 -10 q34 -5 68 0 q12 0 14 9 q-8 9 -17 4 q-9 9 -20 2 q-10 9 -22 0 q-11 7 -20 0 q-10 5 -17 -5Z" fill="#53c26b"/><path d="M-44 -4 q40 -9 86 -1" stroke="#a6ec8a" stroke-width="3" fill="none" stroke-linecap="round"/></g>`
@@ -23,5 +24,6 @@ export default {
   order: 30,
   main: true, // one of the five big games, listed first
   ready: true,
+  progress,
   art,
 }

@@ -1,5 +1,5 @@
 import { h } from '../../shell/dom.js'
-import { ARENAS, ARCHERS, CHARMS } from './data.js'
+import { ARENAS, ARCHERS, BOTS, CHARMS } from './data.js'
 import { Sim } from './sim.js'
 import { Bot, buildNav } from './ai.js'
 import { Renderer, clearSprites } from './render.js'
@@ -24,7 +24,8 @@ export default {
   async create(ctx) {
     const data = ctx.save.data
     const setup = data.setup = { ...DEFAULTS, ...data.setup }
-    const level = ctx.difficulty.level
+    let level = ctx.difficulty.level
+    ctx.difficulty.onChange(d => { level = d.level; if (sim) sim.level = level; for (const b of bots || []) if (b) b.level = level })
     const renderer = new Renderer(ctx.canvas), sound = createSound(ctx.audio)
     const style = h('style', CSS), hud = h('div'), score = h('div.lq-score'), banner = h('div.lq-banner.off'), screen = h('div')
     hud.append(score, banner)
@@ -37,7 +38,7 @@ export default {
     function build(arena, opts) {
       sim = new Sim({ arena, level, ...opts })
       nav = buildNav(sim.solid)
-      bots = sim.players.map(p => (p.bot ? new Bot(p.seat, level) : null))
+      bots = sim.players.map(p => (p.bot ? Object.assign(new Bot(p.seat, level), { k: ctx.difficulty.mix(BOTS) }) : null))
       renderer.setArena(arena, sim.solid)
     }
 
@@ -108,7 +109,7 @@ export default {
         const champs = sim.players.filter(p => p.team === winner)
         const humanWon = champs.some(p => !p.bot)
         title = setup.teams ? `${champs.map(nameOf).join(' and ')} win` : champs[0].bot || setup.humans > 1 ? `${nameOf(champs[0])} wins` : 'You win'
-        line = `${sim.arena.name}, ${ctx.difficulty.id === 'fun' ? 'Fun' : ctx.difficulty.id === 'hard' ? 'Hard' : 'Brutal'}.`
+        line = `${sim.arena.name}, ${ctx.difficulty.label}.`
         humanWon ? sound.win() : sound.lose()
       }
       record(winner)

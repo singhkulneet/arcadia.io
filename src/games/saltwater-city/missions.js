@@ -224,7 +224,7 @@ export function createMissions(W) {
     for (const c of d.rivals) {
       if (c.dead || c.next >= points.length) continue
       const t = points[c.next]
-      c.boost = [0.82, 0.93, 1.02][W.diff.level]
+      c.boost = W.diff.mix([0.82, 0.93, 1.02])
       driveTo(c, t.x, t.z, dt, W, { speed: c.spec.top })
       if (dist(c.x, c.z, t.x, t.z) < 14) c.next++
       if (c.next >= points.length) return fail('Somebody else got there first.')
@@ -281,7 +281,7 @@ export function createMissions(W) {
             c.fleeTo = best
           }
           // rubber band: eases off when you fall behind, so a mistake isn't the end
-          const pace = [0.62, 0.76, 0.86][W.diff.level] * (away > 90 ? 0.65 : away < 25 ? 1.1 : 1)
+          const pace = W.diff.mix([0.62, 0.76, 0.86]) * (away > 90 ? 0.65 : away < 25 ? 1.1 : 1)
           driveTo(c, c.fleeTo.x, c.fleeTo.z, dt, W, { speed: c.spec.top * pace })
           for (const e of d.escorts) if (!e.dead && e.mode === 'ram') driveTo(e, pos.x, pos.z, dt, W, { speed: e.spec.top * 0.85 })
           if (away > (W.diff.level === 0 ? 420 : 300)) return fail('They got away.')

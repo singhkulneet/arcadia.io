@@ -35,6 +35,8 @@ export default {
   },
 
   async create(ctx) {
+    // Stars and records count for the lowest difficulty a watch was played on.
+    ctx.difficulty.onChange(d => { if (watch) watch.d = Math.min(watch.d, d.level); if (screen && screen.isHome) home() })
     const view3 = createRenderer(ctx.canvas), sound = createSound(ctx.audio), data = ctx.save.data
     const el = (tag, cls, parent, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; if (parent) parent.append(e); return e }
     // Buttons never take focus during play, so Space and Enter always mean "build here".
@@ -72,7 +74,7 @@ export default {
     }
     const menuBtn = (parent, html, run, cls) => { const b = el('button', cls, parent, html); b.type = 'button'; b.onclick = () => { ctx.audio.play('click'); run() }; return b }
 
-    function preview(map) { watch = new Watch({ map: map.id, d: ctx.difficulty.level }, data.perks); view3.attach(watch) }
+    function preview(map) { watch = new Watch({ map: map.id, d: ctx.difficulty.level, rule: ctx.difficulty.mix(RULES) }, data.perks); view3.attach(watch) }
 
     function home() {
       sound.calm()
@@ -80,7 +82,7 @@ export default {
       preview(run || MAPS[0])
       show(s => {
         el('h1', '', s, 'EMBERWATCH')
-        el('p', '', s, `The Rime is drifting down the mountain. Keep the hearth alight. Playing on <b>${RULES[ctx.difficulty.level].label}</b>.`)
+        el('p', '', s, `The Rime is drifting down the mountain. Keep the hearth alight. Playing on <b>${ctx.difficulty.label}</b>.`)
         if (run) menuBtn(el('div', 'row', s), `Continue: ${run.name}<small>${RULES[data.run.d].label}, ${data.run.wave} waves held</small>`, () => start(data.run), 'go')
         const grid = el('div', 'ew-maps', s)
         MAPS.forEach((m, i) => {
@@ -94,6 +96,7 @@ export default {
         menuBtn(row, 'How to play', help)
         menuBtn(row, 'Arcade menu', () => ctx.exit())
       })
+      screen.isHome = true
     }
 
     function begin(map) {
@@ -167,7 +170,7 @@ export default {
     // ---------- play
     function start(run) {
       screen?.remove(); screen = null
-      watch = new Watch(run, data.perks); view3.attach(watch)
+      watch = new Watch({ ...run, d: Math.min(run.d || 0, ctx.difficulty.level), rule: ctx.difficulty.mix(RULES) }, data.perks); view3.attach(watch)
       data.run = watch.checkpoint(); commit()
       speed = 1; endIn = 0; hudKey = ''; ui = { sel: null, range: 0, flaring: false, browsing: false }
       openHud()

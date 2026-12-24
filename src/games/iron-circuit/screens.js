@@ -65,7 +65,7 @@ export function createScreens(ui, app) {
       const run = save.arcade
       show([
         '<h1>IRON CIRCUIT</h1>',
-        `<p>${save.wins ? `${save.wins} wins, ${save.losses} losses. ` : ''}Difficulty: ${app.difficultyLabel()} (change it in the Arcadia menu).</p>`,
+        `<p>${save.wins ? `${save.wins} wins, ${save.losses} losses. ` : ''}Difficulty: ${app.difficultyLabel()} (change it any time from Pause).</p>`,
         col(
           run && button('Continue ladder', () => app.ladder(), { cls: 'go', first: true, sub: `${fighterById(run.fighter).name}, fight ${run.rung + 1} of ${LADDER}` }),
           button('Arcade ladder', () => app.select('arcade'), { cls: run ? '' : 'go', first: !run, sub: 'Six fights to the top' }),

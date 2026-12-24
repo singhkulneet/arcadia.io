@@ -175,7 +175,7 @@ export function createDirector(api) {
       const p = st.points[D.idx]
       D.marker = { x: p[0], y: p[2], z: p[1] }
       D.time += dt
-      const limit = st.time[difficulty.level] * 1.15
+      const limit = difficulty.mix(st.time) * 1.15
       D.objective.sub = `${D.idx}/${st.points.length} beacons · ${Math.max(0, limit - D.time).toFixed(0)} s`
       ringAt(st.points, D.idx)
       if (through(h, p)) { D.idx++; api.cue('ring'); if (D.idx >= st.points.length) { hideRings(); nextStep() } }
@@ -216,11 +216,11 @@ export function createDirector(api) {
       const dx = goal[0] - c.x, dy = goal[2] - c.y, dz = goal[1] - c.z, l = Math.hypot(dx, dy, dz) || 1
       const dist = Math.hypot(h.x - c.x, h.y + 1 - c.y, h.z - c.z)
       // it waits when you fall behind and bolts when you close in
-      const speed = (dist > 70 ? 6 : dist > 30 ? 13 : 17) * [0.82, 1, 1.15][difficulty.level]
+      const speed = (dist > 70 ? 6 : dist > 30 ? 13 : 17) * difficulty.mix([0.82, 1, 1.15])
       c.x += dx / l * speed * dt; c.y += dy / l * speed * dt; c.z += dz / l * speed * dt
       if (l < speed * dt + 1) c.at = (c.at + 1) % path.length
       c.grace -= dt
-      if (c.grace < 0 && dist < [6.5, 5, 4][difficulty.level]) {
+      if (c.grace < 0 && dist < difficulty.mix([6.5, 5, 4])) {
         c.hits++; c.grace = 2.4; api.cue('catch', c)
         const jump = path[(c.at + 2) % path.length]
         c.at = (c.at + 2) % path.length; c.x = jump[0]; c.y = jump[2]; c.z = jump[1]

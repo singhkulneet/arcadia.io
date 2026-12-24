@@ -1,6 +1,7 @@
 import { audio } from '../core/audio.js'
 import { TouchControls } from '../core/touch.js'
 import { QualityGovernor, measureView, publicSettings } from '../core/quality.js'
+import { Difficulty } from '../core/difficulty.js'
 import { settings, difficultyFor, onSetting } from '../core/settings.js'
 import { writeSave, getSave, StorageFull } from '../core/saves.js'
 import { h, toast } from './dom.js'
@@ -13,13 +14,13 @@ export class Session {
   /** save: a save record to continue from, or null for a new game. */
   constructor(game, info, { save, input, onPause, onExit, onCrash }) {
     Object.assign(this, { game, info, input, onPause, onExit, onCrash })
-    this.difficulty = difficultyFor(game.id)
+    this.difficulty = new Difficulty(difficultyFor(game.id))
     let data = save ? structuredClone(save.data) : game.newSave()
     const version = save ? save.saveVersion : game.saveVersion
     if (version > (game.saveVersion || 1)) throw new Error('This save is from a newer version. Update the games on this device first.')
     if (save && version < (game.saveVersion || 1) && game.migrate) data = game.migrate(data, version)
     this.saveApi = { data, commit: () => this.commit() }
-    this.lastJson = JSON.stringify(data)
+    this.lastJson = JSON.stringify(data); this.savedStep = this.difficulty.step
     this.name = save ? save.name : ''
     this.playSeconds = save ? save.playSeconds : 0
     this.running = false
@@ -87,12 +88,16 @@ export class Session {
     const want = this.info.orientation || 'landscape'
     const phone = Math.min(this.view.w, this.view.h) < 600 && matchMedia('(pointer: coarse)').matches
     this.held = phone && want !== 'any' && this.view.portrait !== (want === 'portrait')
-    if (this.held) document.documentElement.dataset.turn = want === 'portrait' ? 'Hold your phone upright to play' : 'Turn your phone sideways to play'
-    else delete document.documentElement.dataset.turn
+    if (this.held) document.getElementById('stage').dataset.turn = want === 'portrait' ? 'Hold your phone upright to play' : 'Turn your phone sideways to play'
+    else delete document.getElementById('stage').dataset.turn
     if (this.held) this.stopLoop(); else if (this.running) this.startLoop()
   }
 
+  /** Takes up a difficulty chosen on the pause screen. */
+  applyDifficulty() { const step = difficultyFor(this.game.id); if (step !== this.difficulty.step) this.difficulty.set(step) }
+
   resume() {
+    this.applyDifficulty()
     this.running = true
     this.input.clear(); this.input.active = true
     audio.resume()
@@ -151,7 +156,7 @@ export class Session {
     const data = this.saveApi.data
     let summary = ''
     try { summary = String(this.game.describe(data)) } catch (e) { console.error(e) }
-    return { data: structuredClone(data), summary, difficulty: this.difficulty.id, name: this.name, playSeconds: Math.round(this.playSeconds), saveVersion: this.game.saveVersion || 1 }
+    return { data: structuredClone(data), summary, difficulty: this.difficulty.id, step: this.difficulty.step, name: this.name, playSeconds: Math.round(this.playSeconds), saveVersion: this.game.saveVersion || 1 }
   }
 
   save() {
@@ -162,8 +167,8 @@ export class Session {
 
   commit() {
     const json = JSON.stringify(this.saveApi.data)
-    if (json === this.lastJson) return
-    try { writeSave(this.game.id, 'auto', { ...this.fields(), name: '' }); this.lastJson = json } catch (e) {
+    if (json === this.lastJson && this.difficulty.step === this.savedStep) return
+    try { writeSave(this.game.id, 'auto', { ...this.fields(), name: '' }); this.lastJson = json; this.savedStep = this.difficulty.step } catch (e) {
       if (!(e instanceof StorageFull)) throw e
       if (!this.warnedFull) { this.warnedFull = true; toast(e.message) }
     }
@@ -193,7 +198,7 @@ export class Session {
     audio.song(null)
     window.removeEventListener('resize', this.onResize)
     if (this.offSetting) this.offSetting()
-    delete document.documentElement.dataset.turn
+    delete document.getElementById('stage').dataset.turn
     try { if (this.instance) this.instance.destroy() } catch (e) { console.error(e) }
     // iOS allows few live WebGL contexts and frees them late, so give this one back now.
     const gl = this.canvas && (this.canvas.getContext('webgl2') || this.canvas.getContext('webgl'))

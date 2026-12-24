@@ -57,7 +57,7 @@ function build(kit) {
 
   function shoot(t) {
     if (t.dead || t.reload > 0 || shells.filter(s => s.owner === t.p).length >= (t.triple > 0 ? 9 : 4)) return
-    t.reload = kit.isCpu(t.p) ? [1.4, 0.9, 0.6][kit.level] : 0.6
+    t.reload = kit.isCpu(t.p) ? kit.ctx.difficulty.mix([1.4, 0.9, 0.6]) : 0.6
     t.recoil = 1
     for (const off of t.triple > 0 ? [-0.18, 0, 0.18] : [0]) {
       const a = t.a + off
@@ -131,7 +131,7 @@ function build(kit) {
   }
 
   function think(dt) {
-    const t = tanks[1], foe = tanks[0], c = CPU[kit.level]
+    const t = tanks[1], foe = tanks[0], c = kit.ctx.difficulty.mix(CPU)
     cpu.hold -= dt; cpu.think -= dt; cpu.dodge -= dt
     if (t.dead || foe.dead) return
     if (c.dodge && cpu.dodge <= 0) for (const s of shells) {
