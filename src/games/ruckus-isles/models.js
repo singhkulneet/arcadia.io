@@ -381,6 +381,7 @@ export function targetPose(f, time) {
   if (s === 'dizzy') return pose({ l: Math.sin(time * 5) * 0.2, h: Math.sin(time * 7) * 0.3, aF: 0.1, eF: 0.1, aB: -0.1, eB: 0.1, y: -0.14, tF: 0.4, kF: -0.6 })
   if (s === 'lag') return pose({ y: -0.3, l: 0.35, tF: 0.9, kF: -1.6, tB: 0.3, kB: -1.5, aF: 0.6, aB: -0.6 })
   if (s === 'ledge') return pose({ aF: 3.0, eF: 0.2, aB: 2.85, eB: 0.3, tF: 0.1 + Math.sin(time * 2) * 0.1, kF: -0.3, tB: -0.2, l: -0.05 })
+  if (s === 'squat') return pose({ y: -0.26, l: 0.2, tF: 0.9, kF: -1.6, tB: 0.3, kB: -1.5, aF: -0.5, aB: -0.8 })
   if (s === 'holding') return pose({ aF: 1.45, eF: 0.2, aB: f.pummel > 7 ? -0.6 : 1.3, eB: f.pummel > 7 ? 2 : 0.3, l: 0.2, tF: 0.6, kF: -0.6, tB: -0.4 })
   if (s === 'grabbed') return pose({ l: -0.3, h: -0.2, aF: 0.2, aB: -0.2, tF: 0.5 + Math.sin(time * 20) * 0.3, tB: 0.5 - Math.sin(time * 20) * 0.3, kF: -0.8, kB: -0.8 })
   if (s === 'cheer') return pose({ aF: 2.8 + Math.sin(time * 9) * 0.3, eF: 0.3, aB: -2.6, l: -0.08, y: Math.abs(Math.sin(time * 6)) * 0.12, h: 0.15 })
