@@ -31,7 +31,7 @@ export const CSS = `
 .ls input[type=text]{max-width:none;background:#1d0f22;border-color:#7d5578;color:#fdf3df;text-align:center}
 .ls label.house{display:grid;gap:4px;text-align:left}
 .ls .picks{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
-.ls .picks button{padding:6px 12px;font-size:.85em}
+.ls .picks button{padding:6px 12px;font-size:.85em;min-width:40px;min-height:40px}
 .ls .stepper{display:flex;gap:10px;align-items:center;justify-content:center}
 .ls .stepper button{min-width:52px;font-size:22px}
 .ls table{margin:0 auto;width:min(420px,100%);font-size:1em}
@@ -60,7 +60,7 @@ export const CSS = `
 .ls .names{grid-template-columns:repeat(2,minmax(0,1fr))}
 .ls .pads button{height:96px;font-size:30px}
 .ls .straws{height:240px;gap:5px}
-.ls .straws button{min-width:0}
+.ls .straws button{min-width:28px}
 .ls .secret{font-size:96px}
 }
 `

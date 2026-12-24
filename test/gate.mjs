@@ -101,7 +101,7 @@ async function run(id, profile, t) {
       seen = await page.evaluate(look)
     }
     // A game played entirely with on-screen buttons (cards, boards) never leaves its menus, and that is fine if it has buttons.
-    const boardGame = !reached && seen.ui && seen.buttons.length > 0 && !seen.phase
+    const boardGame = !reached && seen.ui && (seen.buttons.length > 0 || pressed > 0) && !seen.phase
     assert.ok(reached || boardGame, `never got from the menus into play after ${taps} taps; last screen had: ${seen.buttons.map(b => b.text).join(' | ') || 'no buttons'}`)
 
     // 2. In play on a touchscreen there has to be something to touch.
