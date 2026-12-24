@@ -76,10 +76,13 @@ export const CSS = `
 .bw-tb-aim{--d:min(64px,17vh);--x:12px;bottom:calc(min(128px,33vh) + var(--sb,0px))}
 .bw-tb-aim.held{background:rgba(120,200,255,.8);color:#10151e}
 .bw-tb-jump{--d:min(62px,16vh);--x:12px;bottom:calc(min(50px,13vh) + var(--sb,0px))}
-.bw-tb-reload{--x:184px;bottom:calc(min(20px,5vh) + var(--sb,0px))}
-.bw-tb-swap{--x:196px;bottom:calc(min(92px,24vh) + var(--sb,0px))}
-.bw-tb-nade{--x:150px;bottom:calc(min(158px,41vh) + var(--sb,0px))}
-.bw-tb-melee{--x:84px;bottom:calc(min(170px,44vh) + var(--sb,0px))}
+.bw-tb-swap{--x:192px;bottom:calc(min(40px,10vh) + var(--sb,0px))}
+.bw-tb-nade{--x:96px;bottom:calc(min(160px,41vh) + var(--sb,0px))}
+.bw-hud.auto .bw-tb-fire{display:none}
+.bw-hud.auto .bw-tb-swap{--x:96px;bottom:calc(min(50px,13vh) + var(--sb,0px))}
+.bw-hud.auto .bw-tb-nade{--x:96px;bottom:calc(min(128px,33vh) + var(--sb,0px))}
+.bw-hud.touch .bw-ammo.on b{color:#9fe0ff}
+.bw-hud.touch .bw-ammo small::after{content:' · tap to reload';opacity:.7}
 .bw-tb{right:calc(var(--x) + var(--sr,0px))}
 .bw-hud.swapped .bw-tb{right:auto;left:calc(var(--x) + var(--sl,0px))}
 @keyframes bw-pop{0%{opacity:0;transform:translateY(8px) scale(.9)}12%{opacity:1;transform:none}70%{opacity:1}100%{opacity:0;transform:translateY(-14px)}}

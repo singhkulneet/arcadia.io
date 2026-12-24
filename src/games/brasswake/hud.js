@@ -2,7 +2,9 @@
 import { el, button } from './dom.js'
 import { weapon, TEAMS, MODES, PERKS, POWERUPS, FRAG } from './data.js'
 
-const TOUCH_BUTTONS = [['fire', 'FIRE'], ['aim', 'AIM'], ['jump', 'JUMP'], ['reload', 'LOAD'], ['swap', 'SWAP'], ['nade', 'NADE'], ['melee', 'KNIFE']]
+// Few buttons on purpose. The knife comes out by itself when an enemy is in arm's reach, the gun reloads itself when
+// it runs dry (or tap the ammo count), and with auto fire on there is no Fire button either.
+const TOUCH_BUTTONS = [['fire', 'FIRE'], ['aim', 'AIM'], ['jump', 'JUMP'], ['swap', 'SWAP'], ['nade', 'NADE']]
 const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 
 /** A top-down picture of a map, 4 pixels to the metre. Also used for the menu's map cards. */
@@ -33,6 +35,7 @@ export function createHud(root, ctx) {
   const pad = el('div.bw-pad')
   const padEls = {}
   for (const [id, label] of TOUCH_BUTTONS) { padEls[id] = el('div.bw-tb.bw-tb-' + id, label); pad.append(padEls[id]) }
+  padEls.reload = ammo; padEls.melee = el('i')
   const hud = el('div.bw-hud', vign, arcs, scope, marks, cross, marker, top, feed, pop, banner, hp, ammo, mini, pay, perks, wave, flagNote, hint, dead, pad, useBtn)
   hud.hidden = true
   root.append(hud)
@@ -50,8 +53,10 @@ export function createHud(root, ctx) {
       const touch = ctx.input.device === 'touch'
       hud.classList.toggle('touch', touch); hud.classList.toggle('keys', !touch)
       const swapped = !!document.querySelector('.touch .tzone.right:not(.look)'); hud.classList.toggle('swapped', swapped)
-      api.pads = touch ? TOUCH_BUTTONS.map(([id]) => { const r = padEls[id].getBoundingClientRect(); return { id, x: r.x + r.width / 2, y: r.y + r.height / 2, r: r.width / 2 + 6 } }) : []
+      api.pads = touch ? [...TOUCH_BUTTONS.map(([id]) => id), 'reload'].map(id => { const r = padEls[id].getBoundingClientRect(); return { id, x: r.x + r.width / 2, y: r.y + r.height / 2, r: id === 'reload' ? 34 : r.width / 2 + 6 } }).filter(p => p.r > 8) : []
     },
+    /** With auto fire on, the Fire button is put away. */
+    setAuto(on) { hud.classList.toggle('auto', !!on); api.layout() },
     press(id, on) { padEls[id].classList.toggle('on', !!on) },
     banner(text, sub = '', cls = '', time = 2.2) { banner.replaceChildren(el('b', text), sub ? el('small', sub) : null); banner.className = 'bw-banner on ' + cls; bannerT = time },
     pop(text, cls = '') { pop.replaceChildren(el('b' + (cls ? '.' + cls : ''), text)); pop.classList.remove('on'); void pop.offsetWidth; pop.classList.add('on'); popT = 1.3 },

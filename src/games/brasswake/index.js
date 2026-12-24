@@ -71,7 +71,7 @@ async function create(ctx) {
   let m = null, me = null, cfg = null
   let menuT = 0, shown = null, overT = 0, lastDevice = '', warmN = 0, groanT = 2, seedN = (Date.now() & 0xffff) + 1
   const myIn = noInput(), look = { x: 0, y: 0 }, fingers = new Map(), d = {}, aim = { yaw: 0, pitch: 0 }
-  let adsOn = false, autoT = 0, lastAds = false, shotSounds = 0, wait = null
+  let adsOn = false, knifeT = 0, autoT = 0, lastAds = false, shotSounds = 0, wait = null
 
   const screens = createScreens(root, {
     save, sound: n => audio.play(n), device: () => input.device, exit: () => ctx.exit(), commit: () => ctx.save.commit(),
@@ -102,7 +102,7 @@ async function create(ctx) {
     state = 'play'; overT = 0; warmN = 0; adsOn = false; fingers.clear(); Object.assign(myIn, noInput()); groanT = 2
     ctx.setControls('play'); lastDevice = ''
     sound.music(c.mode === 'zom' ? 'dead' : 'fight'); audio.intensity(0.5)
-    if (save.hints < 2) { save.hints++; hud.hint(input.device === 'touch' ? 'Left thumb moves. Drag on the right to aim. Rest your sights on an enemy and the gun fires by itself.' : 'Click to take the mouse. W A S D move, click fires, right click aims, R reloads, Q swaps guns.', 7) }
+    if (save.hints < 2) { save.hints++; hud.hint(input.device === 'touch' ? (save.opts.auto ? 'Left thumb moves. Drag on the right to aim. Rest your sights on an enemy and the gun fires by itself.' : 'Left thumb moves. Drag on the right to aim, and hold FIRE to shoot. You can drag from FIRE to aim while shooting.') : 'Click to take the mouse. W A S D move, click fires, right click aims, R reloads, Q swaps guns.', 7) }
     if (c.mode === 'zom') hud.hint('The dead are coming. Earn pay with every hit, then buy guns at the glowing boards on the walls.', 7)
   }
 
@@ -198,7 +198,13 @@ async function create(ctx) {
       const h = trace(m, me, me.x, me.y + PLAYER.eye, me.z, d, REACH[w.cls])
       if (h.who && !(w.shell && h.t < 6)) autoT = 0.12; else autoT -= dt
       if (autoT > 0 && me.reloadT <= 0) inp.fire = true
-      if (h.who && h.t < 1.9 && g.ammo === 0) inp.melee = true
+    }
+    // on thumbs the knife comes out by itself when an enemy is in arm's reach and in the sights
+    if (dev === 'touch' && me.alive && !me.down && m.phase === 'live' && me.meleeT <= 0 && (knifeT -= dt) <= 0) {
+      knifeT = 0.1
+      aimDir(me.yaw + dyaw, me.pitch + dpitch, d)
+      const h = trace(m, me, me.x, me.y + PLAYER.eye, me.z, d, 2.2)
+      if (h.who && h.t < 1.9) inp.melee = true
     }
     return inp
   }
@@ -318,7 +324,7 @@ async function create(ctx) {
     update(dt) {
       menuT += dt
       if (!m) return
-      if (input.device !== lastDevice) { lastDevice = input.device; hud.layout() }
+      if (input.device !== lastDevice) { lastDevice = input.device; hud.setAuto(save.opts.auto) }
       for (const p of m.players) { p.px = p.x; p.py = p.y; p.pz = p.z }
       for (const q of m.zombies) { q.px = q.x; q.py = q.y; q.pz = q.z }
       const inputs = []
@@ -338,9 +344,13 @@ async function create(ctx) {
     setQuality(q) { view.setQuality(q) },
     pause() { fingers.clear(); online.hold(true) },
     resume() { lastDevice = ''; online.hold(false) },
-    pauseItems() { return m ? [{ label: m.mode === 'zom' ? 'End the run and bank it' : 'Leave the match', run() { if (online.active()) online.leave(); else if (m.mode === 'zom') { m.winner = -1; m.phase = 'over'; results() } else { bank(true); toMenu() } } }] : [] },
+    pauseItems() {
+      const o = save.opts, flip = (key, name) => ({ label: `${name}: ${o[key] ? 'on' : 'off'} (tap to turn ${o[key] ? 'off' : 'on'})`, run() { o[key] = !o[key]; ctx.save.commit(); hud.setAuto(o.auto); ctx.toast(`${name} ${o[key] ? 'on' : 'off'}`) } })
+      const more = [flip('auto', 'Auto shoot'), flip('assist', 'Aim help')]
+      return m ? [...more, { label: m.mode === 'zom' ? 'End the run and bank it' : 'Leave the match', run() { if (online.active()) online.leave(); else if (m.mode === 'zom') { m.winner = -1; m.phase = 'over'; results() } else { bank(true); toMenu() } } }] : more
+    },
     /** For the tests: the match, the player and the picture. */
-    peek() { return { m, me, view, state, config, start, save, online } },
+    peek() { return { m, me, view, hud, state, config, start, save, online } },
     destroy() { online.leave(true); sound.music(null); view.destroy() },
   }
 }

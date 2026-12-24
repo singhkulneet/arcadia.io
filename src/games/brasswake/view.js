@@ -59,7 +59,7 @@ export class View {
     this.ps = []; for (let i = 0; i < PARTS; i++) this.ps.push({ life: 0, max: 1, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, s: 1, grow: 0, r: 1, g: 1, b: 1, a: 1, grav: 0, drag: 0 })
     this.pNext = 0
 
-    this.tracers = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }), TRACERS)
+    this.tracers = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }), TRACERS)
     this.tracers.frustumCulled = false; this.tracers.count = 0; this.tracers.setColorAt(0, col.set('#fff')); this.scene.add(this.tracers); this.tr = []
     this.decals = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.2, 0.2), new THREE.MeshBasicMaterial({ map: this.tex.hole, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), DECALS)
     this.decals.frustumCulled = false; this.decals.count = 0; this.scene.add(this.decals); this.dNext = 0
@@ -242,7 +242,12 @@ export class View {
     this.pGeo.attributes.position.needsUpdate = true; this.pGeo.attributes.tint.needsUpdate = true; this.pGeo.attributes.size.needsUpdate = true
   }
 
-  tracer(ax, ay, az, bx, by, bz, beam) { if (this.tr.length >= TRACERS) this.tr.shift(); const len = Math.hypot(bx - ax, by - ay, bz - az); this.tr.push({ ax, ay, az, bx, by, bz, len, t: 0, beam }) }
+  tracer(ax, ay, az, bx, by, bz, beam) {
+    if (this.tr.length >= TRACERS) this.tr.shift(); let len = Math.hypot(bx - ax, by - ay, bz - az)
+    // a shot that lands on you stops short of your face, so that it is a streak and not a white wedge across the screen
+    const c = this.camera.position; if (!beam && len > 4 && Math.hypot(bx - c.x, by - c.y, bz - c.z) < 2) { const k = (len - 3) / len; bx = ax + (bx - ax) * k; by = ay + (by - ay) * k; bz = az + (bz - az) * k; len -= 3 }
+    if (len > 80 && !beam) { const k = 80 / len; bx = ax + (bx - ax) * k; by = ay + (by - ay) * k; bz = az + (bz - az) * k; len = 80 } this.tr.push({ ax, ay, az, bx, by, bz, len, t: 0, beam })
+  }
   decal(x, y, z, ax, sign) {
     const i = this.dNext; this.dNext = (this.dNext + 1) % DECALS; this.decals.count = Math.max(this.decals.count, i + 1)
     E.set(ax === 1 ? -sign * Math.PI / 2 : 0, ax === 0 ? sign * Math.PI / 2 : sign < 0 && ax === 2 ? Math.PI : 0, Math.random() * 6); Q.setFromEuler(E)
@@ -415,11 +420,12 @@ export class View {
     let n = 0
     for (let i = this.tr.length - 1; i >= 0; i--) {
       const t = this.tr[i]; t.t += dt
-      const speed = t.beam ? 1e6 : 230, head = Math.min(t.len, t.t * speed), tail = t.beam ? 0 : Math.max(0, head - 9)
-      if ((!t.beam && tail >= t.len - 0.01 && t.t > 0.03) || (t.beam && t.t > 0.05)) { this.tr.splice(i, 1); continue }
+      // a streak that crosses the map in a blink and is gone: never longer than 80 m or a tenth of a second
+      const speed = t.beam ? 1e6 : 650, head = Math.min(t.len, t.t * speed), tail = t.beam ? 0 : Math.max(0, t.t * speed - 6)
+      if ((!t.beam && (tail >= t.len - 0.01 || t.t > 0.13)) || (t.beam && t.t > 0.05)) { this.tr.splice(i, 1); continue }
       const k0 = tail / (t.len || 1), k1 = head / (t.len || 1), x0 = lerp(t.ax, t.bx, k0), y0 = lerp(t.ay, t.by, k0), z0 = lerp(t.az, t.bz, k0), x1 = lerp(t.ax, t.bx, k1), y1 = lerp(t.ay, t.by, k1), z1 = lerp(t.az, t.bz, k1)
       v1.set(x0, y0, z0); v2.set(x1, y1, z1); L.lookAt(v1, v2, cam.up); Q.setFromRotationMatrix(L)
-      P.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); const wd = t.beam ? 0.035 : 0.018 + P.distanceTo(cam.position) * 0.0012; S.set(wd, wd, Math.max(0.05, head - tail))
+      P.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); const wd = t.beam ? 0.035 : Math.min(0.05, 0.014 + P.distanceTo(cam.position) * 0.001); S.set(wd, wd, Math.max(0.05, head - tail))
       this.tracers.setMatrixAt(n, L.compose(P, Q, S)); this.tracers.setColorAt(n, t.beam ? col.set('#6fd0ff') : col.set('#ffd890')); n++
     }
     this.tracers.count = n; this.tracers.instanceMatrix.needsUpdate = true; if (this.tracers.instanceColor) this.tracers.instanceColor.needsUpdate = true

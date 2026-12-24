@@ -46,7 +46,7 @@ export function createScreens(root, app) {
           btn('Loadout', `${weapon(save.primary).name} and ${weapon(save.secondary).name}`, () => api.loadout()),
           btn('Online with a friend', 'Trade two links and fight side by side', () => app.online()),
           btn('How to play', 'Controls and tips', () => api.help()),
-          btn('Options', 'Aim speed, auto fire, aim help', () => api.options()),
+          btn('Options', 'Aim speed, auto shoot, aim help', () => api.options()),
           btn('Exit', 'Back to the arcade', () => app.exit())))
     },
 
@@ -83,7 +83,7 @@ export function createScreens(root, app) {
       show('Options', { back: () => api.title() },
         pick('Aim speed', [0.5, 0.75, 1, 1.3, 1.7], o.sens, v => { o.sens = v; redo() }, v => ({ 0.5: 'Slow', 0.75: 'Calm', 1: 'Normal', 1.3: 'Quick', 1.7: 'Fast' })[v]),
         pick('Look up and down', [false, true], o.invert, v => { o.invert = v; redo() }, v => v ? 'Inverted' : 'Normal'),
-        pick('Auto fire on touchscreens', [true, false], o.auto, v => { o.auto = v; redo() }, v => v ? 'On' : 'Off'),
+        pick('Auto shoot on touchscreens', [true, false], o.auto, v => { o.auto = v; redo() }, v => v ? 'On' : 'Off'),
         pick('Aim help on touch and controller', [true, false], o.assist, v => { o.assist = v; redo() }, v => v ? 'On' : 'Off'),
         pick('Blood', [true, false], o.blood, v => { o.blood = v; redo() }, v => v ? 'On' : 'Off'),
         el('div.bw-note', 'Auto fire shoots for you when your sights rest on an enemy, so one thumb can move and the other can aim. Aim help slows your sights near a target and is strongest on Fun; it fades out by Brutal. Difficulty, sound and picture quality are on the pause screen.'))
@@ -92,7 +92,7 @@ export function createScreens(root, app) {
     help() {
       const touch = app.device() === 'touch'
       show('How to play', { back: () => api.title() },
-        el('div.bw-note', touch ? 'Left thumb moves; push all the way forward to sprint. Drag anywhere on the right to aim. With auto fire on, rest your sights on an enemy and the gun fires. FIRE also aims while you hold and drag it. AIM looks down the sights for steadier, longer shots.' : 'W A S D to move, Shift to sprint, Space to jump. Click the picture once to take the mouse, then move it to aim. Left click fires, right click aims down the sights. R reloads, Q swaps guns, G throws a grenade, V or F uses the knife, E buys in Deadwake. Arrow keys also turn, and J fires, if you have no mouse.'),
+        el('div.bw-note', touch ? 'Left thumb moves; push all the way forward to sprint. Drag anywhere on the right to aim. With auto shoot on, rest your sights on an enemy and the gun fires; with it off, hold FIRE, which also aims while you drag it. AIM looks down the sights for steadier, longer shots. The knife comes out by itself when an enemy is within arm\'s reach, and the gun reloads when it is empty, or when you tap the ammo count. Auto shoot and aim help can be switched in Options or on the pause screen.' : 'W A S D to move, Shift to sprint, Space to jump. Click the picture once to take the mouse, then move it to aim. Left click fires, right click aims down the sights. R reloads, Q swaps guns, G throws a grenade, V or F uses the knife, E buys in Deadwake. Arrow keys also turn, and J fires, if you have no mouse.'),
         el('div.bw-note', 'Health comes back after a few seconds out of the fight. Aiming down the sights tightens your shots; running and jumping loosen them. Head shots hurt more. Three kills without falling gives your squad a recon sweep that shows enemies on the map.'),
         el('div.bw-note', 'Capture the Flag: touch their flag to lift it, and carry it to your own. Your flag has to be home to score. Touch your dropped flag to send it back.'),
         el('div.bw-note', 'Deadwake: every hit and kill pays. Spend it at gun boards on the walls, the supply crate for a random gun, perk machines, and the overclock bench that doubles a gun\'s damage. The dead drop bonuses now and then. If you fall, a squad mate can lift you.'))
