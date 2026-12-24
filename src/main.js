@@ -11,6 +11,7 @@ import { Sync } from './core/sync.js'
 import { Input } from './core/input.js'
 import { audio } from './core/audio.js'
 import { askForProtectedStorage, read, write, remove } from './core/store.js'
+import { readAddress } from './core/link.js'
 import { settings, setSetting, setDifficulty, adoptDifficulty } from './core/settings.js'
 import { profile, onProfile, isFavorite, setFavorite, addSeconds, readSave, followDaily } from './core/profile.js'
 import { difficultyControl } from './shell/difficulty.js'
@@ -365,7 +366,16 @@ initOffline()
 if (read('updated')) { remove('updated'); toast(`Updated to the newest version, ${version.number}`) }
 if (sync.config) sync.run().then(afterSync)
 else askConflicts()
-welcome(gameIds)
+// A link from a friend: an invite opens its game here, a reply code is handed to the tab that is waiting for it.
+function followAddress() {
+  const a = readAddress()
+  if (!a) return false
+  if (a.reply) ask('Code received', 'Go back to the tab where your game is waiting. It connects by itself. You can close this tab.', [{ label: 'OK', primary: true }])
+  else if (infoOf(a.join) && infoOf(a.join).ready && !session) start(a.join, null)
+  return true
+}
+window.addEventListener('hashchange', followAddress)
+if (!followAddress()) welcome(gameIds)
 
 if (__DEV__) {
   window.__shell = {
