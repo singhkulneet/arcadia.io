@@ -21,6 +21,7 @@ const CSS = `
 .sw-banner small{display:block;font:700 17px system-ui;margin-top:8px;color:#fff}.sw-banner.good{color:#ffc63a}.sw-banner.bad{color:#ff5d52}
 .sw-count{position:absolute;left:0;right:0;top:36%;text-align:center;font:900 90px Impact,system-ui}
 .sw-cross{position:absolute;width:30px;height:30px;margin:-15px;border:2px solid #ff564a;border-radius:50%;display:none}
+.sw-scope{position:absolute;inset:0;pointer-events:none;display:none;background:radial-gradient(circle at 50% 50%,transparent 34%,rgba(0,0,0,.55) 62%,rgba(0,0,0,.92))}
 .sw-hurt{position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 90px 30px #b1040c;opacity:0}
 .sw-panel{position:absolute;inset:0;display:grid;place-items:center;background:rgba(6,9,16,.62);pointer-events:auto;padding:calc(var(--st) + 8px) calc(var(--sr) + 10px) calc(var(--sb) + 8px) calc(var(--sl) + 10px);text-shadow:none}
 .sw-card{background:#141c2a;border:1px solid #38465e;border-radius:14px;padding:14px 16px;width:min(560px,100%);max-height:100%;overflow:auto;display:grid;gap:10px}
@@ -62,7 +63,8 @@ export function createUI(W, root) {
   const banner = h('div.sw-banner'), count = h('div.sw-count'), cross = h('div.sw-cross'), hurt = h('div.sw-hurt')
   const armorBar = h('div.sw-bar.armor', armor)
   const view = h('button.sw-view', { tabIndex: -1, onclick() { W.toggleView(); this.blur() } })
-  el.append(hurt, cross, h('div.sw-tl', mini, view, h('div.sw-bar', hp), armorBar, money, weapon), h('div.sw-tr', stars, clock), obj, radio, prompt, sub, banner, count)
+  const lens = h('div.sw-scope')
+  el.append(lens, hurt, cross, h('div.sw-tl', mini, view, h('div.sw-bar', hp), armorBar, money, weapon), h('div.sw-tr', stars, clock), obj, radio, prompt, sub, banner, count)
   root.append(style, el)
   const city = drawCity(W.map)
   const mg = mini.getContext('2d')
@@ -70,10 +72,10 @@ export function createUI(W, root) {
   const queue = []
   const set = (node, text) => { if (node.textContent !== text) node.textContent = text }
 
-  function blips(g, X, Z, big) {
+  function blips(g, P, big) {
     const dot = (x, z, color, label, r = 10) => {
-      g.fillStyle = color; g.beginPath(); g.arc(X(x), Z(z), r, 0, 7); g.fill()
-      if (label) { g.fillStyle = '#10151e'; g.font = `900 ${r * 1.4}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(label, X(x), Z(z) + 1) }
+      g.fillStyle = color; g.beginPath(); g.arc(...P(x, z), r, 0, 7); g.fill()
+      if (label) { g.fillStyle = '#10151e'; g.font = `900 ${r * 1.4}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle'; const [lx, ly] = P(x, z); g.fillText(label, lx, ly + 1) }
     }
     for (const s of W.sites) dot(s.x, s.z, s.css, s.icon, big ? 17 : 9)
     for (const m of W.missions.markers()) dot(m.x, m.z, '#' + m.color.toString(16).padStart(6, '0'), m.icon, big ? 19 : 10)
@@ -83,34 +85,40 @@ export function createUI(W, root) {
     if (t) dot(t.x, t.z, '#ffe14d', '', big ? 16 : 9)
   }
 
-  function path(g, X, Z, width) {
+  function path(g, P, width) {
     const t = W.objective()
     if (!t) return
     const you = W.you(), pts = W.map.route(you.x, you.z, t.x, t.z)
     g.strokeStyle = 'rgba(255,225,77,.85)'; g.lineWidth = width; g.lineJoin = 'round'
-    g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(X(p.x), Z(p.z)) : g.moveTo(X(p.x), Z(p.z)))); g.stroke()
+    g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(...P(p.x, p.z)) : g.moveTo(...P(p.x, p.z)))); g.stroke()
   }
 
   function drawMini() {
-    set(view, W.north() ? '▲ North up' : '⟳ Follow view')
+    set(view, W.north() ? '▲ North up' : '⟳ Turns with you')
     const you = W.you(), zoom = W.player.car ? 0.95 : 1.3, S = mini.width
+    // up on the map is the way the camera looks
+    const turn = W.north() ? 0 : Math.atan2(Math.sin(W.heading() - Math.PI), Math.cos(W.heading() - Math.PI))
+    const cos = Math.cos(turn), sin = Math.sin(turn)
+    const P = (x, z) => { const dx = (x - you.x) * zoom, dz = (z - you.z) * zoom; return [S / 2 + dx * cos - dz * sin, S / 2 + dx * sin + dz * cos] }
     mg.fillStyle = '#1d4f66'; mg.fillRect(0, 0, S, S)
-    const sx = city.X(you.x), sz = city.Z(you.z), half = S / 2 / zoom * MAP_SCALE
-    mg.drawImage(city.cv, sx - half, sz - half, half * 2, half * 2, 0, 0, S, S)
-    const X = x => S / 2 + (x - you.x) * zoom, Z = z => S / 2 + (z - you.z) * zoom
-    path(mg, X, Z, 9)
-    blips(mg, X, Z, false)
+    mg.save(); mg.translate(S / 2, S / 2); mg.rotate(turn); mg.scale(zoom / MAP_SCALE, zoom / MAP_SCALE)
+    mg.drawImage(city.cv, -city.X(you.x), -city.Z(you.z))
+    mg.restore()
+    path(mg, P, 9)
+    blips(mg, P, false)
     const t = W.objective() // keep it on the rim when it is far away
     if (t) {
-      const dx = (t.x - you.x) * zoom, dz = (t.z - you.z) * zoom
+      const [px, py] = P(t.x, t.z), dx = px - S / 2, dz = py - S / 2
       const edge = Math.max(Math.abs(dx), Math.abs(dz)), rim = S / 2 - 18
       if (edge > rim) { mg.fillStyle = '#ffe14d'; mg.strokeStyle = '#000'; mg.lineWidth = 3; mg.beginPath(); mg.arc(S / 2 + (dx / edge) * rim, S / 2 + (dz / edge) * rim, 14, 0, 7); mg.fill(); mg.stroke() }
     }
-    mg.save(); mg.translate(S / 2, S / 2); mg.rotate(Math.PI - W.you().h)
+    mg.save(); mg.translate(S / 2, S / 2); mg.rotate(Math.PI - you.h + turn)
     mg.fillStyle = '#fff'; mg.strokeStyle = '#000'; mg.lineWidth = 3
     mg.beginPath(); mg.moveTo(0, -17); mg.lineTo(12, 13); mg.lineTo(0, 6); mg.lineTo(-12, 13); mg.closePath(); mg.stroke(); mg.fill(); mg.restore()
-    mg.font = '900 26px system-ui'; mg.textAlign = 'center'; mg.textBaseline = 'top'; mg.lineWidth = 5
-    mg.strokeText('N', S / 2, 6); mg.fillText('N', S / 2, 6)
+    // N sits on the rim wherever north now is
+    const nx = Math.sin(turn), ny = -Math.cos(turn), k = (S / 2 - 18) / Math.max(Math.abs(nx), Math.abs(ny))
+    mg.font = '900 26px system-ui'; mg.textAlign = 'center'; mg.textBaseline = 'middle'; mg.lineWidth = 5; mg.strokeStyle = '#000'; mg.fillStyle = '#ffe14d'
+    mg.strokeText('N', S / 2 + nx * k, S / 2 + ny * k); mg.fillText('N', S / 2 + nx * k, S / 2 + ny * k)
   }
 
   // ---- panels ----
@@ -135,14 +143,6 @@ export function createUI(W, root) {
   const button = (label, onclick, props = {}) => h('button' + (props.primary ? '.primary' : ''), { onclick, ...props, primary: undefined }, label)
 
   /** Lines one at a time, then done(). */
-  function cutscene(title, lines, done) {
-    let i = 0
-    const text = h('p.sw-line')
-    const show = () => { text.replaceChildren(h('b', lines[i][0] + ': '), lines[i][1]); W.ctx.audio.play('click') }
-    const finish = () => { if (panel) panel.onClose = null; close(); done() }
-    open(title, [text], [button('Skip', finish), button('Next', () => { if (++i >= lines.length) finish(); else show() }, { primary: true, 'data-first': true })], done)
-    show()
-  }
 
   function list(title, note, items, footer = []) {
     const at = panel && panel.title === title ? [...panel.node.querySelectorAll('button')].indexOf(document.activeElement) : -1
@@ -162,8 +162,9 @@ export function createUI(W, root) {
     }
     const paint = () => {
       g.drawImage(city.cv, 0, 0)
-      path(g, city.X, city.Z, 10)
-      blips(g, city.X, city.Z, true)
+      const P = (x, z) => [city.X(x), city.Z(z)]
+      path(g, P, 10)
+      blips(g, P, true)
       for (const m of W.missions.markers()) if (m.kind === 'story') tag(m.x, m.z, m.label, '#ffd23f')
       const you = W.you()
       g.save(); g.translate(city.X(you.x), city.Z(you.z)); g.rotate(Math.PI - you.h)
@@ -194,7 +195,8 @@ export function createUI(W, root) {
   mini.addEventListener('click', () => { if (!panel) map() })
 
   return {
-    open, close, list, cutscene, map, button,
+    open, close, list, map, button,
+    hidden(on) { el.style.display = on ? 'none' : '' },
     get isOpen() { return !!panel },
     banner(title, small, tone) { banner.className = 'sw-banner ' + tone; banner.replaceChildren(title, h('small', small || '')); banner.style.opacity = 1; bannerT = 3.2 },
     say(lines) { queue.push(...lines) },
@@ -224,6 +226,7 @@ export function createUI(W, root) {
       set(prompt, state.prompt)
       set(count, state.countdown ? String(state.countdown) : '')
       hurt.style.opacity = state.hurt
+      lens.style.display = state.scope ? 'block' : 'none'
       if (state.cross) { cross.style.display = 'block'; cross.style.left = state.cross.x + 'px'; cross.style.top = state.cross.y + 'px' } else cross.style.display = 'none'
       drawMini()
     },

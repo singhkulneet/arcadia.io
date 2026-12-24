@@ -48,7 +48,7 @@ export function drive(car, inp, dt, W) {
   car.vx = fx * vf + rx * vl; car.vz = fz * vf + rz * vl
   car.speed = vf
   car.x += car.vx * dt; car.z += car.vz * dt
-  car.roll = damp(car.roll, car.steer * clamp(vf / 30, -1, 1) * 0.05, 8, dt)
+  car.roll = damp(car.roll, car.steer * clamp(vf / (s.mass < 1 ? 16 : 30), -1, 1) * (s.mass < 1 ? 0.55 : 0.05), 8, dt)
   car.pitch = damp(car.pitch, car.braking ? 0.025 : inp.throttle > 0 && vf < 20 ? -0.018 : 0, 6, dt)
 }
 
@@ -137,7 +137,7 @@ export function spawnTraffic(W, around, minR, maxR) {
     const away = dist(x, z, around.x, around.z)
     if (away < minR || away > maxR) continue
     if (W.cars.some(c => dist(c.x, c.z, x, z) < 12)) continue
-    const type = pick(['sedan', 'sedan', 'sedan', 'coupe', 'muscle', 'van', 'pickup', 'taxi', 'taxi'])
+    const type = pick(['sedan', 'sedan', 'sedan', 'coupe', 'muscle', 'van', 'pickup', 'taxi', 'taxi', 'bike', 'bike'])
     const car = makeCar(type, x, z, Math.atan2(DIRS[d][0], DIRS[d][1]), { mode: 'traffic', driver: 'ai', ai: { i, j, d, path: [], wait: 0, ghost: 0, cruise: 9 + Math.random() * 4 } })
     car.ai.path.push(b)
     W.cars.push(car)

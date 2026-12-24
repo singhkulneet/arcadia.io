@@ -10,6 +10,9 @@ import { makePerson, updatePerson, spawnPed, walk } from './folk.js'
 import { createMissions, CONCHES, STORY } from './missions.js'
 import { createUI } from './ui.js'
 import { createSound } from './sound.js'
+import { createCine } from './cine.js'
+import { createLife } from './life.js'
+import { FIRST_EDITION } from './story.js'
 import { VEHICLES, WEAPONS, WEAPON_ORDER, OUTFITS, STATIONS, CHASE_SONG, PAINTS } from './data.js'
 import { clamp, lerp, damp, wrap, dist, pick } from './util.js'
 
@@ -22,6 +25,7 @@ const CONTROLS = {
         swap: { keys: ['KeyQ', 'Tab'], pad: ['RB'], label: 'Next weapon' },
         sprint: { keys: ['ShiftLeft', 'ShiftRight'], pad: ['A'], label: 'Sprint' },
         map: { keys: ['KeyM'], pad: ['BACK'], label: 'Map' },
+        roll: { keys: ['KeyC', 'KeyV'], pad: ['B'], label: 'Dodge roll' },
       },
       axes: {
         moveX: { neg: ['KeyA', 'ArrowLeft'], pos: ['KeyD', 'ArrowRight'], pad: 'LX', label: 'Move' },
@@ -33,7 +37,7 @@ const CONTROLS = {
       touch: {
         left: { type: 'stick', x: 'moveX', y: 'moveY' },
         look: { x: 'lookX', y: 'lookY' },
-        right: [{ action: 'fire', label: 'Attack', size: 'l' }, { action: 'use', label: 'Use' }, { action: 'swap', label: 'Swap', size: 's' }],
+        right: [{ action: 'fire', label: 'Attack', size: 'l' }, { action: 'use', label: 'Use' }, { action: 'swap', label: 'Swap', size: 's' }, { action: 'roll', label: 'Roll', size: 's' }],
       },
     },
     drive: {
@@ -59,6 +63,12 @@ const CONTROLS = {
         right: [{ action: 'gas', label: 'Gas', size: 'l' }, { action: 'brake', label: 'Brake' }, { action: 'fire', label: 'Shoot', size: 's' }, { action: 'use', label: 'Exit', size: 's' }, { action: 'hand', label: 'Drift', size: 's' }, { action: 'radio', label: 'Radio', size: 's' }],
       },
     },
+    gunner: { // someone else is driving
+      actions: { fire: { keys: ['Space', 'KeyF', 'Mouse0'], pad: ['RT', 'X', 'RB'], label: 'Shoot' }, map: { keys: ['KeyM'], pad: ['BACK'], label: 'Map' } },
+      axes: { lookX: { neg: ['KeyJ', 'Comma'], pos: ['KeyL', 'Period'], pad: 'RX', label: 'Camera' }, lookY: { neg: ['KeyI'], pos: ['KeyK'], pad: 'RY' } },
+      mouse: { x: 'lookX', y: 'lookY' },
+      touch: { look: { x: 'lookX', y: 'lookY' }, right: [{ action: 'fire', label: 'Shoot', size: 'l' }] },
+    },
     menu: { ui: true },
   },
   start: 'foot',
@@ -66,7 +76,7 @@ const CONTROLS = {
 
 const newSave = () => ({
   story: 0, money: 150, weapons: { fist: 1 }, weapon: 'fist', outfit: 'street', outfits: ['street'], armor: 0,
-  view: 'north', props: [], turf: [], races: [], conches: [], hour: 17.3, at: null, ending: null, taxi: 0, repo: 0, stats: { down: 0, wrecks: 0, deaths: 0 },
+  cam: 'follow', props: [], turf: [], races: [], conches: [], hour: 17.3, at: null, ending: null, taxi: 0, repo: 0, stats: { down: 0, wrecks: 0, deaths: 0 },
 })
 
 const HEAT = [0, 8, 30, 75, 150, 270] // heat needed for each star
@@ -84,6 +94,7 @@ async function create(ctx) {
   const models = createModels(scene, renderer)
   const fx = createFx(scene)
   const sound = createSound(ctx.audio)
+  const life = createLife(scene)
 
   const save = ctx.save.data
   const def = newSave()
@@ -116,6 +127,13 @@ async function create(ctx) {
   arrows.frustumCulled = false; arrows.count = 0
   scene.add(arrows)
 
+  // What each guard on a beat can see.
+  const coneGeo = new THREE.CircleGeometry(1, 16, -Math.PI / 2 - 0.72, 1.44).rotateX(-Math.PI / 2)
+  const cones = new THREE.InstancedMesh(coneGeo, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide }), 12)
+  cones.frustumCulled = false; cones.count = 0
+  for (let i = 0; i < 12; i++) cones.setColorAt(i, new THREE.Color(0xffffff))
+  scene.add(cones)
+
   // A ring at your feet, so you can find yourself from above.
   const halo = new THREE.Mesh(new THREE.RingGeometry(0.62, 0.82, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x7ff6ff, transparent: true, opacity: 0.9, depthWrite: false, fog: false }))
   halo.visible = false; scene.add(halo)
@@ -145,9 +163,10 @@ async function create(ctx) {
     time: 0, hour: save.hour, wanted: 0, heat: 0, unseen: 0, waypoint: null,
     you: () => (player.car ? player.car : player),
   }
-  W.north = () => save.view === 'north'
+  W.heading = () => cam.yaw
+  W.north = () => save.cam === 'north'
   W.toggleView = () => {
-    save.view = W.north() ? 'follow' : 'north'
+    save.cam = W.north() ? 'follow' : 'north'
     cam.free = 0; cam.pitch = 0.22
     ctx.toast(W.north() ? 'Camera: north stays at the top' : 'Camera: follows you')
     ctx.save.commit()
@@ -155,6 +174,9 @@ async function create(ctx) {
   const ui = createUI(W, ctx.ui)
   const missions = createMissions(W)
   W.missions = missions
+  const cine = createCine(W, ctx.ui)
+  W.playScene = (lines, done, opts) => { ui.hush(); cine.play(lines, done, opts) }
+  let wet = 0, weather = 0, weatherT = 150
 
   const cam = { yaw: player.h, pitch: 0.22, dist: 5, free: 0, shake: 0, x: 0, y: 3, z: 0 }
   let hurt = 0, sinceHit = 9, bust = 0, down = null, promptText = '', radioStation = 0, radioT = 4, songKey = '', popT = 0, policeT = 0, sightT = 0, propT = 0, prompted = {}
@@ -218,7 +240,8 @@ async function create(ctx) {
   function drop(x, z, type, amount) { W.pickups.push({ x, z, type, amount, t: 40 }); if (W.pickups.length > 40) W.pickups.shift() }
 
   function damagePlayer(amount) {
-    if (down) return
+    if (down || cine.active) return
+    if (player.rolling) amount *= 0.25
     amount *= ctx.difficulty.mix([0.4, 0.75, 1.1])
     const soak = Math.min(player.armor, amount * 0.75)
     player.armor -= soak
@@ -230,13 +253,13 @@ async function create(ctx) {
     if (player.hp <= 0) die('WASTED')
   }
 
-  function damagePerson(p, dmg, dx, dz, byPlayer) {
+  function damagePerson(p, dmg, dx, dz, byPlayer, quiet) {
     if (p === player) return damagePlayer(dmg)
-    if (p.dead) return
+    if (p.dead || p.kind === 'ally' || p.kind === 'actor' || p.kind === 'runner' || p.kind === 'mark') return
     p.hp -= dmg
     p.hurt = 1
     fx.blood(p.x, 1.2 - p.fall * 0.9, p.z, dx, dz)
-    if (p.kind === 'foe') alert(p)
+    if (p.kind === 'foe' && !quiet) alert(p)
     if (p.kind === 'ped') { p.fear = 8; p.from = { x: player.x, z: player.z } }
     if (byPlayer && p.kind === 'cop') crime(14, p.x, p.z, true)
     else if (byPlayer && p.kind === 'ped') crime(6, p.x, p.z)
@@ -345,7 +368,7 @@ async function create(ctx) {
     }
     for (const p of W.people) if (!p.dead) { if (HOSTILE(p)) consider(p, cone, 0); else consider(p, 0.06, 40) }
     const inCar = !!player.car
-    for (const c of W.cars) if (!c.dead && c !== player.car && (c.mission || c.mode === 'police' || c.mode === 'ram')) consider(c, inCar && level === 0 ? 1.2 : cone, 12)
+    for (const c of W.cars) if (!c.dead && c !== player.car && c.mode !== 'tail' && (c.mission || c.mode === 'police' || c.mode === 'ram')) consider(c, W.gunner ? 3.2 : inCar && level === 0 ? 1.2 : cone, 12)
     return best
   }
 
@@ -397,7 +420,10 @@ async function create(ctx) {
       const d = dist(p.x, p.z, o.x, o.z)
       if (d > w.range + 0.4 || Math.abs(wrap(Math.atan2(o.x - p.x, o.z - p.z) - p.h)) > 1.1) continue
       const ux = (o.x - p.x) / (d || 1), uz = (o.z - p.z) / (d || 1)
-      damagePerson(o, w.dmg * (mine ? ctx.difficulty.mix([1.6, 1.15, 1]) : 0.55), ux, uz, mine)
+      // from behind, on someone who hasn't noticed: one quiet hit
+      const quiet = mine && o.kind === 'foe' && o.state !== 'fight' && Math.sin(o.h) * ux + Math.cos(o.h) * uz > 0.25
+      damagePerson(o, quiet ? 999 : w.dmg * (mine ? ctx.difficulty.mix([1.6, 1.15, 1]) : 0.55), ux, uz, mine, quiet)
+      if (quiet) { ctx.audio.play('hit', { volume: 0.4 }); ctx.input.rumble(0.3, 40); return }
       if (!o.dead && id === 'bat' && mine) { o.down = 1; o.vx = ux * 4; o.vz = uz * 4 } else if (!o.dead) { o.x += ux * 0.3; o.z += uz * 0.3 }
       hit = true
       if (mine) break
@@ -452,6 +478,7 @@ async function create(ctx) {
 
   // ---- getting in and out ----
   function enter(car) {
+    if (car.mode === 'tail') return
     if (car.driver === 'ai') {
       // drag the driver out
       const side = car.h + Math.PI / 2
@@ -473,7 +500,7 @@ async function create(ctx) {
 
   function exit(forced) {
     const car = player.car
-    if (!car) return
+    if (!car || (!forced && car === W.gunner)) return
     if (!forced && Math.abs(car.speed) > 9) return ctx.toast('Slow down to get out')
     const fx_ = Math.sin(car.h), fz_ = Math.cos(car.h)
     // the driver's side first, then the other one
@@ -493,7 +520,7 @@ async function create(ctx) {
   function nearestCar() {
     let best = null, bd = 3.4
     for (const c of W.cars) {
-      if (c.dead || (c.mode === 'flee' && c.mission) || (c.mode === 'race' && c.keep) || c.mode === 'ram') continue
+      if (c.dead || (c.mode === 'flee' && c.mission) || (c.mode === 'race' && c.keep) || c.mode === 'ram' || c.mode === 'tail') continue
       const d = dist(player.x, player.z, c.x, c.z) - c.spec.wid / 2
       if (d < bd) { bd = d; best = c }
     }
@@ -540,6 +567,7 @@ async function create(ctx) {
   function reset() {
     setWanted(0)
     ui.hush()
+    W.scope = null; W.gunner = null
     W.people.length = 0
     W.cars = W.cars.filter(c => c === player.car)
     player.hp = 100; player.armor = Math.max(player.armor, level === 0 ? 50 : 0)
@@ -548,7 +576,8 @@ async function create(ctx) {
 
   // ---- panels ----
   function panelOpened() { ctx.setControls('menu'); sound.silence() }
-  function panelClosed() { ctx.setControls(player.car ? 'drive' : 'foot') }
+  function panelClosed() { controls() }
+  function controls() { ctx.setControls(W.gunner ? 'gunner' : player.car ? 'drive' : 'foot') }
 
   function gunShop() {
     const items = []
@@ -612,12 +641,21 @@ async function create(ctx) {
     if (fare && fare.stage === 'drop') fare.t -= dt
   }
 
+  /** A friend's shot: usually on target. */
+  function allyShoot(p, foe) {
+    const heading = Math.atan2(foe.x - p.x, foe.z - p.z)
+    const mx = p.x + Math.sin(heading) * 0.8, mz = p.z + Math.cos(heading) * 0.8
+    fx.muzzle(mx, 1.35, mz); gunSound('pistol')
+    fx.tracer(mx, 1.35, mz, foe.x, 1.1, foe.z)
+    if (Math.random() < 0.55) damagePerson(foe, 18, Math.sin(heading), Math.cos(heading), false)
+  }
+
   Object.assign(W, {
+    explode, exit, allyShoot, controls,
     alert, shoot, melee, crash, disturb, setWanted, crime, give, checkpoint, teleport, reset, enter, panelOpened, panelClosed,
     arrest: dt => { if (!player.car && !down) { bust += dt * 2; if (bust > ctx.difficulty.mix([2.6, 1.6, 1])) die('BUSTED') } },
     markDirty: () => { dirty = true },
     say: lines => ui.say(lines),
-    cutscene: (title, lines, done) => ui.cutscene(title, lines, done),
     choose: (text, options) => ui.open('Your call', [Object.assign(document.createElement('p'), { textContent: text })], options.map((o, i) => ui.button(o.label, () => { ui.close(); o.run() }, { primary: true, 'data-first': i === 0 }))),
     banner: (a, b, c) => ui.banner(a, b, c),
     offerRetry: again => ui.open('Job failed', [Object.assign(document.createElement('p'), { textContent: 'Try it again from the start of the job, without the chat?' })], [ui.button('Later', () => ui.close()), ui.button('Retry', () => { ui.close(); again() }, { primary: true, 'data-first': true })]),
@@ -698,7 +736,8 @@ async function create(ctx) {
       c.px = c.x; c.pz = c.z; c.ph = c.h
       c.horn = Math.max(0, c.horn - dt)
       if (c.dead) { c.deadT += dt; coast(c, dt, W); hitWalls(c, W); if (c.deadT < 8 && Math.random() < dt * 8) fx.smoke(c.x, 1.4, c.z, true); if (c.deadT < 4 && Math.random() < dt * 14) fx.fire(c.x, 0.9, c.z); continue }
-      if (c === player.car) {
+      if (c === W.gunner) hitWalls(c, W) // the job is driving
+      else if (c === player.car) {
         const frozen = missions.frozen
         const inp = { steer: input.axis('steer'), throttle: frozen ? 0 : input.value('gas'), brake: frozen ? 0 : input.value('brake'), hand: input.down('hand') }
         c.boost = level === 0 ? 1.04 : 1
@@ -727,7 +766,7 @@ async function create(ctx) {
       } else if (c.mode === 'flee' && !c.mission) {
         driveTo(c, c.flee.x, c.flee.z, dt, W, { speed: 22 }); hitWalls(c, W)
         if ((c.fleeT -= dt) < 0) { c.mode = 'parked'; c.driver = null }
-      } else if (c.mode === 'flee' || c.mode === 'race' || c.mode === 'ram') hitWalls(c, W) // driven by the mission
+      } else if (c.mode === 'flee' || c.mode === 'race' || c.mode === 'ram' || c.mode === 'tail') hitWalls(c, W) // driven by the mission
       else if (c.mode === 'phys' || Math.abs(c.vx) + Math.abs(c.vz) > 0.05) { coast(c, dt, W); hitWalls(c, W); if (c.mode === 'phys' && Math.abs(c.vx) + Math.abs(c.vz) < 0.1) c.mode = 'parked' }
       c.spin += (c.speed / 0.39) * dt
       if (c.burn) { c.burn -= dt; if (Math.random() < dt * 20) fx.fire(c.x + Math.sin(c.h) * 1.5, 1.1, c.z + Math.cos(c.h) * 1.5); if (c.burn <= 0) wreck(c) }
@@ -764,6 +803,13 @@ async function create(ctx) {
     player.aimT = Math.max(0, (player.aimT || 0) - dt)
     if (player.down > 0) { player.down -= dt; player.fall = Math.min(1, player.fall + dt * 5); player.x += player.vx * dt; player.z += player.vz * dt; player.vx *= 1 - dt * 3; player.vz *= 1 - dt * 3; map.collide(player, 0.4); return }
     player.fall = Math.max(0, player.fall - dt * 3)
+    if (input.pressed('roll') && !player.rollT) { player.rollT = 0.5; player.rollH = mag > 0.1 ? Math.atan2(Math.sin(cam.yaw) * -my - Math.cos(cam.yaw) * mx, Math.cos(cam.yaw) * -my + Math.sin(cam.yaw) * mx) : player.h; ctx.audio.play('whoosh', { volume: 0.4 }) }
+    if (player.rollT) {
+      player.rollT = Math.max(0, player.rollT - dt)
+      player.rolling = player.rollT ? 1 - player.rollT / 0.5 : 0
+      walk(player, player.rollH, 9, dt, W)
+      return
+    }
     const gun = !WEAPONS[player.weapon].melee
     player.aim = damp(player.aim, gun && (player.aimT > 0 || input.down('fire')) ? 1 : 0, 14, dt)
     let speed = 0, heading = player.h
@@ -877,9 +923,13 @@ async function create(ctx) {
 
   function update(dt) {
     W.time += dt
-    if (ui.isOpen) { player.px = player.x; player.pz = player.z; player.ph = player.h; for (const c of [...W.cars, ...W.people]) { c.px = c.x; c.pz = c.z; c.ph = c.h } return }
+    if (cine.active) cine.update(dt)
+    if (ui.isOpen || cine.active) { player.px = player.x; player.pz = player.z; player.ph = player.h; for (const c of [...W.cars, ...W.people]) { c.px = c.x; c.pz = c.z; c.ph = c.h } return }
     const input = ctx.input
     W.hour = (W.hour + dt / 50) % 24
+    // the weather turns now and then
+    if ((weatherT -= dt) <= 0) { weather = weather ? 0 : Math.random() < 0.45 ? 1 : 0; weatherT = weather ? 70 + Math.random() * 60 : 160 + Math.random() * 120 }
+    wet = damp(wet, weather, 0.15, dt)
     sinceHit += dt
     hurt = Math.max(0, hurt - dt * 1.4)
     bust = Math.max(0, bust - dt)
@@ -899,7 +949,7 @@ async function create(ctx) {
     if (down) {
       player.fall = Math.min(1, player.fall + dt * 2.5); player.moving = 0; player.px = player.x; player.pz = player.z
       if ((down.t -= dt) <= 0) respawn()
-    } else {
+    } else if (!W.scope) {
       if (!player.car) updateFoot(dt)
       if (input.pressed('swap') && !player.car) {
         const have = WEAPON_ORDER.filter(id => save.weapons[id] !== undefined && (!WEAPONS[id].ammo || save.weapons[id] > 0))
@@ -928,11 +978,12 @@ async function create(ctx) {
       if (hit.d < 45 * dt - 0.01 || r.t <= 0) { explode(r.x, r.z, 9, 230, true); W.rockets.splice(i, 1) }
     }
 
-    if (!down) { interactions(); pickups(dt); updateTaxi(dt) }
-    if (!ui.isOpen) missions.update(dt)
+    if (!down && !W.scope) { interactions(); pickups(dt); updateTaxi(dt) }
+    if (!ui.isOpen && !cine.active) missions.update(dt)
     if (input.pressed('map') && !ui.isOpen) ui.map()
     if (W.waypoint && dist(W.you().x, W.you().z, W.waypoint.x, W.waypoint.z) < 12) W.waypoint = null
     music(dt)
+    life.update(dt, W.time, W.scope || W.you(), player.car ? 11 : player.moving > 1.2 ? 6 : 2.5, scenery.night || 0, quality.particles, W)
 
     if ((popT -= dt) <= 0) { popT = 0.5; populate() }
     if (save.props.length && (propT += dt) > 240) {
@@ -948,13 +999,16 @@ async function create(ctx) {
   /** The follow camera's place, once its heading is settled. */
   function chase(car, x, z, frameDt) {
     const aiming = !car && player.aim > 0.3
-    cam.dist = damp(cam.dist, car ? car.spec.len * 1.15 + 1.4 + Math.abs(car.speed) * 0.035 : aiming ? 3.6 : 5.2, 4, frameDt)
+    // sneaking needs a view over the walls, so the guards and what they can see are in sight
+    const over = !car && missions.step && missions.step.type === 'sneak'
+    if (over && cam.free <= 0) cam.pitch = damp(cam.pitch, 0.95, 3, frameDt)
+    cam.dist = damp(cam.dist, over ? 17 : car ? car.spec.len * 1.15 + 1.4 + Math.abs(car.speed) * 0.035 : aiming ? 3.6 : 5.2, 4, frameDt)
     const fx_ = Math.sin(cam.yaw), fz_ = Math.cos(cam.yaw)
     const shoulder = car ? 0 : aiming ? 0.85 : 0.35
     const tx = x - fz_ * shoulder, tz = z + fx_ * shoulder, ty = car ? 1.5 : 1.55 - player.fall * 0.8
     const want = cam.dist * Math.cos(cam.pitch)
     const height = ty + cam.dist * Math.sin(cam.pitch) + (car ? 0.9 : 0.35)
-    const clear = Math.max(1.4, map.ray(tx, tz, -fx_, -fz_, want + 0.5, 2) - 0.5)
+    const clear = over ? want : Math.max(1.4, map.ray(tx, tz, -fx_, -fz_, want + 0.5, 2) - 0.5)
     const d = Math.min(want, clear)
     cam.x = tx - fx_ * d; cam.z = tz - fz_ * d
     cam.y = damp(cam.y, Math.max(0.6, height + Math.max(0, want - d) * 0.6), 14, frameDt)
@@ -965,6 +1019,17 @@ async function create(ctx) {
     const fov = car ? 62 + Math.min(16, Math.max(0, Math.abs(car.speed) - 15) * 0.5) : aiming ? 52 : 62
     const base = view.w / view.h < 1.3 ? fov + 14 : fov
     if (Math.abs(camera.fov - base) > 0.1) { camera.fov = damp(camera.fov, base, 6, frameDt); camera.updateProjectionMatrix() }
+  }
+
+  const coneDummy = new THREE.Object3D(), coneColor = new THREE.Color()
+  function drawCones() {
+    let n = 0
+    for (const p of W.people) {
+      if (!p.sentry || p.dead || p.state === 'fight' || n >= 12) continue
+      coneDummy.position.set(p.x, 0.12, p.z); coneDummy.rotation.set(0, p.h, 0); coneDummy.scale.setScalar(ctx.difficulty.mix([10, 13, 15])); coneDummy.updateMatrix()
+      cones.setMatrixAt(n, coneDummy.matrix); cones.setColorAt(n, coneColor.set(p.seen > 0.05 ? 0xff3b30 : 0xffe680)); n++
+    }
+    cones.count = n; cones.instanceMatrix.needsUpdate = true; cones.instanceColor.needsUpdate = true
   }
 
   /** Arrows along the streets towards the objective. */
@@ -998,8 +1063,15 @@ async function create(ctx) {
     const h = me.ph + wrap(me.h - me.ph) * alpha
 
     // camera: fixed to the north from above, or behind the car, or orbiting on foot
-    const north = W.north()
-    if (north) {
+    const scope = W.scope, inScene = cine.active
+    const north = W.north() && !scope && !inScene
+    ui.hidden(inScene)
+    if (inScene) cine.shot(camera)
+    else if (scope) {
+      camera.position.set(scope.cx * 0.5 + scope.x * 0.5, 17, scope.z + 18)
+      camera.lookAt(scope.x, 0, scope.z)
+      if (camera.fov !== 40) { camera.fov = 40; camera.updateProjectionMatrix() }
+    } else if (north) {
       cam.yaw = Math.PI
       // look a little ahead of the car, so there is time to react whichever way it points
       cam.lx = damp(cam.lx || 0, car ? clamp(car.vx * 0.55, -16, 16) : 0, 2.5, frameDt)
@@ -1012,38 +1084,61 @@ async function create(ctx) {
       camera.lookAt(look.set(tx, 1, tz))
       const fov = view.w / view.h < 1.3 ? 66 : 54
       if (Math.abs(camera.fov - fov) > 0.1) { camera.fov = fov; camera.updateProjectionMatrix() }
+    } else if (car && W.gunner === car && cam.free <= 0) {
+      // face whoever is chasing
+      const foe = missions.target()
+      const to = foe ? Math.atan2(foe.x - x, foe.z - z) : h
+      cam.yaw = wrap(cam.yaw + wrap(to - cam.yaw) * (1 - Math.exp(-3 * frameDt))); cam.pitch = damp(cam.pitch, 0.36, 2, frameDt)
     } else if (car) {
       if (cam.free <= 0) { const back = car.speed < -3 ? h + Math.PI : h; cam.yaw = wrap(cam.yaw + wrap(back - cam.yaw) * (1 - Math.exp(-4 * frameDt))); cam.pitch = damp(cam.pitch, 0.24, 2, frameDt) }
     } else if (cam.free <= 0 && player.moving > 0.5 && ctx.input.device !== 'keys') {
       const off = wrap(player.h - cam.yaw)
-      if (Math.abs(off) < 2.4) cam.yaw = wrap(cam.yaw + off * (1 - Math.exp(-1.1 * frameDt)))
+      if (Math.abs(off) < 2.6) cam.yaw = wrap(cam.yaw + off * (1 - Math.exp(-2.1 * frameDt)))
     } else if (cam.free <= 0 && player.moving > 0.5) {
       // with keys only, turning with A and D swings the view too
       cam.yaw = wrap(cam.yaw - ctx.input.axis('moveX') * 1.9 * frameDt)
     }
-    if (!north) chase(car, x, z, frameDt)
-    scenery.cut(north ? { x, y: 1.2, z } : null)
+    if (!north && !scope && !inScene) chase(car, x, z, frameDt)
+    scenery.cut(north || (!car && !scope && !inScene && missions.step && missions.step.type === 'sneak') ? { x, y: 1.2, z } : null)
 
-    const night = scenery.setTime(W.hour, W.time, me)
+    const focus = scope ? { x: scope.x, z: scope.z } : me
+    const night = scenery.setTime(W.hour, W.time, focus, wet)
+    scenery.night = night
+    life.rain(wet, W.time, camera)
     scenery.follow(camera)
     guide(x, z)
     halo.visible = north && !car
+    drawCones()
     halo.position.set(x, 0.14, z)
 
     models.begin()
     for (const c of W.cars) {
       const cx = lerp(c.px, c.x, alpha), cz = lerp(c.pz, c.z, alpha)
-      if (dist(cx, cz, x, z) < 260 * quality.drawDistance + 40) models.car(c, cx, cz, c.ph + wrap(c.h - c.ph) * alpha, night, W.time)
+      if (dist(cx, cz, focus.x, focus.z) < 260 * quality.drawDistance + 40) models.car(c, cx, cz, c.ph + wrap(c.h - c.ph) * alpha, night, W.time)
     }
     for (const p of W.people) {
       const px = lerp(p.px, p.x, alpha), pz = lerp(p.pz, p.z, alpha)
-      if (dist(px, pz, x, z) < 110) models.person(p, px, pz, p.ph + wrap(p.h - p.ph) * alpha)
+      if (p.riding || (inScene && cine.actors.some(a => dist(a.x, a.z, px, pz) < 3))) continue
+      if (dist(px, pz, focus.x, focus.z) < 110) models.person(p, px, pz, p.ph + wrap(p.h - p.ph) * alpha)
     }
-    if (!car) models.person(player, x, z, h)
+    if (inScene) for (const a of cine.actors) models.person(a, a.x, a.z, a.h)
+    else if (!car) models.person(player, x, z, h)
+    // riders sit on their bikes where they can be seen
+    for (const c of W.cars) if (c.type === 'bike' && !c.dead && (c.driver || c === player.car) && dist(c.x, c.z, focus.x, focus.z) < 90) {
+      const mine = c === player.car
+      const rider = mine ? player : (c.rider || (c.rider = makePerson('actor', 0, 0, {})))
+      const bx = lerp(c.px, c.x, alpha), bz = lerp(c.pz, c.z, alpha), bh = c.ph + wrap(c.h - c.ph) * alpha
+      const seat = { ...rider, seated: true, y: 0.42, fall: 0, moving: 0, aim: mine ? player.aim : 0, punch: 0, rolling: 0, scale: 1 }
+      models.person(seat, bx - Math.sin(bh) * 0.25, bz - Math.cos(bh) * 0.25, bh)
+    }
     models.end()
 
     // pickups and job markers
     let n = 0
+    if (missions.step && missions.step.type === 'plant' && missions.data.spots) for (const s of missions.data.spots) {
+      gemMatrix.makeRotationFromEuler(gemEuler.set(0, W.time * 2, 0)); gemMatrix.setPosition(s.x, 1.1, s.z)
+      gems.setMatrixAt(n, gemMatrix); gems.setColorAt(n, gemColor.set(s.done ? 0xff4040 : 0xffe14d)); n++
+    }
     for (const p of W.pickups) {
       if (n >= 60 || dist(p.x, p.z, x, z) > 100) continue
       gemMatrix.makeRotationFromEuler(gemEuler.set(0, W.time * 2, 0))
@@ -1077,14 +1172,15 @@ async function create(ctx) {
       sound.update(car ? { speed: Math.abs(car.speed), throttle: car.throttle || 0, drift: car.drift || 0, top: car.spec.top } : null, siren, clamp((z - roadZ(NZ) + 40) / 80, 0, 1), W.time)
     }
     hudT -= frameDt
-    if (hudT <= 0) {
+    if (hudT <= 0 || scope) {
       hudT = 1 / 15
       let cross = null
-      if (!car && !WEAPONS[player.weapon].melee && !ui.isOpen) aimTarget = findTarget(aimDir(), WEAPONS[player.weapon].range)
+      if (scope) aimTarget = scope
+      else if (!car && !WEAPONS[player.weapon].melee && !ui.isOpen) aimTarget = findTarget(aimDir(), WEAPONS[player.weapon].range)
       else if (car && W.cars.some(c => c.mission && c.mode === 'flee') && (save.weapons.smg > 0 || save.weapons.pistol > 0)) aimTarget = findTarget(aimDir(), 55)
       else aimTarget = null
       if (aimTarget) {
-        projected.set(aimTarget.x, 1.2, aimTarget.z).project(camera)
+        projected.set(aimTarget.x, scope ? 1 : 1.2, aimTarget.z).project(camera)
         if (projected.z < 1 && Math.abs(projected.x) < 1) cross = { x: (projected.x * 0.5 + 0.5) * view.w, y: (-projected.y * 0.5 + 0.5) * view.h }
       }
       let objective = missions.text()
@@ -1095,7 +1191,7 @@ async function create(ctx) {
       if (goal) { const d = dist(x, z, goal.x, goal.z); if (d > 14) objective = `${objective || 'Waypoint'}  ·  ${Math.round(d / 10) * 10} m ${compass(x, z, goal)}` }
       ui.hud({
         district: district(Math.floor(x / BLOCK + NX / 2), Math.floor(z / BLOCK + NZ / 2)),
-        objective, prompt: ui.isOpen ? '' : promptText, countdown: missions.countdown, hurt: Math.min(0.85, hurt + (player.hp < 25 && !down ? 0.3 : 0)), cross,
+        objective, prompt: ui.isOpen ? '' : scope ? 'Move to aim, Attack to fire' : promptText, scope: !!scope, countdown: missions.countdown, hurt: Math.min(0.85, hurt + (player.hp < 25 && !down ? 0.3 : 0)), cross,
       })
     }
   }
@@ -1141,14 +1237,22 @@ async function create(ctx) {
       ctx.ui.replaceChildren()
     },
     // for tests and screenshots
-    debug: { W, cam, missions, enter, exit, ui, renderer },
+    debug: { W, cam, missions, enter, exit, ui, cine, renderer },
   }
 }
 
 export default {
   id: 'saltwater-city',
-  saveVersion: 1,
+  saveVersion: 2,
   newSave,
+  // The story grew from 14 jobs to 20: carry on from the same point in it.
+  migrate(data, from) {
+    if (from < 2 && data && data.story > 0) {
+      const next = FIRST_EDITION[data.story]
+      data.story = next ? STORY.findIndex(s => s.id === next) : STORY.length
+    }
+    return data
+  },
   describe: d => (d.done ? `Story done · $${d.money.toLocaleString()}` : `Job ${d.story + 1}/${STORY.length} · $${d.money.toLocaleString()}`),
   controls: CONTROLS,
   create,

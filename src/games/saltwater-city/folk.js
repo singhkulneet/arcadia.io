@@ -7,6 +7,7 @@ export function makePerson(kind, x, z, opts = {}) {
   const p = {
     kind, x, z, px: x, pz: z, y: 0, h: Math.random() * 6.28, ph: 0, vx: 0, vz: 0, hp: kind === 'ped' ? 40 : 70, gait: 0, moving: 0,
     aim: 0, punch: 0, cool: 0.5, hurt: 0, fall: 0, dead: false, deadT: 0, weapon: 'fist', state: 'idle', t: Math.random() * 3,
+    female: Math.random() < 0.45, style: Math.floor(Math.random() * 4), scale: 0.93 + Math.random() * 0.12, talk: 0,
     skin: pick(SKINS), hair: pick(HAIRS), shirt: pick(SHIRTS), pants: pick(PANTS), ...opts,
   }
   p.maxHp = p.hp
@@ -97,7 +98,51 @@ function fighterThink(p, dt, W, target) {
   }
 }
 
+/** A guard on a beat: sees what's in front of them, and takes a moment to be sure. */
+function sentryThink(p, dt, W, you) {
+  const to = p.beat[p.leg]
+  p.pause -= dt
+  if (dist(p.x, p.z, to.x, to.z) < 0.8) { p.leg = 1 - p.leg; p.pause = 1.5 + Math.random() * 2 }
+  if (p.pause > 0) stand(p, dt, W); else walk(p, Math.atan2(to.x - p.x, to.z - p.z), 1.35, dt, W)
+  const d = dist(p.x, p.z, you.x, you.z)
+  const ahead = Math.abs(wrap(Math.atan2(you.x - p.x, you.z - p.z) - p.h)) < 0.72
+  const seen = d < W.diff.mix([10, 13, 15]) && ahead && W.map.sees(p.x, p.z, you.x, you.z)
+  p.seen = clamp(p.seen + dt * (seen ? (d < 5 ? 2.6 : 1.1) * W.diff.mix([0.75, 1, 1.4]) : -0.5), 0, 1)
+  if (p.seen >= 1) W.alert(p)
+}
+
+/** A friend who keeps up, rides along and shoots back. */
+function allyThink(p, dt, W) {
+  const car = W.player.car
+  if (p.riding) {
+    p.x = W.you().x; p.z = W.you().z
+    if (!car) { p.riding = false; p.x += 1.6; W.map.collide(p, 0.4) }
+    return
+  }
+  if (!p.following) return stand(p, dt, W)
+  const me = W.you(), d = dist(p.x, p.z, me.x, me.z)
+  if (car) {
+    if (d < 6) { p.riding = true; return }
+  } else if (d > 45) { p.x = me.x - Math.sin(me.h) * 3; p.z = me.z - Math.cos(me.h) * 3; W.map.collide(p, 0.4) }
+  let foe = null, best = 20
+  if (p.weapon !== 'fist') for (const o of W.people) if (o.kind === 'foe' && !o.dead && o.state === 'fight') { const k = dist(p.x, p.z, o.x, o.z); if (k < best && W.map.sees(p.x, p.z, o.x, o.z)) { best = k; foe = o } }
+  if (foe && d < 12) {
+    const at = Math.atan2(foe.x - p.x, foe.z - p.z)
+    walk(p, at, 0, dt, W, at); p.aim = damp(p.aim, 1, 10, dt)
+    if (!p.cool) { p.cool = 0.9; W.allyShoot(p, foe) }
+    return
+  }
+  p.aim = damp(p.aim, 0, 8, dt)
+  walk(p, Math.atan2(me.x - p.x, me.z - p.z), d > 9 ? 7.5 : d > 2.6 ? 4.6 : 0, dt, W)
+}
+
 export function updatePerson(p, dt, W) {
+  if (p.kind === 'runner' || p.kind === 'mark' || p.kind === 'actor') { // moved by the job they belong to
+    p.punch = 0; p.hurt = 0
+    if (p.dead) { p.px = p.x; p.pz = p.z; p.deadT += dt; p.fall = Math.min(1, p.fall + dt * 3.5); p.moving = 0; p.aim = 0 }
+    else if (p.down > 0) { p.px = p.x; p.pz = p.z; p.fall = Math.min(1, p.fall + dt * 5); p.moving = 0 }
+    return
+  }
   p.px = p.x; p.pz = p.z; p.ph = p.h
   p.cool = Math.max(0, p.cool - dt); p.punch = Math.max(0, p.punch - dt * 4); p.hurt = Math.max(0, p.hurt - dt * 4)
   if (p.dead) {
@@ -114,8 +159,10 @@ export function updatePerson(p, dt, W) {
   if (p.fall > 0.1) return
   const you = W.you()
   if (p.kind === 'ped') pedThink(p, dt, W)
+  else if (p.kind === 'ally') allyThink(p, dt, W)
   else if (p.kind === 'foe') {
-    if (p.state !== 'fight') {
+    if (p.state !== 'fight' && p.sentry) sentryThink(p, dt, W, you)
+    else if (p.state !== 'fight') {
       stand(p, dt, W)
       p.t -= dt
       if (p.t <= 0) { p.t = 2 + Math.random() * 3; p.h += (Math.random() - 0.5) * 2 }

@@ -7,6 +7,7 @@ export const VEHICLES = {
   pickup: { name: 'Mule',          top: 33, accel: 10, grip: 7,   turn: 2.0, hp: 140, mass: 1.7, len: 5.1, wid: 2.15 },
   taxi:   { name: 'Saltwater Cab', top: 34, accel: 11, grip: 7.5, turn: 2.2, hp: 110, mass: 1.2, len: 4.6, wid: 2.0 },
   police: { name: 'Interceptor',   top: 42, accel: 15, grip: 8.5, turn: 2.4, hp: 130, mass: 1.5, len: 4.7, wid: 2.05 },
+  bike:   { name: 'Stingray 600',  top: 50, accel: 21, grip: 10,  turn: 2.9, hp: 70,  mass: 0.5, len: 2.3, wid: 0.9 },
   armored:{ name: 'Cash Box',      top: 28, accel: 7,  grip: 8,   turn: 1.8, hp: 420, mass: 4.0, len: 5.6, wid: 2.4 },
 }
 export const PAINTS = [0xb23a32, 0x2d5f9a, 0x1d1f24, 0xd9d9d6, 0x7b838c, 0x2f7d5b, 0xd08a2e, 0x6b3f7c, 0x1f8b91, 0xc7b79a]

@@ -3,6 +3,7 @@ import { STORY } from './story.js'
 import { PLACES, PROPERTIES, NX, NZ, ROAD, BLOCK, roadX, roadZ } from './map.js'
 import { makeCar, driveTo } from './cars.js'
 import { makePerson } from './folk.js'
+import { beginScenario, updateScenario, scenarioTarget, scenarioText, SCENARIOS } from './scenarios.js'
 import { dist, pick, rng } from './util.js'
 
 export const RACES = [
@@ -64,9 +65,11 @@ export function createMissions(W) {
     return list
   }
 
+  const helpers = () => ({ W, job, step: job.def.steps[job.step], d: job.data, foe, point, yard, advance, fail })
+
   function beginStep() {
     const step = job.def.steps[job.step], d = job.data
-    d.t = step.time || 0; d.index = 0; d.wave = 0
+    d.t = step.time || 0; d.index = 0; d.wave = 0; d.hunters = null
     if (step.say) W.say(step.say)
     if (step.wanted) W.setWanted(step.wanted)
     const type = step.type
@@ -75,14 +78,18 @@ export function createMissions(W) {
       d.car = makeCar(step.car, p.x, p.z, -Math.PI / 2, { color: step.color, keep: true, mission: true })
       W.cars.push(d.car)
       d.wantedDone = false
+    } else if (SCENARIOS.has(type)) {
+      beginScenario(helpers())
     } else if (type === 'kill') {
       const at = step.at || [d.car ? Math.floor(d.car.x / BLOCK + NX / 2) : 7, d.car ? Math.floor(d.car.z / BLOCK + NZ / 2) : 3]
       d.foes = step.at ? gang(step, at, step.n - (step.boss ? 0 : 0)) : []
       if (!step.at) { const c = d.car || W.you(); d.foes = [foe(c.x + 3, c.z + 3, step, 0)] }
+      d.phase = 0; d.boss = null
       if (step.boss) {
         const c = step.at ? yard(at) : d.foes[0]
         if (step.at) d.foes.push(foe(c.x, c.z, step, 0, { hp: step.boss.hp, weapon: step.boss.weapon, scale: 1.12, name: step.boss.name, shirt: 0xa8312c }))
-        else Object.assign(d.foes[0], { hp: step.boss.hp, weapon: step.boss.weapon, name: step.boss.name, scale: 1.1 })
+        else Object.assign(d.foes[0], { hp: step.boss.hp, maxHp: step.boss.hp, weapon: step.boss.weapon, name: step.boss.name, scale: 1.1 })
+        d.boss = d.foes[d.foes.length - 1]
       }
       // A player who is slightly outgunned at the start shouldn't be: top up health for the fight.
       if (W.diff.assist === 1) W.player.hp = Math.max(W.player.hp, 80)
@@ -113,7 +120,7 @@ export function createMissions(W) {
       W.map.collide(spot, 0.8)
       d.spot = spot
     } else if (type === 'choice') {
-      W.choose(step.text, step.options.map(o => ({ label: o.label, run: () => { save().ending = o.id; W.say(o.lines); advance() } })))
+      W.choose(step.text, step.options.map(o => ({ label: o.label, run: () => { save().ending = o.id; W.playScene(o.lines, advance) } })))
     }
     W.markDirty()
   }
@@ -134,11 +141,12 @@ export function createMissions(W) {
     if (job) return
     if (m.kind === 'story') {
       const def = STORY.find(s => s.id === m.id)
-      W.cutscene(def.title, def.intro, () => {
+      if (def.hour !== undefined) W.hour = def.hour
+      W.playScene(def.intro, () => {
         if (def.gift) W.give(def.gift)
         job = { def, step: 0, data: {}, kind: 'story' }
         beginStep()
-      })
+      }, { title: def.title, chapter: def.chapter })
     } else if (m.kind === 'race') startRace(RACES.find(r => r.id === m.id))
     else if (m.kind === 'turf') {
       const t = TURF.find(t => t.id === m.id)
@@ -164,8 +172,10 @@ export function createMissions(W) {
 
   function cleanup() {
     const d = job.data
-    for (const c of W.cars) if (c.keep) { c.keep = false; c.mission = false; if (c.mode === 'flee' || c.mode === 'race' || c.mode === 'ram') { c.mode = 'parked'; c.driver = null } }
-    for (const p of W.people) if (p.mission) p.mission = false
+    for (const c of W.cars) if (c.keep) { c.keep = false; c.mission = false; if (c.mode === 'flee' || c.mode === 'race' || c.mode === 'ram' || c.mode === 'tail') { c.mode = 'parked'; c.driver = null } }
+    for (const p of W.people) { if (p.mission) p.mission = false; p.sentry = false; if (p.kind === 'ally' || p.kind === 'mark' || p.kind === 'runner' || p.kind === 'actor') p.gone = true }
+    W.scope = null
+    if (W.gunner) { W.gunner = null; W.controls() }
     d.foes = null
   }
 
@@ -195,8 +205,8 @@ export function createMissions(W) {
     W.banner(done.kind === 'race' ? 'RACE WON' : done.kind === 'turf' ? 'CORNER TAKEN' : 'JOB DONE', pay ? `+$${pay.toLocaleString()}` : done.def.title, 'good')
     if (done.kind === 'story') {
       save().story++
-      if (done.def.outro) W.say(done.def.outro)
-      if (save().story === STORY.length) W.epilogue()
+      const ending = () => { if (save().story === STORY.length) W.epilogue() }
+      if (done.def.outro) W.playScene(done.def.outro, ending); else ending()
     } else if (done.kind === 'turf') save().turf.push(done.def.id)
     else if (!save().races.includes(done.def.id)) save().races.push(done.def.id)
     W.setWanted(0)
@@ -209,6 +219,21 @@ export function createMissions(W) {
     job.step++
     if (job.step >= job.def.steps.length) return pass()
     beginStep()
+  }
+
+  /** A boss who is losing calls for help. */
+  function bossPhases(step, d) {
+    const phases = step.boss && step.boss.phases
+    if (!phases || !d.boss || d.boss.dead || d.phase >= phases.length) return
+    if (d.boss.hp > d.boss.maxHp * (0.66 - d.phase * 0.33)) return
+    W.say([phases[d.phase]])
+    d.phase++
+    for (let k = 0; k < 2 + W.diff.level; k++) {
+      const s = { x: d.boss.x + (k % 2 ? 14 : -14), z: d.boss.z + 5 + k * 2 }
+      W.map.collide(s, 0.6)
+      const f = foe(s.x, s.z, step, k + d.phase)
+      f.state = 'fight'; d.foes.push(f)
+    }
   }
 
   function updateRace(dt) {
@@ -244,6 +269,9 @@ export function createMissions(W) {
     const pos = W.you()
     if (step.time) { d.t -= dt * (W.diff.level === 0 ? 0.8 : 1); if (d.t <= 0) return fail('Out of time.') }
     if (d.car && d.car.dead && (step.type === 'car' || step.type === 'deliver')) return fail('The car is scrap.')
+    if (job.ally && job.ally.dead) return fail(`${job.ally.name} didn’t make it.`)
+    if (SCENARIOS.has(step.type)) return updateScenario(helpers(), dt)
+    if (step.chasers && d.hunters) updateScenario(helpers(), dt)
     switch (step.type) {
       case 'go': { const t = point(step.at); if (dist(pos.x, pos.z, t.x, t.z) < 9) advance(); break }
       case 'car':
@@ -254,7 +282,7 @@ export function createMissions(W) {
         if (p.car === d.car && dist(pos.x, pos.z, t.x, t.z) < 10) advance()
         break
       }
-      case 'kill': if (d.foes.every(f => f.dead)) advance(); break
+      case 'kill': bossPhases(step, d); if (d.foes.every(f => f.dead)) advance(); break
       case 'survive':
         if (dist(pos.x, pos.z, yard(step.at).x, yard(step.at).z) > 130) return fail('You ran out on Raine.')
         if (d.foes.every(f => f.dead)) { if (++d.wave >= step.waves.length) advance(); else spawnWave() }
@@ -302,6 +330,7 @@ export function createMissions(W) {
   function target() {
     if (!job) return null
     const step = job.def.steps[job.step], d = job.data
+    if (SCENARIOS.has(step.type)) return scenarioTarget(helpers())
     const nearest = list => { const me = W.you(); let best = null, bd = 1e9; for (const o of list) { if (o.dead) continue; const k = dist(o.x, o.z, me.x, me.z); if (k < bd) { bd = k; best = o } } return best }
     switch (step.type) {
       case 'go': case 'deliver': return point(step.at)
@@ -316,6 +345,8 @@ export function createMissions(W) {
 
   return {
     markers, start, update, target, fail,
+    get step() { return job && job.def.steps[job.step] },
+    get data() { return job && job.data },
     abort() { if (job) { cleanup(); job = null; W.markDirty() } },
     get active() { return !!job },
     get frozen() { return !!job && job.kind === 'race' && job.data.countdown > 0 },
@@ -323,6 +354,7 @@ export function createMissions(W) {
     text() {
       if (!job) return ''
       const step = job.def.steps[job.step], d = job.data
+      if (SCENARIOS.has(step.type)) return scenarioText(helpers())
       let s = step.text
       if (step.time) s += `  ${Math.ceil(d.t)}s`
       if (step.type === 'kill' || step.type === 'survive') s += `  (${(d.foes || []).filter(f => !f.dead).length} left)`

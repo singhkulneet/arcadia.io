@@ -390,7 +390,7 @@ void main(){
   return {
     group,
     /** hour 0..24 */
-    setTime(hour, time, focus) {
+    setTime(hour, time, focus, wet = 0) {
       const elev = Math.sin(((hour - 6) / 13.5) * Math.PI) // up from 6:00 to 19:30
       const night = clamp((0.12 - elev) / 0.3, 0, 1)
       const day = clamp((elev - 0.08) / 0.4, 0, 1)
@@ -405,12 +405,16 @@ void main(){
       sun.intensity = lerp(lerp(1.5, 2.4, day), 1.0, night)
       hemi.intensity = lerp(1.15, 1.5, night)
       hemi.color.copy(uniforms.uSkyLow.value).lerp(tmp.set(0xffffff), 0.45)
+      // overcast: flat grey sky, weak sun, haze closing in
+      uniforms.uSkyTop.value.lerp(tmp.set(0x3b4654), wet * 0.8)
+      uniforms.uSkyLow.value.lerp(tmp.set(0x6f7d8c), wet * 0.7 * (1 - night * 0.6))
+      sun.intensity *= 1 - wet * 0.7
       // the shadow box follows the player in texel steps so edges don't crawl
       const fx = Math.round(focus.x / 2) * 2, fz = Math.round(focus.z / 2) * 2
       sun.target.position.set(fx, 0, fz)
       sun.position.set(fx + sunDir.x * 200, sunDir.y * 200, fz + sunDir.z * 200)
       scene.fog.color.copy(uniforms.uSkyLow.value)
-      scene.fog.near = 90 * reach; scene.fog.far = 640 * reach
+      scene.fog.near = 90 * reach * (1 - wet * 0.5); scene.fog.far = 640 * reach * (1 - wet * 0.35)
       seaU.fogColor.value.copy(scene.fog.color); seaU.fogNear.value = scene.fog.near; seaU.fogFar.value = scene.fog.far
       lampMat.opacity = night; poolMat.opacity = night * 0.75
       lampPoints.visible = pools.visible = night > 0.02

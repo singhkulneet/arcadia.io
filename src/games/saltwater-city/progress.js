@@ -1,13 +1,13 @@
 // Stars, scores, achievements and daily challenges, all read from the save. See "Progress" in INTERFACES.md.
 const size = a => (a || []).length, st = d => d.stats || {}
 export default {
-  stars: { max: 21, of: d => d.story + size(d.turf) + size(d.races), text: '1 star for each of the 14 jobs, 4 corners and 3 races.' },
+  stars: { max: 27, of: d => d.story + size(d.turf) + size(d.races), text: '1 star for each of the 20 jobs, 4 corners and 3 races.' },
   scores: [{ id: 'money', label: 'Most money held', money: true, of: d => d.money }],
   stats: [{ id: 'jobs', label: 'Jobs done', of: d => d.story }, { id: 'fares', label: 'Taxi fares', of: d => d.taxi }, { id: 'conches', label: 'Conches found', of: d => size(d.conches) }, { id: 'wrecks', label: 'Cars wrecked', of: d => st(d).wrecks }, { id: 'deaths', label: 'Hospital visits', of: d => st(d).deaths }],
   goals: [
     { id: 'first', title: 'Back in town', text: 'Finish the first job', of: d => d.story, goal: 1 },
-    { id: 'seven', title: 'Making a name', text: 'Finish 7 jobs', of: d => d.story, goal: 7 },
-    { id: 'story', title: 'High water mark', text: 'Finish all 14 jobs', of: d => d.story, goal: 14 },
+    { id: 'seven', title: 'Making a name', text: 'Finish 10 jobs', of: d => d.story, goal: 10 },
+    { id: 'story', title: 'High water mark', text: 'Finish all 20 jobs', of: d => d.story, goal: 20 },
     { id: 'taxi', title: 'Meter running', text: 'Drive 10 taxi fares', of: d => d.taxi, goal: 10 },
     { id: 'conches', title: 'Beachcomber', text: 'Find all 20 conches', of: d => size(d.conches), goal: 20 },
     { id: 'turf', title: 'Four corners', text: 'Take all 4 corners', of: d => size(d.turf), goal: 4 },

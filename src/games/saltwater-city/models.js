@@ -16,6 +16,7 @@ function profile(points, width, bevel = 0.07) {
 
 // lower body, glass house [z,y], roof slab [z0,z1,y]
 const SHAPES = {
+  bike:   { body: [[-1.0, .55], [.55, .5], [1.0, .75], [.7, 1.02], [.1, .98], [-.35, .84], [-1.05, .9]], glass: [[.62, 1.02], [.86, .86], [.7, 1.22], [.6, 1.22]], roof: [.6, .7, 1.22], axle: .78, bike: true },
   sedan:  { body: [[-2.3, .35], [2.3, .35], [2.3, .75], [2.0, .92], [.9, 1.02], [-1.5, 1.05], [-2.3, .95]], glass: [[-1.55, 1.0], [1.0, 1.0], [.35, 1.55], [-.95, 1.55]], roof: [-.98, .38, 1.55], axle: 1.45 },
   coupe:  { body: [[-2.2, .28], [2.2, .28], [2.2, .52], [1.6, .72], [.7, .85], [-1.3, .98], [-2.2, .92]], glass: [[-1.5, .9], [.8, .82], [-.05, 1.28], [-.8, 1.28]], roof: [-.82, -.03, 1.28], axle: 1.4, spoiler: true },
   muscle: { body: [[-2.45, .38], [2.45, .38], [2.45, .9], [2.2, 1.0], [.6, 1.04], [-1.6, 1.08], [-2.45, 1.0]], glass: [[-1.5, 1.02], [.55, 1.02], [.1, 1.48], [-.9, 1.48]], roof: [-.93, .13, 1.48], axle: 1.55, scoop: true },
@@ -28,6 +29,13 @@ SHAPES.police = { ...SHAPES.sedan, bar: true }
 
 function vehicleGeometry(type) {
   const s = SHAPES[type], w = VEHICLES[type].wid, half = VEHICLES[type].len / 2
+  if (s.bike) {
+    return {
+      body: paint([[profile(s.body, 0.34, 0.06), 0xffffff]]), glass: paint([[profile(s.glass, 0.3, 0.02), 0x1b2a3a]]),
+      trim: paint([[boxAt(0.3, 0.3, 0.7, 0, 0.45, 0), 0x2a2c31], [boxAt(0.7, 0.05, 0.06, 0, 1.14, 0.55), 0x1a1b1e], [boxAt(0.08, 0.6, 0.08, 0, 0.72, 0.82), 0x9aa0a8], [boxAt(0.1, 0.1, 0.8, 0.2, 0.42, -0.6), 0xb8bcc4], [boxAt(0.3, 0.09, 0.62, 0, 0.9, -0.45), 0x141416]]),
+      lights: paint([[boxAt(0.2, 0.16, 0.06, 0, 0.92, 0.99), 0xfff2c8], [boxAt(0.18, 0.1, 0.05, 0, 0.84, -1.06), 0xe0241c]]),
+    }
+  }
   const painted = [[profile(s.body, w), 0xffffff], [boxAt(w - 0.3, 0.09, s.roof[1] - s.roof[0] + 0.1, 0, s.roof[2] + 0.02, (s.roof[0] + s.roof[1]) / 2), 0xffffff]]
   if (s.solidBack) painted.push([boxAt(w - 0.12, 0.78, 3.0, 0, 1.7, -1.05), 0xffffff])
   if (s.box) painted.push([boxAt(w, 1.15, 3.7, 0, 2.05, -0.9), 0xffffff])
@@ -132,6 +140,10 @@ export function createModels(scene, renderer) {
     thigh: part(white(cap(0.095, 0.3, -0.21)), 2),
     shin: part(white(cap(0.075, 0.3, -0.2)), 2),
     shoe: part(paint([[boxAt(0.14, 0.1, 0.28, 0, -0.43, 0.05), 0x222226]]), 2),
+    long: part(white(cap(0.11, 0.2, -0.13).scale(1.15, 1, 0.55).translate(0, 0, -0.08))),
+    puff: part(white(new THREE.SphereGeometry(0.19, 10, 8).translate(0, 0.07, -0.04))),
+    bag: part(white(boxAt(0.28, 0.34, 0.14, 0, 0.3, -0.21))),
+    skirt: part(white(new THREE.CylinderGeometry(0.19, 0.27, 0.3, 10, 1, true).translate(0, -0.1, 0))),
   }
   // Guns point along the forearm (down the -y axis of the hand).
   const G = 0x26282c
@@ -177,14 +189,14 @@ export function createModels(scene, renderer) {
       const tint = c.dead ? 0x17140f : c.color
       push(set.body, m, tint); push(set.glass, m, c.dead ? 0x222222 : 0xffffff); push(set.trim, m, 0xffffff)
       push(set.lights, m, c.dead ? 0x222222 : 0xffffff)
-      for (const az of s.box ? [-s.axle, -s.axle + 0.9, s.axle] : [-s.axle, s.axle]) for (const side of [-1, 1]) {
+      for (const az of s.box ? [-s.axle, -s.axle + 0.9, s.axle] : [-s.axle, s.axle]) for (const side of s.bike ? [0] : [-1, 1]) {
         local(joint, m, side * (spec.wid / 2 - 0.1), 0.39, az)
         joint.multiply(m2.makeRotationY(az > 0 ? -c.steer * 0.45 : 0)).multiply(low.makeRotationX(c.spin || 0))
         push(wheels, joint)
       }
       if (c.dead || c.mode === 'parked') return
       const fx = Math.sin(h), fz = Math.cos(h), rx = -fz, rz = fx, half = spec.len / 2
-      for (const side of [-1, 1]) {
+      for (const side of s.bike ? [0] : [-1, 1]) {
         const ox = rx * side * (spec.wid / 2 - 0.35), oz = rz * side * (spec.wid / 2 - 0.35)
         if (night > 0.1) glow(x + ox + fx * (half + 0.1), 0.72, z + oz + fz * (half + 0.1), night, night * 0.9, night * 0.65)
         const tail = c.braking ? 1 : night * 0.55
@@ -200,17 +212,24 @@ export function createModels(scene, renderer) {
       const fall = p.fall || 0
       root.compose(v.set(x, (p.y || 0) + fall * 0.16, z), q.setFromEuler(e.set(-fall * Math.PI / 2, h, 0, 'YXZ')), ONE)
       if (p.scale) root.scale(v.set(p.scale, p.scale, p.scale))
+      if (p.rolling) { // a tumble around the middle of the body
+        root.multiply(m2.makeTranslation(0, 0.8, 0)).multiply(m2.makeRotationX(p.rolling * Math.PI * 2)).multiply(m2.makeTranslation(0, -0.8, 0))
+      }
       const gait = p.gait || 0, amp = Math.min(1, p.moving || 0)
       const swing = Math.sin(gait) * amp, run = Math.max(0, (p.moving || 0) - 1)
       const seated = p.seated ? 1 : 0
       local(hips, root, 0, 0.93 + Math.abs(Math.cos(gait)) * 0.05 * amp - 0.025 * amp - seated * 0.45, 0)
       local(torso, hips, 0, 0.02, 0, 0.06 * amp + run * 0.28 + (p.hurt || 0) * -0.3, Math.sin(gait) * 0.04 * amp)
       push(parts.hips, hips, p.pants)
-      push(parts.torso, torso, p.shirt)
+      if (p.female) { low.copy(torso).scale(v.set(0.86, 0.97, 0.9)); push(parts.torso, low, p.shirt); if (p.style === 3) push(parts.skirt, hips, p.pants) }
+      else push(parts.torso, torso, p.shirt)
+      if (p.kind === 'ped' && p.style === 2) push(parts.bag, torso, p.hair)
       local(joint, torso, 0, 0.71, 0.01)
       push(parts.head, joint, p.skin)
       local(low, joint, 0, 0.012, -0.006)
-      push(parts.hair, low, p.cap || p.hair)
+      if (!(p.style === 3 && !p.female && !p.cap)) push(parts.hair, low, p.cap || p.hair)
+      if (p.female && (p.style === 1 || p.style === 0)) push(parts.long, joint, p.hair)
+      else if (p.style === 2 && !p.cap) push(parts.puff, joint, p.hair)
       const gun = p.weapon && p.weapon !== 'fist' ? p.weapon : null
       const aim = p.aim || 0, punch = p.punch || 0
       for (const side of [-1, 1]) {
@@ -224,6 +243,7 @@ export function createModels(scene, renderer) {
         if (punch > 0 && right) {
           if (gun === 'bat') { rx = -2.6 + (1 - punch) * 2.2; bend = -0.3 } else { rx = -1.55 * Math.sin(punch * Math.PI); bend = -1.9 + 1.9 * Math.sin(punch * Math.PI) }
         }
+        if (p.talk && right) { rx = -0.45 - Math.sin(p.talk * 5) * 0.2; bend = -1.2 - Math.sin(p.talk * 7.3) * 0.35 }
         if (p.surrender) { rx = -2.9; bend = -0.2 }
         if (seated) { rx = -1.0; bend = -0.5 }
         local(joint, torso, side * 0.29, 0.5, 0, rx, rz)
