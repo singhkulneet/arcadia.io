@@ -6,6 +6,10 @@ export const SONGS = {
     { wave: 'sawtooth', volume: 0.07, decay: 0.32, filter: 900, notes: `D2 - - D2 - - D3 - ${R('D2 - - D2 - - A2 -', 1)} A#1 - - A#1 - - A#2 - C2 - - C2 - - C3 -` },
     { wave: 'triangle', volume: 0.09, decay: 0.6, notes: 'D4 - - - F4 - - - A4 - - G4 - - F4 - E4 - - - - - - - - - - - - - - - D4 - - - F4 - - - A#4 - - A4 - - F4 - G4 - - - E4 - - - - - - - - - - -' },
   ], drums: { kick: 'x.......x.......', hat: '..x...x...x...x.', snare: '....x.......x...' } },
+  summit: { bpm: 144, bars: 4, tracks: [
+    { wave: 'sawtooth', volume: 0.1, decay: 0.14, filter: 950, notes: `${R('D2 D2 - D2 F2 - D2 -', 2)} ${R('A#1 A#1 - A#1 D2 - F2 -', 2)} ${R('G1 G1 - G1 A#1 - D2 -', 2)} ${R('A1 A1 - A1 C#2 - E2 -', 2)}` },
+    { wave: 'square', volume: 0.05, decay: 0.34, filter: 2400, notes: 'D5 - - A4 - - F5 - E5 - - D5 - - - - A#4 - - F4 - - D5 - C5 - - A#4 - - - - G4 - - D5 - - A#4 - D5 - - G5 - - F5 - E5 - - - C#5 - E5 - - - A5 - G5 - E5 - C#5 -' },
+  ], drums: { kick: 'x..x..x.x..x.x..', snare: '....x.......x..x', hat: 'x.x.xxx.x.x.xxx.' } },
   rooftop: { bpm: 132, bars: 4, tracks: [
     { wave: 'sawtooth', volume: 0.09, decay: 0.16, filter: 1100, notes: `${R('A1 A2 - A1 A2 - A1 G2', 2)} F1 F2 - F1 F2 - F1 E2 G1 G2 - G1 G2 - B1 D2` },
     { wave: 'square', volume: 0.05, decay: 0.22, filter: 2600, notes: 'A4 - C5 - E5 - - D5 - C5 - A4 - - - - G4 - A4 - C5 - - B4 - - G4 - E4 - - - F4 - A4 - C5 - - E5 - D5 - C5 - - - - D5 - - B4 - - G4 - A4 - B4 - D5 - E5 -' },
@@ -36,12 +40,16 @@ export function createSfx(audio) {
     shade: () => { s({ type: 'sine', from: 520, to: 60, time: 0.3, volume: 0.25 }); s({ type: 'triangle', from: 785, to: 90, time: 0.3, volume: 0.15 }) },
     steam: () => { s({ type: 'square', from: 110, to: 45, time: 0.18, volume: 0.22 }); s({ noise: 1, time: 0.3, volume: 0.25, filter: [5000, 900], filterType: 'highpass' }) },
   }
+  element.gold = () => { for (const [f, d] of [[988, 0], [1319, 0.03], [1976, 0.06]]) s({ type: 'triangle', from: f, time: 0.25, volume: 0.1, delay: d }); s({ noise: 1, time: 0.2, volume: 0.2, filter: [5000, 1200], filterType: 'highpass' }) }
   return {
     element: e => element[e] && element[e](),
     swing: (big, pan) => s({ noise: 1, time: big ? 0.18 : 0.11, volume: big ? 0.2 : 0.13, attack: 0.05, filter: big ? [500, 1900] : [900, 3000], filterType: 'bandpass', q: 1.6, pan }),
     hit(big, pan) { audio.play(big ? 'bighit' : 'hit', { volume: big ? 0.9 : 0.8, rate: 0.9 + Math.random() * 0.25, pan }) },
     block(pan) { s({ type: 'triangle', from: 260, to: 150, time: 0.09, volume: 0.3, pan }); s({ noise: 1, time: 0.05, volume: 0.25, filter: 4200, filterType: 'highpass', pan }) },
     ko() { audio.play('explode', { volume: 0.7 }); s({ type: 'sine', from: 90, to: 30, time: 1.2, volume: 0.6 }) },
+    parry() { for (const [f, v] of [[2093, 0.22], [3136, 0.14]]) s({ type: 'triangle', from: f, time: 0.3, volume: v }); s({ noise: 1, time: 0.05, volume: 0.3, filter: 6000, filterType: 'highpass' }) },
+    cheer(size = 1) { s({ noise: 1, time: 0.9 + size * 0.5, volume: 0.06 + size * 0.05, attack: 0.25, filter: [900, 1500], filterType: 'bandpass', q: 0.7 }) },
+    blip(rate = 1) { s({ type: 'square', from: 520 * rate, time: 0.035, volume: 0.05 }) },
     bell() { for (const [f, v] of [[880, 0.3], [1320, 0.18], [2210, 0.1]]) s({ type: 'sine', from: f, time: 0.7, volume: v }) },
   }
 }

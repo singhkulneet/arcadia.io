@@ -19,6 +19,13 @@ export const CSS = `
 .ic-pips u.on{background:#ffd23f;border-color:#ffd23f;box-shadow:0 0 8px #ffd23f}
 .ic-meter{height:7px;width:62%;margin-top:3px;background:rgba(10,6,20,.75);border:1px solid rgba(255,255,255,.5);transform:skewX(-18deg);overflow:hidden}
 .ic-side.r .ic-meter{margin-left:auto;transform:skewX(18deg)}
+.ic-meter{position:relative}.ic-meter u{position:absolute;left:50%;top:0;bottom:0;width:2px;background:rgba(255,255,255,.65)}
+.ic-meter.half{box-shadow:0 0 8px #3fd6ff}
+.ic-guard{height:4px;width:44%;margin-top:3px;background:rgba(10,6,20,.6);transform:skewX(-18deg);opacity:0;transition:opacity .25s}
+.ic-side.r .ic-guard{margin-left:auto;transform:skewX(18deg)}
+.ic-guard i{display:block;height:100%;background:#8fd8ff;transform-origin:left}
+.ic-side.r .ic-guard i{transform-origin:right}
+.ic-guard.on{opacity:1}.ic-guard.low i{background:#ff5a4a}
 .ic-meter i{display:block;height:100%;background:linear-gradient(90deg,#3fd6ff,#a66bff);transform-origin:left}
 .ic-side.r .ic-meter i{transform-origin:right}
 .ic-meter.full i{background:linear-gradient(90deg,#fff,#ffd23f,#fff);animation:ic-pulse .5s infinite alternate}
@@ -51,7 +58,7 @@ export const CSS = `
 .ic-screen button:disabled{opacity:.4;cursor:default}
 .ic-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .ic-col{display:flex;flex-direction:column;gap:7px;align-items:stretch;width:min(340px,62%)}
-.ic-cards{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
+.ic-cards{display:grid;grid-template-columns:repeat(var(--n,6),minmax(0,1fr));gap:6px}
 .ic-screen .ic-card{padding:0 0 2px;overflow:hidden;text-align:center;font-size:12px;border-bottom:4px solid var(--c)}
 .ic-card img{display:block;width:100%;height:auto;aspect-ratio:1;object-fit:cover}
 .ic-stats{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:12px;align-items:center;max-width:220px}
@@ -62,5 +69,12 @@ export const CSS = `
 .ic-table td{padding:3px 14px 3px 0;border-bottom:1px solid rgba(255,255,255,.14);vertical-align:top}
 .ic-screen.wide>*{max-width:760px}
 .ic-screen.wide{background:rgba(12,6,28,.93)}
+.ic-talk{position:absolute;left:calc(14px + var(--sl,0px));right:calc(14px + var(--sr,0px));bottom:calc(12px + var(--sb,0px));pointer-events:auto;max-width:760px;margin:0 auto;padding:10px 14px 12px;border-radius:14px;background:rgba(14,7,30,.93);border:2px solid var(--c,#b794ff);box-shadow:0 8px 30px rgba(0,0,0,.5)}
+.ic-talk h3{margin:0 0 4px;font-size:clamp(14px,4vh,19px);font-style:italic;color:var(--c,#ffd23f)}
+.ic-talk p{margin:0 0 8px;font-size:clamp(14px,4vh,18px);line-height:1.35;min-height:2.7em}
+.ic-talk button{font:inherit;font-weight:700;color:#f6f2ff;background:rgba(52,30,92,.88);border:2px solid rgba(190,150,255,.4);border-radius:10px;padding:6px 16px;min-height:40px;cursor:pointer}
+.ic-talk button:hover,.ic-talk button:focus{border-color:#ffd23f;outline:none;box-shadow:0 0 14px rgba(255,210,63,.45)}
+.ic-talk button.go{background:linear-gradient(90deg,#d6246e,#7b2cc9);border-color:#ff9ac4;min-width:120px}
+.ic-talk .ic-row{justify-content:flex-end}
 @media (max-height:430px){.ic-screen{gap:5px;padding-top:calc(8px + var(--st,0px));padding-bottom:calc(6px + var(--sb,0px))}.ic-row{gap:6px}.ic-stats{font-size:11px;gap:0 8px;grid-template-columns:repeat(3,auto 1fr);max-width:none}.ic-screen p{font-size:12.5px}.ic-screen button{min-height:38px;padding:5px 12px}.ic-screen .ic-swatch{min-height:36px;padding:3px 8px;font-size:11px}.ic-screen:not(.wide)>.ic-row{max-width:min(560px,80%)}}
 `

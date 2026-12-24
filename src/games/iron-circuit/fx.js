@@ -3,7 +3,7 @@ import * as THREE from 'three'
 
 export const ELEMENT = {
   volt: ['#fff6a0', '#35d6ff'], frost: ['#eaffff', '#5fc8ff'], fire: ['#ffe08a', '#ff4a1f'],
-  wind: ['#e8fff4', '#47e8a0'], shade: ['#f0d8ff', '#8b3dff'], steam: ['#fff0d8', '#ff8a2a'], plain: ['#ffffff', '#ffc24a'],
+  wind: ['#e8fff4', '#47e8a0'], shade: ['#f0d8ff', '#8b3dff'], steam: ['#fff0d8', '#ff8a2a'], gold: ['#fff6c8', '#ffb400'], plain: ['#ffffff', '#ffc24a'],
 }
 
 const MAX = 700
@@ -166,6 +166,16 @@ export class FX {
 
   dust(x, n = 10) {
     for (let i = 0; i < Math.ceil(n * this.amount); i++) this.solids.spawn({ x: x + (Math.random() - 0.5) * 0.5, y: 0.06, z: (Math.random() - 0.5) * 0.6, vx: (Math.random() - 0.5) * 2.2, vy: Math.random() * 0.7, drag: 4, life: 0.35 + Math.random() * 0.25, size: 0.14 + Math.random() * 0.14, shrink: 0.2, color: this.color('#b9aec0') })
+  }
+
+  /** One twinkle of the ring of stars over a dazed fighter. */
+  star(x, y, z) { this.sparks.spawn({ x, y, z, life: 0.16, size: 0.13, color: this.color('#ffe766') }) }
+
+  /** Fireworks for a champion. */
+  firework(x, y) {
+    const c = ['#ff5fae', '#4fe4ff', '#ffd23f', '#8dff9a', '#c58bff'][Math.floor(Math.random() * 5)]
+    this.flash('glow', x, y, -2, c, 1.6, 0.25, 1.4)
+    this.burst(x, y, c, 46, 4.5, { z: -2, g: 2.2, life: 1.1, size: 0.13 })
   }
 
   /** Aura rising off a fighter whose meter is full or who is winding up a super. */

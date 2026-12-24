@@ -17,7 +17,9 @@ export function createHud(root) {
     const hp = el('div', 'ic-hp', s), ghost = el('b', '', hp), bar = el('i', '', hp)
     const line = el('div', 'ic-name', s), name = el('span', '', line), pips = el('span', 'ic-pips', line)
     const meter = el('div', 'ic-meter', s), fill = el('i', '', meter)
-    return { s, hp, ghost, bar, name, pips, meter, fill, last: {} }
+    el('u', '', meter) // half a bar buys a powered-up special
+    const guard = el('div', 'ic-guard', s), gfill = el('i', '', guard)
+    return { s, hp, ghost, bar, name, pips, meter, fill, guard, gfill, last: {} }
   }
   const sides = [side(false), side(true)]
   const time = el('div', 'ic-time')
@@ -65,6 +67,9 @@ export function createHud(root) {
         if (s.last.hp !== hp) { s.bar.style.transform = s.ghost.style.transform = `scaleX(${hp})`; s.hp.classList.toggle('low', hp < 0.25); s.last.hp = hp }
         const m = Math.round(f.meter)
         if (s.last.m !== m) { s.fill.style.transform = `scaleX(${m / METER_MAX})`; s.meter.classList.toggle('full', m >= METER_MAX); s.last.m = m }
+        s.meter.classList.toggle('half', m >= 50 && m < METER_MAX)
+        const g = Math.round(f.guard)
+        if (s.last.g !== g) { s.gfill.style.transform = `scaleX(${g / 100})`; s.guard.classList.toggle('on', g < 99); s.guard.classList.toggle('low', g < 35); s.last.g = g }
         if (s.last.w !== f.wins) { [...s.pips.children].forEach((p, j) => p.classList.toggle('on', j < f.wins)); s.last.w = f.wins }
         if (comboT[i] > 0 && --comboT[i] === 0) combos[i].classList.remove('on')
       })

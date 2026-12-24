@@ -6,6 +6,7 @@ export const STAGES = [
   { id: 'harbor', name: 'Frozen Harbor', note: 'Under the aurora' },
   { id: 'garden', name: 'Blossom Court', note: 'Sunrise in the hills' },
   { id: 'foundry', name: 'Molten Foundry', note: 'Heat and hammers' },
+  { id: 'summit', name: 'Owner’s Box', note: 'Above the whole city' },
 ]
 
 function rng(seed) { return () => (seed = (seed * 16807) % 2147483647) / 2147483647 }
@@ -81,7 +82,53 @@ const sign = (text, color) => canvas(512, 128, (g, w, h) => {
 })
 
 const DEF = {
+  summit: {
+    fog: ['#1a1230', 17, 48], hemi: ['#ffe2b0', '#1c1430', 1.25], key: ['#fff0d0', 1.8, [-3, 8, 5]], back: ['#8a6bff', 1.3], rim: '#ffd060',
+    crowd: ['#2a2038', '#3a2a50', '#1f1830'],
+    motes: { color: '#ffd870', n: 70, vy: -0.35, vx: 0.15, size: 0.05 },
+    sky(g, w, h, r) {
+      sky(g, w, h, [[0, '#05030f'], [0.55, '#181040'], [0.8, '#43246a'], [1, '#c2803a']])
+      stars(g, w, h * 0.55, 380, r)
+      for (const x of [w * 0.18, w * 0.5, w * 0.83]) {
+        const gr = g.createLinearGradient(0, h, 0, 0); gr.addColorStop(0, 'rgba(255,220,150,.35)'); gr.addColorStop(1, 'rgba(255,220,150,0)')
+        g.fillStyle = gr; g.beginPath(); g.moveTo(x - 8, h * 0.85); g.lineTo(x - 130, 0); g.lineTo(x + 30, 0); g.lineTo(x + 8, h * 0.85); g.fill()
+      }
+      skyline(g, w, h * 0.86, r, '#1a1036', ['#ffd36e', '#fff1c0', '#9fc8ff'], 30, 150)
+      skyline(g, w, h * 0.93, r, '#0d081e', ['#ffd36e', '#ff9a6a'], 20, 110)
+    },
+    floor(g, w, h, r) {
+      g.fillStyle = '#1b1624'; g.fillRect(0, 0, w, h)
+      for (let y = 0, row = 0; y < h; y += 96, row++) for (let x = 0, col = 0; x < w; x += 96, col++) {
+        g.fillStyle = (row + col) % 2 ? `hsl(265,18%,${13 + r() * 3}%)` : `hsl(265,14%,${20 + r() * 3}%)`; g.fillRect(x, y, 96, 96)
+      }
+      for (let i = 0; i < 40; i++) { g.strokeStyle = 'rgba(255,255,255,.07)'; g.beginPath(); const x = r() * w, y = r() * h; g.moveTo(x, y); g.quadraticCurveTo(x + r() * 90, y + r() * 30, x + 90 + r() * 90, y - 20 + r() * 40); g.stroke() }
+      g.strokeStyle = '#d6a84a'; g.lineWidth = 8; g.strokeRect(24, 24, w - 48, h - 48)
+      g.beginPath(); g.ellipse(w / 2, h * 0.6, w * 0.24, h * 0.24, 0, 0, 7); g.stroke()
+      g.lineWidth = 3; g.beginPath(); g.ellipse(w / 2, h * 0.6, w * 0.19, h * 0.19, 0, 0, 7); g.stroke()
+      glow(g, w / 2, h * 0.6, w * 0.3, 'rgba(255,200,90,.22)')
+    },
+    build(lit, bright, r, root, moving) {
+      for (const x of [-8.2, -5.4, 5.4, 8.2]) {
+        lit.cyl(0.28, 0.34, 5, '#2b2238', [x, 2.5, -6.6], [0, 0, 0], 12)
+        for (const y of [0.15, 4.4]) lit.cyl(0.42, 0.42, 0.22, '#c79a3a', [x, y, -6.6], [0, 0, 0], 12)
+        bright.box(0.07, 3.6, 0.07, '#ffd36e', [x, 2.3, -6.28])
+      }
+      for (const s of [-1, 1]) {
+        lit.box(1.5, 2.6, 0.08, '#6d1f3a', [s * 6.8, 2.6, -7]); lit.box(1.7, 0.1, 0.14, '#c79a3a', [s * 6.8, 3.95, -6.95])
+        lit.add(new THREE.TorusGeometry(0.4, 0.06, 6, 20), '#d6a84a', [s * 6.8, 2.8, -6.9])
+      }
+      for (let x = -5; x <= 5; x += 0.5) lit.cyl(0.025, 0.025, 0.62, '#c79a3a', [x, 0.31, -5.3])
+      lit.box(10.4, 0.07, 0.1, '#e0b85a', [0, 0.65, -5.3])
+      const ringMat = new THREE.MeshBasicMaterial({ color: '#ffcf5a', toneMapped: false })
+      for (const [rad, y, speed] of [[2.1, 3.3, 0.35], [1.6, 3.3, -0.5]]) {
+        const m = new THREE.Mesh(new THREE.TorusGeometry(rad, 0.035, 6, 56), ringMat)
+        m.position.set(0, y, -8.5); root.add(m)
+        moving.push(dt => { m.rotation.y += speed * dt; m.rotation.x += speed * 0.4 * dt })
+      }
+    },
+  },
   rooftop: {
+    crowd: ['#2c1745', '#40205c', '#231238'],
     fog: ['#3a1d5c', 16, 46], hemi: ['#b9a4ff', '#2a1838', 1.25], key: ['#ffd2b0', 1.7, [-4, 7, 5]], back: ['#ff4fa3', 1.1], rim: '#ff6ec7',
     motes: { color: '#9fd8ff', n: 110, vy: -5.5, vx: -0.8, size: 0.035 },
     sky(g, w, h, r) {
@@ -122,6 +169,7 @@ const DEF = {
     },
   },
   harbor: {
+    crowd: ['#17314a', '#22405c', '#102438'],
     fog: ['#143452', 16, 46], hemi: ['#cfeaff', '#24405a', 1.35], key: ['#e8f4ff', 1.5, [3, 8, 4]], back: ['#4fffc4', 1.0], rim: '#7ffff0',
     motes: { color: '#ffffff', n: 150, vy: -0.8, vx: -0.5, size: 0.045 },
     sky(g, w, h, r) {
@@ -166,6 +214,7 @@ const DEF = {
     },
   },
   garden: {
+    crowd: ['#5a3a52', '#714a60', '#48304a'],
     fog: ['#f0a68c', 17, 50], hemi: ['#ffe9d0', '#5a4a52', 1.35], key: ['#ffdfae', 2.0, [-5, 6, 4]], back: ['#ffb6d2', 0.9], rim: '#ffd9a0',
     motes: { color: '#ffb6d0', n: 70, vy: -0.55, vx: 0.9, size: 0.065, solid: true },
     sky(g, w, h, r) {
@@ -201,6 +250,7 @@ const DEF = {
     },
   },
   foundry: {
+    crowd: ['#24110f', '#341a14', '#1a0c0c'],
     fog: ['#2a0f0c', 15, 40], hemi: ['#ffb08a', '#2b1410', 1.1], key: ['#ffe0c0', 1.6, [2, 8, 5]], back: ['#ff6a1a', 1.6], rim: '#ff8a30',
     motes: { color: '#ffb040', n: 90, vy: 0.9, vx: 0.2, size: 0.035 },
     sky(g, w, h, r) {
@@ -250,7 +300,32 @@ const DEF = {
   },
 }
 
-/** Builds a stage into a scene. Returns { update(dt), rim, motes, lights, dispose() }. */
+/** Onlookers along the back rail, in three groups that bob out of step and jump when something big lands. */
+function crowd(colours, root, r) {
+  const groups = colours.map((colour, k) => {
+    const b = new Batch()
+    for (let x = -9.4 + k * 0.27; x < 9.4; x += 0.8 + r() * 0.35) {
+      const z = -5.75 - k * 0.42 - r() * 0.2, h = 0.5 + k * 0.17 + r() * 0.2
+      b.add(new THREE.CylinderGeometry(0.13, 0.22, 0.6, 6), colour, [x, h - 0.12, z])
+      b.ball(0.13, colour, [x, h + 0.32, z], [1, 1.1, 1], 7)
+      if (r() < 0.3) for (const s of [-1, 1]) if (r() < 0.7) b.box(0.06, 0.4, 0.06, colour, [x + s * 0.2, h + 0.3, z], [0, 0, -s * 0.5])
+    }
+    const m = b.mesh(new THREE.MeshLambertMaterial({ vertexColors: true }))
+    root.add(m)
+    return m
+  })
+  let t = 0, excitement = 0
+  return {
+    cheer(amount) { excitement = Math.min(1, Math.max(excitement, amount)) },
+    update(dt) {
+      t += dt
+      excitement = Math.max(0, excitement - dt * 0.55)
+      groups.forEach((m, k) => { m.position.y = Math.abs(Math.sin(t * (2.2 + excitement * 6) + k * 2.1)) * (0.025 + excitement * 0.2) })
+    },
+  }
+}
+
+/** Builds a stage into a scene. Returns { update(dt), cheer(0..1), rim, motes, key, follow(x), dispose() }. */
 export function buildStage(id, scene, quality) {
   const def = DEF[id] || DEF.rooftop, root = new THREE.Group(), moving = [], r = rng(id.length * 7919 + id.charCodeAt(0))
   const big = quality.level >= 2
@@ -267,6 +342,8 @@ export function buildStage(id, scene, quality) {
   const lit = new Batch(), bright = new Batch()
   lit.box(20, 1.2, 0.3, '#16101c', [0, -0.62, 4.4]) // front lip of the arena
   def.build(lit, bright, r, root, moving)
+  const people = crowd(def.crowd, root, r)
+  moving.push(people.update)
   root.add(lit.mesh(new THREE.MeshLambertMaterial({ vertexColors: true })))
   root.add(bright.mesh(new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false })))
 
@@ -282,7 +359,8 @@ export function buildStage(id, scene, quality) {
   scene.fog = new THREE.Fog(def.fog[0], def.fog[1], def.fog[2])
 
   return {
-    rim: def.rim, motes: def.motes, key,
+    rim: def.rim, motes: def.motes, key, cheer: people.cheer,
+    gloss: { rooftop: 0.2, harbor: 0.26, summit: 0.24, foundry: 0.12 }[id] || 0.08, // how mirror-like the floor is
     /** Keeps the shadow map over the fighters. */
     follow(x) { key.position.set(def.key[2][0] + x, def.key[2][1], def.key[2][2]); key.target.position.set(x, 0, 0) },
     update(dt) { for (const m of moving) m(dt) },

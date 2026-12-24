@@ -1,27 +1,20 @@
 // The menus drawn over the arena: main menu, fighter select, ladder, move list and results.
-import { FIGHTERS, PALETTES, fighterById } from './fighters.js'
+import { FIGHTERS, ROSTER, PALETTES, fighterById } from './fighters.js'
 import { STAGES } from './stages.js'
+import { STORY } from './story.js'
 
-export const LADDER = 6
-
-export const STORY = {
-  juno: { start: 'The Circuit shut off the lights on Juno’s block to power its arena. She plans to take them back, one round at a time.', end: 'The block lights up again. Juno takes the long way home just to look at it.' },
-  brann: { start: 'The harbour is closing and the dockers need money. Brann has one thing left to sell: nobody can move him.', end: 'The docks stay open another year. Brann goes back to work on Monday.' },
-  sela: { start: 'Sela’s dance school burned down. She means to rebuild it with prize money, and to find out who held the match.', end: 'The new floor is sprung maple. The first class is free.' },
-  kaia: { start: 'Kaia’s teacher left one instruction: lose to someone worth losing to. So far she can’t find anyone.', end: 'Still unbeaten, she takes a student instead. The lessons go both ways.' },
-  nyx: { start: 'Somebody in the Circuit is selling secrets, and Nyx intends to steal every one of them back.', end: 'The ledger goes to the newspapers. Nyx was never there.' },
-  rook: { start: 'The Circuit copied Rook’s piston design without asking. He has come to demonstrate the original.', end: 'They sign a fair licence. Rook frames the first payment.' },
-}
+export const LADDER = 7 // five rivals, your echo, then the owner
 
 /** The rivals of one arcade run, in order, ending with the fighter's own echo. */
 export function ladderFor(id, seed) {
   let s = seed || 1
-  const rest = FIGHTERS.map(f => f.id).filter(f => f !== id)
+  const rest = ROSTER.map(f => f.id).filter(f => f !== id)
   for (let i = rest.length - 1; i > 0; i--) { s = (s * 16807) % 2147483647; const j = s % (i + 1); [rest[i], rest[j]] = [rest[j], rest[i]] }
-  return [...rest, id]
+  return [...rest, id, 'voss']
 }
 
 export const paletteOpen = (save, i) => i === 0 || (i === 1 && save.wins >= 3) || (i === 2 && save.wins >= 10) || (i === 3 && Object.keys(save.cleared).length > 0)
+export const bossOpen = save => Object.keys(save.cleared).length > 0
 const UNLOCK = ['', 'Win 3 fights', 'Win 10 fights', 'Finish a ladder']
 
 export function moveRows(def, hint) {
@@ -30,12 +23,14 @@ export function moveRows(def, hint) {
     ['Combo', `${P}, ${P}, ${P}`], ['Strong kick', K], ['Sweep', `↓ + ${K}`], ['Launcher', `↓ + ${P}`], ['Overhead', `→ + ${K}`], ['Head kick', `← + ${K}`], ['Throw', G], ['Guard', `${B} or hold ←`], ['Dash', 'tap → → or ← ←'],
     [def.specials.n.name, S], [def.specials.f.name, `→ + ${S}`], [def.specials.d.name, `↓ + ${S}`], [def.specials.b.name, `← + ${S}`],
     [`${def.super.name} (full bar)`, U],
+    ['Powered special (half bar)', `${U}, with any direction`], ['Parry', `tap ${B} just as a hit lands`],
   ]
 }
 
 export function createScreens(ui, app) {
   let box = null
-  const clear = () => { if (box) box.remove(); box = null }
+  let timer = 0
+  const clear = () => { clearInterval(timer); timer = 0; if (box) box.remove(); box = null }
   const node = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e }
   const button = (label, run, { sub, cls, off, first, sound = 'click' } = {}) => {
     const e = node('button', 'hit ' + (cls || ''), label + (sub ? `<small>${sub}</small>` : ''))
@@ -68,7 +63,8 @@ export function createScreens(ui, app) {
         `<p>${save.wins ? `${save.wins} wins, ${save.losses} losses. ` : ''}Difficulty: ${app.difficultyLabel()} (change it any time from Pause).</p>`,
         col(
           run && button('Continue ladder', () => app.ladder(), { cls: 'go', first: true, sub: `${fighterById(run.fighter).name}, fight ${run.rung + 1} of ${LADDER}` }),
-          button('Arcade ladder', () => app.select('arcade'), { cls: run ? '' : 'go', first: !run, sub: 'Six fights to the top' }),
+          button('Arcade ladder', () => app.select('arcade'), { cls: run ? '' : 'go', first: !run, sub: 'The story: seven fights to the top' }),
+          button(save.survival ? 'Continue survival' : 'Survival', () => app.survival(), { sub: save.survival ? `${save.survival.wins} beaten so far` : `How long can you last? Best: ${save.bestStreak || 0}` }),
           row(button('Versus', () => app.select('versus'), { sub: 'One fight against the computer' }), twoPlayer && button('Two players', () => app.select('duo'), { sub: 'Keyboard or controllers' }), button('Training', () => app.select('training'), { sub: 'Practise your combos' })),
           row(button('How to play', () => app.help()), button('Back to Arcadia', () => app.exit(), { sound: 'back' })),
         ),
@@ -76,10 +72,12 @@ export function createScreens(ui, app) {
     },
 
     /** pick: { id, palette }. title says whose turn it is. */
-    select({ title, pick, save, stage, portraits, onPick, onColour, onStage, onFight, onBack, fightLabel }) {
+    select({ title, pick, save, stage, portraits, boss, onPick, onColour, onStage, onFight, onBack, fightLabel }) {
       const def = fighterById(pick.id)
       const cards = node('div', 'ic-cards')
-      FIGHTERS.forEach((f, i) => {
+      const list = boss && bossOpen(save) ? FIGHTERS : ROSTER
+      cards.style.setProperty('--n', list.length)
+      list.forEach((f, i) => {
         const b = button(`<img alt="" src="${portraits[i]}">${f.name.split(' ')[0]}`, () => (f.id === pick.id ? onFight() : onPick(f.id)), { cls: 'ic-card' + (f.id === pick.id ? ' on' : ''), first: f.id === pick.id })
         b.style.setProperty('--c', f.colour)
         b.setAttribute('aria-label', f.name)
@@ -94,14 +92,29 @@ export function createScreens(ui, app) {
     },
 
     ladder({ run, rival, onFight, onQuit, onAbandon }) {
-      const last = run.rung === LADDER - 1
-      const list = ladderFor(run.fighter, run.seed).map((id, i) => `${i < run.rung ? '✔' : i === run.rung ? '▶' : '·'} ${i === LADDER - 1 ? 'Echo of yourself' : fighterById(id).name}`).join('<br>')
+      const list = ladderFor(run.fighter, run.seed).map((id, i) => `${i < run.rung ? '✔' : i === run.rung ? '▶' : '·'} ${i === LADDER - 2 ? 'Your echo' : i === LADDER - 1 && run.rung < LADDER - 1 ? '???' : fighterById(id).name}`).join(' &nbsp; ')
       show([
         `<h2>Fight ${run.rung + 1} of ${LADDER}</h2>`,
-        `<p>${run.rung === 0 ? STORY[run.fighter].start : last ? 'One rival left, and it wears your face.' : `Next up: ${rival.name}, ${rival.tag.toLowerCase()}.`}</p>`,
+        `<p>${run.rung === 0 ? STORY[run.fighter].start : run.rung === LADDER - 2 ? 'The next one wears your face.' : `Next up: ${rival.name}, ${rival.tag.toLowerCase()}.`}</p>`,
         `<p>${list}</p>`,
         row(button('Fight', onFight, { cls: 'go', first: true, sound: 'confirm' }), button('Main menu', onQuit, { sound: 'back' }), button('Give up this run', onAbandon, { sound: 'back' })),
       ])
+    },
+
+    /** One line of a story scene, typed out. Tapping Next first finishes the line, then moves on. */
+    talk({ who, text, colour, last, onNext, onSkip, blip }) {
+      clear()
+      box = node('div', 'ic-talk hit')
+      box.style.setProperty('--c', colour)
+      const p = node('p'), h = node('h3'); h.textContent = who
+      let n = 0
+      const done = () => { clearInterval(timer); timer = 0; p.textContent = text }
+      clearInterval(timer)
+      timer = setInterval(() => { n += 2; p.textContent = text.slice(0, n); if (n % 6 === 0) blip(); if (n >= text.length) done() }, 28)
+      const next = button(last ? 'Fight' : 'Next', () => (timer ? done() : onNext()), { cls: 'go', first: true })
+      box.append(h, p, row(button('Skip', onSkip, { sound: 'back' }), next))
+      ui.append(box)
+      focus()
     },
 
     result({ title, lines, buttons, colour }) {
@@ -113,7 +126,7 @@ export function createScreens(ui, app) {
     moves(def, hint, onBack) {
       const rows = moveRows(def, hint).map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`)
       const half = Math.ceil(rows.length / 2)
-      show([`<h2>${def.name}: moves</h2>`, row(node('table', 'ic-table', rows.slice(0, half).join('')), node('table', 'ic-table', rows.slice(half).join(''))), '<p>→ means toward your opponent. A punch or kick that lands can be followed at once by a stronger move, then a special.</p>', row(button('Back', onBack, { cls: 'go', first: true, sound: 'back' }))], 'wide')
+      show([row(button('Back', onBack, { cls: 'go', first: true, sound: 'back' }), node('h2', '', `${def.name}: moves`)), row(node('table', 'ic-table', rows.slice(0, half).join('')), node('table', 'ic-table', rows.slice(half).join(''))), '<p>→ means toward your opponent. A punch or kick that lands can be followed at once by a stronger move, then a special.</p>'], 'wide')
     },
 
     help(onBack, onMoves) {
@@ -121,7 +134,8 @@ export function createScreens(ui, app) {
         '<h2>How to play</h2>',
         '<p>Empty your rival’s health bar. Win two rounds to take the match.</p>',
         '<p><b>Easy start:</b> walk in, tap Punch three times for a combo, then Special. On Fun difficulty the Block button stops everything.</p>',
-        '<p><b>Then learn:</b> sweeps must be blocked crouching, overheads and jump attacks standing. Throws beat blocking. The bar under your health fills as you fight; when it glows, press Super.</p>',
+        '<p><b>Then learn:</b> sweeps must be blocked crouching, overheads and jump attacks standing. Throws beat blocking, and blocking too long breaks your guard. Tap Block just as a hit lands to parry it.</p>',
+        '<p><b>Your bar:</b> at half, Super gives a powered-up version of a special. Full, it unleashes the super move. Heavy hits near a wall pin your rival there for one more.</p>',
         '<p><b>Keyboard:</b> move WASD or arrows, J punch, K kick, L special, I or Space block, U grab, O super.<br><b>Controller:</b> X punch, A kick, Y special, RB or RT block, B grab, LB or LT super.<br><b>Two players:</b> one side uses WASD with F G H, R block, T grab, Y super. The other uses arrows with J K L, I block, O grab, U super.</p>',
         row(button('Back', onBack, { cls: 'go', first: true, sound: 'back' }), button('Move lists', onMoves)),
       ], 'wide')

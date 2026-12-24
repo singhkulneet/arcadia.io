@@ -102,7 +102,23 @@ export const FIGHTERS = [
     },
     super: su({ name: 'Foundry Cannon', kind: 'beam', st: 18, ac: 36, rc: 30, dmg: 68, hits: 6, every: 6, hs: 28, box: [0.5, 12, 0.85, 1.75], anim: ['castW', 'cast'], limb: 'aH', finisher: 2 }),
   },
+  {
+    // The Circuit's owner: the last rung of the ladder, and playable once somebody has beaten a ladder.
+    id: 'voss', boss: true, name: 'Marshal Voss', tag: 'Owner of the Circuit', blurb: 'Wrote the rules, then learned every way around them.',
+    colour: '#ffcf4a', element: 'gold', hp: 1120, power: 1.0, walk: 2.75, jump: 9.4, scale: 1.08, stance: 'guardWide', idle: 'calm',
+    stats: { power: 5, speed: 3, reach: 4 }, stage: 'summit', reach: 0.12,
+    look: { skin: '#c99477', hair: '#e8e4dc', hairStyle: 'crop', tail: 'coat', top: '#15131c', topStyle: 'armor', sleeves: 'long', pants: '#221d2e', pantStyle: 'tight', boots: '#0e0c12', gloves: '#e9e2d0', gauntlets: '#c79a3a', pauldrons: '#c79a3a', belt: '#c79a3a', accent: '#ffcf4a', knees: '#c79a3a', stripe: true, eyes: '#c8901a', build: build({ shoulder: 1.16, chest: 1.12, arm: 1.12, muscle: 1.1, leg: 1.06, glove: 1.15 }) },
+    specials: {
+      n: sp({ name: 'Coin Toss', kind: 'proj', st: 13, ac: 1, rc: 20, dmg: 74, hs: 23, anim: ['castW', 'cast'], limb: 'aH', proj: { speed: 10, y: 1.3, r: 0.22, life: 80 } }),
+      f: sp({ name: 'Eviction', kind: 'rush', st: 15, ac: 18, rc: 22, dmg: 120, hs: 30, lunge: 9, armor: true, knockdown: true, box: [0.1, 1.1, 0.6, 1.7], anim: ['rushW', 'shoulder'], limb: 'aS' }),
+      d: sp({ name: 'House Rules', kind: 'burst', st: 18, ac: 8, rc: 24, dmg: 105, hs: 28, h: 'low', launch: 8.5, box: [-1.4, 2.1, 0, 0.6], anim: ['stompW', 'stomp'], limb: 'lF', quake: true }),
+      b: sp({ name: 'Back Door', kind: 'tele', st: 16, ac: 4, rc: 14, dmg: 95, hs: 26, to: 'behind', box: [0.1, 1.2, 0.8, 1.8], anim: ['dash', 'hookW', 'upper'], limb: 'bH' }),
+    },
+    super: su({ name: 'Final Offer', kind: 'flurry', st: 10, ac: 48, rc: 30, dmg: 46, hits: 8, every: 6, hs: 26, blink: true, box: [-1.1, 1.45, 0.3, 2.1], anim: ['dash', 'cross', 'kick', 'upper', 'axe'], finisher: 2.6 }),
+  },
 ]
+/** The fighters everyone starts with. */
+export const ROSTER = FIGHTERS.filter(f => !f.boss)
 
 export const fighterById = id => FIGHTERS.find(f => f.id === id) || FIGHTERS[0]
 

@@ -56,7 +56,8 @@ class Actor {
     const t = f.t
     let air = f.y > 0.01, breathe = Math.sin(this.time * 2.4), hand = 0
 
-    if (intro && f.state === 'idle') { blend(POSES.intro, guard, (intro - 60) / 36); rate = 0.18 }
+    if (f.speaking) { set(POSES.talk); P.a[0] += Math.sin(this.time * 4.4) * 9; P.a[1] += Math.sin(this.time * 3.1) * 14; P.h += Math.sin(this.time * 2.2) * 4; rate = 0.14 }
+    else if (intro && f.state === 'idle') { blend(POSES.intro, guard, (intro - 60) / 36); rate = 0.18 }
     else switch (f.state) {
       case 'walk': {
         this.walk += dt * f.vx * f.face * 2.6
@@ -78,6 +79,8 @@ class Actor {
       case 'down': set(POSES.down); rate = 0.45; breathe = 0; break
       case 'getup': blend(POSES.getup, guard, (t - 8) / 10); rate = 0.3; break
       case 'thrown': set(POSES.thrown); P.rot -= t * 5; rate = 0.4; air = true; break
+      case 'dizzy': set(POSES.dizzy); P.x += Math.sin(this.time * 5) * 0.09; P.tw += Math.sin(this.time * 3.6) * 14; P.h += Math.sin(this.time * 7) * 8; rate = 0.22; break
+      case 'splat': set(POSES.splat); rate = 0.6; air = true; break
       case 'win': set(POSES.win); P.a[0] += Math.sin(this.time * 7) * 7; rate = 0.14; break
       case 'lose': set(POSES.lose); rate = 0.08; break
       case 'attack': {
@@ -154,6 +157,11 @@ export class View {
     this.t = 0
     this.focus = null
     this.showcase = null
+    // Drawn between the arena and the fighters to push the arena back while a super plays.
+    this.dim = new THREE.Mesh(new THREE.PlaneGeometry(60, 30), new THREE.MeshBasicMaterial({ color: '#06030f', transparent: true, opacity: 0, depthWrite: false, fog: false }))
+    this.dim.position.set(0, 6, -1.6); this.dim.visible = false
+    this.scene.add(this.dim)
+    this.punch = 0
   }
 
   setStage(id) {
@@ -163,6 +171,11 @@ export class View {
     this.stageId = id
     this.stage = buildStage(id, this.scene, this.quality)
     for (const a of this.actors) a.model.uniforms.rimColor.value.set(this.stage.rim)
+    this.reflect()
+  }
+
+  reflect() {
+    for (const a of this.actors) if (a.model.mirror && this.stage) a.model.mirror.material.opacity = this.stage.gloss
   }
 
   setActors(list) {
@@ -170,8 +183,10 @@ export class View {
     this.actors = list.map(([def, palette]) => {
       const a = new Actor(this.scene, def, palette, this.quality, this.shadowTex)
       if (this.stage) a.model.uniforms.rimColor.value.set(this.stage.rim)
+      if (this.quality.reflections) a.model.addReflection(this.scene)
       return a
     })
+    this.reflect()
     this.fx.clear()
   }
 
@@ -182,12 +197,16 @@ export class View {
 
   setQuality(q) {
     this.quality = q
+    for (const a of this.actors) if (a.model.mirror) a.model.mirror.visible = q.reflections
     this.renderer.shadowMap.enabled = q.shadows
     this.fx.amount = q.particles
     if (this.stage) { this.stage.key.castShadow = q.shadows; this.scene.traverse(o => { if (o.material) o.material.needsUpdate = true }) }
   }
 
   kick(amount) { if (!this.ctx.settings.reducedMotion) this.shake = Math.min(0.14, Math.max(this.shake, amount)) }
+
+  /** A quick push in of the camera, for parries and other moments. */
+  zoom(amount) { if (!this.ctx.settings.reducedMotion) this.punch = Math.max(this.punch, amount) }
 
   /** One fixed step of animation and effects during a fight. */
   update(dt, sim) {
@@ -200,6 +219,8 @@ export class View {
       if (!a) return
       if (frozen && f !== sim.freezer) return
       a.animate(f, still ? dt * 0.1 : dt, sim.phase === 'intro' ? sim.phaseT : 0)
+      if (f.state === 'dizzy') { const w = this.t * 6; for (let k = 0; k < 3; k += 1) this.fx.star(f.x + Math.cos(w + k * 2.1) * 0.32, 1.95 * a.def.scale + Math.sin(w + k * 2.1) * 0.07, Math.sin(w + k * 2.1) * 0.3) }
+      if (f.state === 'attack' && f.move.ex && !frozen) this.fx.aura(f.x, f.y, f.def.element, 1.6)
       if (f.meter >= 100 && !frozen) this.fx.aura(f.x, f.y, f.def.element, 0.45)
       if (frozen) for (let k = 0; k < 4; k++) this.fx.aura(f.x, f.y, f.def.element, 1.8)
       // a ribbon behind the striking limb
@@ -217,6 +238,11 @@ export class View {
     for (const p of sim.projectiles) this.fx.trailOfProjectile(p)
     const beamer = sim.f.find(f => f.state === 'attack' && f.move.kind === 'beam' && f.t > f.move.st && f.t <= f.move.st + f.move.ac)
     this.fx.beam(!!beamer && !frozen, beamer ? beamer.x + beamer.face * 0.7 : 0, beamer ? 1.33 * beamer.def.scale : 0, beamer ? beamer.face : 1, beamer && beamer.def.element, this.t)
+    const dim = frozen ? 0.62 : sim.f.some(f => f.state === 'attack' && f.move.super) ? 0.4 : sim.phase === 'ko' && sim.phaseT < 70 ? 0.3 : 0
+    const dm = this.dim.material
+    dm.opacity += (dim - dm.opacity) * 0.2
+    this.dim.visible = dm.opacity > 0.02
+    this.punch *= 0.9
     this.fx.update(still ? dt * 0.35 : frozen ? dt * 0.5 : dt)
     if (this.stage) { this.stage.update(dt); this.fx.weather(this.stage.motes, frozen ? 0 : dt) }
 
@@ -232,6 +258,7 @@ export class View {
     if (this.focus) { x = this.focus.x + this.focus.face * 0.35; d = 3.9; y = 1.22; rate = 0.2 }
     else if (sim.phase === 'intro' && sim.phaseT < 45) { d *= 1.18; y += 0.15 }
     else if (sim.phase === 'ko' && sim.phaseT < 90) { const loser = sim.winner === null ? null : sim.f[1 - sim.winner]; if (loser) x = (x + loser.x) / 2; d *= 0.86 }
+    d *= 1 - this.punch
     const halfW = d * TAN * aspect
     x = Math.max(-7.6 + halfW, Math.min(7.6 - halfW, x))
     if (7.6 - halfW < 0) x = 0
@@ -239,11 +266,12 @@ export class View {
     this.shake *= 0.86
   }
 
-  /** The fighter-select screen: one or two fighters standing to the right of the menu. */
-  idle(dt, x = 1.1) {
+  /** Menu screens: one or two fighters standing to the right of the menu, or face to face for a story scene. */
+  idle(dt, x = 1.1, speaker = -1) {
     this.t += dt
+    this.dim.material.opacity = 0; this.dim.visible = false
     this.actors.forEach((a, i) => {
-      const fake = { state: 'idle', t: 0, x: this.actors.length > 1 ? x + (i ? 0.75 : -0.75) : x, y: 0, vx: 0, face: this.actors.length > 1 ? (i ? -1 : 1) : -1, flash: 0, frozen: 0 }
+      const fake = { state: 'idle', speaking: i === speaker, t: 0, x: this.actors.length > 1 ? x + (i ? 0.75 : -0.75) : x, y: 0, vx: 0, face: this.actors.length > 1 ? (i ? -1 : 1) : -1, flash: 0, frozen: 0 }
       a.animate(fake, dt, 0)
       a.px = a.x
     })
@@ -253,7 +281,7 @@ export class View {
     if (this.stage) { this.stage.update(dt); this.fx.weather(this.stage.motes, dt) }
     const aspect = this.camera.aspect || 1.8
     const d = Math.max(4.6, 4.2 / (TAN * aspect * 2))
-    this.cam.x += (0 - this.cam.x) * 0.1; this.cam.y += (1.02 - this.cam.y) * 0.1; this.cam.d += (d - this.cam.d) * 0.1
+    this.cam.x += (0 - this.cam.x) * 0.1; this.cam.y += ((x ? 1.02 : 0.88) - this.cam.y) * 0.1; this.cam.d += (d - this.cam.d) * 0.1
   }
 
   render(alpha, frameDt) {
@@ -301,6 +329,7 @@ export class View {
     this.setActors([])
     if (this.stage) this.stage.dispose()
     this.fx.dispose()
+    this.dim.geometry.dispose(); this.dim.material.dispose()
     this.shadowTex.dispose()
     this.renderer.dispose()
   }

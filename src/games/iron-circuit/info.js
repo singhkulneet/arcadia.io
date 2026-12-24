@@ -18,7 +18,7 @@ export default {
   id: 'iron-circuit',
   title: 'Iron Circuit',
   kind: 'One-on-one fighter',
-  text: 'Six fighters, each with their own style, combos and super move. Play the computer or a friend beside you.',
+  text: 'A story ladder, survival and versus. Parry, break guards and pin rivals to the wall.',
   category: 'fighting',
   players: { max: 2, on: 'computer' },
   order: 20,

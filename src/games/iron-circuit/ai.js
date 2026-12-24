@@ -4,9 +4,9 @@ import { IDLE_PAD } from './sim.js'
 import { METER_MAX } from './combat.js'
 
 const SKILL = [
-  { react: 26, guard: 0.14, think: [26, 56], aggress: 0.45, combo: 1, anti: 0.1, punish: 0.05, special: 0.14, super: 0.25, low: 0 },
-  { react: 14, guard: 0.52, think: [10, 28], aggress: 0.65, combo: 3, anti: 0.5, punish: 0.45, special: 0.25, super: 0.7, low: 0.6 },
-  { react: 7, guard: 0.84, think: [2, 12], aggress: 0.78, combo: 5, anti: 0.85, punish: 0.9, special: 0.3, super: 1, low: 0.95 },
+  { react: 26, guard: 0.14, think: [26, 56], aggress: 0.45, combo: 1, anti: 0.1, punish: 0.05, special: 0.14, super: 0.25, low: 0, parry: 0 },
+  { react: 14, guard: 0.52, think: [10, 28], aggress: 0.65, combo: 3, anti: 0.5, punish: 0.45, special: 0.25, super: 0.7, low: 0.6, parry: 0.1 },
+  { react: 7, guard: 0.84, think: [2, 12], aggress: 0.78, combo: 5, anti: 0.85, punish: 0.9, special: 0.3, super: 1, low: 0.95, parry: 0.32 },
 ]
 
 export class AI {
@@ -40,7 +40,15 @@ export class AI {
     const dist = Math.abs(foe.x - me.x), toward = foe.x > me.x ? 1 : -1
     const fwd = { x: toward }, back = { x: -toward }, down = { y: 1 }
 
-    if (['hit', 'airhit', 'down', 'thrown', 'getup'].includes(me.state)) this.queue.length = 0
+    if (['hit', 'airhit', 'down', 'thrown', 'getup', 'dizzy', 'splat'].includes(me.state)) this.queue.length = 0
+
+    // A sharp opponent sometimes taps guard at the last instant for a parry.
+    const fm = foe.move
+    if (k.parry && foe.state === 'attack' && fm.box && foe.t === Math.max(1, fm.st - 3) && dist < 1.8 && me.neutral && !me.prev.block && r() < k.parry) {
+      this.queue = [this.hold({ block: true }, 12)]
+    }
+    // A stunned player is an invitation.
+    if (me.neutral && (foe.state === 'dizzy' || foe.state === 'splat') && dist < 2.2 && !this.queue.length && r() < 0.1 + k.punish * 0.3) this.combo(me, true)
 
     // Follow up a connected hit.
     const hitting = me.state === 'attack' && me.connected && (foe.state === 'hit' || foe.state === 'airhit')
@@ -103,6 +111,7 @@ export class AI {
     let q
     if (foe.state === 'down' || foe.state === 'getup') q = dist < 1.6 ? [this.hold(back, 10)] : [this.hold(fwd, 14)]
     else if (me.meter >= METER_MAX && dist < 2 && r() < k.super * 0.35) q = [this.press('super')]
+    else if (me.meter >= 50 && me.meter < METER_MAX && dist < 2.4 && r() < k.super * 0.08) q = [this.press('super', r() < 0.5 ? fwd : {})]
     else if (dist > 2.6) {
       if (zoner.length && r() < k.special * 1.4) q = [useSpecial(zoner[Math.floor(r() * zoner.length)][0])]
       else if (r() < k.aggress) q = r() < 0.3 ? [this.hold(fwd, 3), this.hold({}, 3), this.hold(fwd, 4)] : [this.hold(fwd, 20 + r() * 24 | 0)]

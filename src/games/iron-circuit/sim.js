@@ -1,6 +1,6 @@
 // The fight itself: fixed 60 Hz, no rendering or sound. Everything the screen should show comes out as events.
 import { NORMALS } from './fighters.js'
-import { placeBox, overlaps, contactPoint, guardStops, applyDamage, METER_MAX } from './combat.js'
+import { placeBox, overlaps, contactPoint, guardStops, applyDamage, METER_MAX, GUARD_MAX, EX_COST, exMove } from './combat.js'
 
 export const HALF = 7          // the walls
 export const APART = 6.6       // fighters can't be further apart than this
@@ -15,10 +15,11 @@ class Fighter {
     this.opts = opts // { dealt, taken, easyGuard, buffer, autoMeter }
     this.meter = 0
     this.wins = 0
+    this.parries = 0
     this.reset(i ? 1.7 : -1.7, i ? -1 : 1)
   }
   reset(x, face) {
-    Object.assign(this, { x, y: 0, vx: 0, vy: 0, face, hp: this.maxHp, state: 'idle', t: 0, move: null, moveName: '', stun: 0, combo: 0, comboDmg: 0, juggles: 0, hitCount: 0, connected: false, inv: 0, frozen: 0, flash: 0, airUsed: false, prev: IDLE_PAD, buf: {}, tapDir: 0, tapAge: 99, grabbed: null, crouching: false, hitKind: 'hitMid', lastHit: -99, spawned: false })
+    Object.assign(this, { x, y: 0, vx: 0, vy: 0, face, hp: Math.max(1, Math.round(this.maxHp * (this.opts.startHp || 1))), guard: GUARD_MAX, parryT: 0, parryWait: 0, splatted: false, state: 'idle', t: 0, move: null, moveName: '', stun: 0, combo: 0, comboDmg: 0, juggles: 0, hitCount: 0, connected: false, inv: 0, frozen: 0, flash: 0, airUsed: false, prev: IDLE_PAD, buf: {}, tapDir: 0, tapAge: 99, grabbed: null, crouching: false, hitKind: 'hitMid', lastHit: -99, spawned: false })
   }
   set(state, t = 0) { this.state = state; this.t = t; if (state !== 'attack') { this.move = null; this.moveName = '' } }
   get grounded() { return this.y <= 0.0001 }
@@ -67,6 +68,10 @@ export class Sim {
     for (const f of this.f) {
       const p = pads[f.i]
       // Buttons are remembered for a few frames, so a press slightly early still comes out.
+      // A fresh press of Block, just before a hit lands, is a parry. Mashing it doesn't work: it needs a rest.
+      if (f.parryT > 0) f.parryT--
+      if (f.parryWait > 0) f.parryWait--
+      if (p.block && !f.prev.block) { if (f.parryWait <= 0) f.parryT = f.opts.parryWindow || 8; f.parryWait = 24 }
       for (const b of BUTTONS) {
         if (f.buf[b] > 0) f.buf[b]--
         if (p[b] && !f.prev[b]) f.buf[b] = f.opts.buffer || 9
@@ -131,7 +136,7 @@ export class Sim {
     if (winner !== null) this.f[winner].wins++
     const perfect = winner !== null && this.f[winner].hp >= this.f[winner].maxHp
     this.emit(ko ? 'ko' : 'timeup', { winner, perfect })
-    for (const f of this.f) if (f.hp <= 0 && f.state !== 'down') { f.set('airhit'); f.vy = Math.max(f.vy, 6.5); f.vx = -f.face * 3.5; f.y = Math.max(f.y, 0.02) }
+    for (const f of this.f) if (f.hp <= 0 && f.state !== 'down' && f.state !== 'thrown') { f.set('airhit'); f.vy = Math.max(f.vy, 6.5); f.vx = -f.face * 3.5; f.y = Math.max(f.y, 0.02) }
   }
 
   /** Start an attack if the pad asks for one and the fighter is allowed to. */
@@ -140,6 +145,10 @@ export class Sim {
     const air = !f.grounded
     const want = []
     if (f.buf.super > 0 && f.meter >= METER_MAX && !air) want.push(['super', f.def.super, 'super'])
+    else if (f.buf.super > 0 && f.meter >= EX_COST && !air) { // half a bar: a powered-up special
+      const k = down ? 'd' : fwd ? 'f' : back ? 'b' : 'n'
+      want.push([k, exMove(f.def.specials[k]), 'super'])
+    }
     if (f.buf.special > 0 && !air) {
       const k = down ? 'd' : fwd ? 'f' : back ? 'b' : 'n'
       want.push([k, f.def.specials[k], 'special'])
@@ -173,6 +182,7 @@ export class Sim {
     if (move.lunge && !move.special) f.vx = f.face * move.lunge * 0.6
     else if (f.grounded) f.vx = 0
     if (move.inv) f.inv = move.inv
+    if (move.ex) { f.meter -= EX_COST; this.emit('ex', { i: f.i, name: move.name }) }
     if (move.super) {
       f.meter = 0
       this.freeze = 48; this.freezer = f
@@ -201,7 +211,8 @@ export class Sim {
 
     switch (f.state) {
       case 'idle': case 'walk': case 'crouch': case 'block': {
-        f.combo = 0; f.juggles = 0
+        f.combo = 0; f.juggles = 0; f.splatted = false
+        if (f.state !== 'block' && f.guard < GUARD_MAX) f.guard = Math.min(GUARD_MAX, f.guard + 0.3)
         f.face = toFoe
         if (this.tryAttack(f, pad, foe)) break
         const threatened = foe.state === 'attack' && Math.abs(foe.x - f.x) < 2.4 || this.projectiles.some(p => p.owner !== f.i && Math.abs(p.x - f.x) < 1.8)
@@ -254,6 +265,14 @@ export class Sim {
         if (f.t >= 18) { f.set('idle'); f.inv = 6 }
         break
       case 'thrown': break // moved by the thrower
+      case 'dizzy': // guard broken
+        f.vx *= 0.85
+        if (--f.stun <= 0) { f.set('idle'); f.guard = GUARD_MAX }
+        break
+      case 'splat': // stuck to the wall for a moment, open to one more hit
+        f.vx = 0; f.vy = 0
+        if (--f.stun <= 0) { f.set('airhit'); f.vx = -Math.sign(f.x) * 1.4; f.vy = 1.5; f.y = Math.max(f.y, 0.02) }
+        return
       case 'win': case 'lose': f.vx *= 0.8; break
     }
 
@@ -375,6 +394,17 @@ export class Sim {
       foe.t = 0; foe.hitCount = 0; foe.lastHit = -99; foe.inv = 20
       return
     }
+    // Parry: the hit is turned away and the attacker is left open.
+    if (!m.grab && !m.super && foe.parryT > 0 && foe.grounded && ['idle', 'walk', 'crouch', 'block', 'blockstun'].includes(foe.state) && (f.x - foe.x) * foe.face > -0.2) {
+      foe.parryT = 0; foe.parryWait = 0; foe.parries++
+      foe.meter = Math.min(METER_MAX, foe.meter + 14)
+      foe.guard = Math.min(GUARD_MAX, foe.guard + 20)
+      foe.set('idle'); foe.inv = 8
+      this.hitstop = 12
+      this.emit('parry', { i: foe.i, x: at.x, y: at.y })
+      if (!projectile) { f.set('hit'); f.stun = 26; f.hitKind = 'hitHigh'; f.vx = -f.face * 2.4 }
+      return
+    }
     const armored = foe.state === 'attack' && fm.armor && foe.t <= fm.st + fm.ac && !m.grab && !m.super
     const guarding = (foe.state === 'block' || foe.state === 'blockstun' || (foe.opts.autoGuard && foe.neutral)) && foe.grounded
     const blocked = !m.grab && guarding && guardStops(m.h, foe.crouching, foe.opts.easyGuard) && (f.x - foe.x) * foe.face > -0.2
@@ -394,14 +424,32 @@ export class Sim {
       foe.set('blockstun'); foe.stun = m.bs
       foe.vx = dirX * (m.push + 0.8)
       this.pushBack(f, foe, dirX, m.push, projectile)
+      foe.guard -= (m.dmg * (m.special ? 0.3 : 0.2)) * (foe.opts.easyGuard ? 0.5 : 1)
+      if (foe.guard <= 0) {
+        foe.guard = 0
+        foe.set('dizzy'); foe.stun = 80; foe.vx = dirX * 1.5
+        this.hitstop = 14
+        this.emit('guardbreak', { i: foe.i, x: foe.x })
+      }
       return
     }
     foe.flash = 5
     if (armored && foe.hp > 0) return
     foe.face = -dirX || foe.face
+    if (foe.state === 'dizzy') foe.guard = GUARD_MAX
     if (m.freeze) { foe.frozen = m.super ? 80 : 30 }
     if (m.grab) { this.startThrow(f, foe, m); return }
     const air = !foe.grounded
+    // A heavy blow near the wall pins the victim to it.
+    const heavy = m.knockdown || (m.big && m.push >= 4) || m.wall
+    if (heavy && !foe.splatted && foe.hp > 0 && !m.super && foe.x * dirX > HALF - 1.25) {
+      foe.splatted = true
+      foe.set('splat'); foe.stun = 30; foe.vx = foe.vy = 0
+      foe.x = dirX * (HALF - 0.38); foe.y = 0.55
+      this.hitstop = 12
+      this.emit('splat', { x: foe.x, side: dirX })
+      return
+    }
     if (m.launch || air || m.knockdown || foe.hp <= 0 || (m.pop && foe.combo > 1)) {
       foe.juggles++
       foe.set('airhit')

@@ -324,7 +324,19 @@ export class Model {
     }
     this.skeleton = skeleton
   }
+  /** A faint upside-down copy under the floor, for polished and wet arenas. It shares the skeleton, so it costs one draw. */
+  addReflection(scene) {
+    const m = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, depthTest: false, side: THREE.BackSide, opacity: 0.16 })
+    const r = this.mirror = new THREE.SkinnedMesh(this.geometry, m)
+    r.bindMode = THREE.DetachedBindMode // skinned in world space, then flipped by its own scale
+    r.bind(this.skeleton, new THREE.Matrix4())
+    r.scale.y = -1
+    r.frustumCulled = false
+    r.renderOrder = -1
+    scene.add(r)
+  }
   dispose() {
+    if (this.mirror) { this.mirror.removeFromParent(); this.mirror.material.dispose() }
     this.geometry.dispose()
     this.mesh.material.dispose()
     if (this.outline) this.outline.material.dispose()

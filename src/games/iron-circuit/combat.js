@@ -2,6 +2,23 @@
 // Units: metres, seconds, frames at 60 a second. Boxes are { x0, x1, y0, y1 } in world space.
 
 export const METER_MAX = 100
+export const GUARD_MAX = 100
+export const EX_COST = 50
+
+const ex = new WeakMap()
+/** The powered-up form of a special: harder, faster, longer, at the price of half a meter. */
+export function exMove(m) {
+  let e = ex.get(m)
+  if (e) return e
+  e = { ...m, ex: true, name: 'EX ' + m.name, lvl: m.lvl + 0.5, dmg: Math.round(m.dmg * (m.grab ? 1.25 : 1.3)), hs: (m.hs || 20) + 6, chip: m.grab ? 0 : 0.18, big: true, wall: true }
+  if (m.hits) e.hits = m.hits + 1
+  if (m.proj) { e.proj = { ...m.proj, speed: m.proj.speed * 1.25, r: m.proj.r * 1.45, hits: (m.proj.hits || 1) + 1 }; e.every = m.every || 8 }
+  if (m.kind === 'rush') { e.armor = true; e.lunge = m.lunge * 1.15 }
+  if (m.inv) e.inv = m.inv + 5
+  e.st = Math.max(2, m.st - 2)
+  ex.set(m, e)
+  return e
+}
 
 /** A move box [forward0, forward1, y0, y1] placed on a fighter at x, y facing +1 or -1. */
 export function placeBox([f0, f1, y0, y1], x, y, face) {
