@@ -11,23 +11,26 @@ const solo = {
     jump: { keys: ['Space', 'KeyW', 'ArrowUp'], pad: ['A'], label: 'Jump' },
     attack: { keys: ['KeyJ', 'KeyF', 'Enter'], pad: ['X', 'RT'], label: 'Hit' },
     throw: { keys: ['KeyK', 'KeyG'], pad: ['B', 'RB', 'Y'], label: 'Throw or kick' },
+    burst: { keys: ['KeyL', 'KeyE'], pad: ['LB', 'LT'], label: 'Ink burst' },
   },
   axes: {
     x: { neg: ['ArrowLeft', 'KeyA'], pos: ['ArrowRight', 'KeyD'], pad: 'LX', label: 'Move' },
     y: { neg: ['ArrowUp', 'KeyW'], pos: ['ArrowDown', 'KeyS'], pad: 'LY', label: 'Aim or duck' },
   },
-  touch: { left: { type: 'stick', x: 'x', y: 'y' }, right: [{ action: 'attack', label: 'Hit', size: 'l' }, { action: 'jump', label: 'Jump' }, { action: 'throw', label: 'Throw' }] },
+  touch: { left: { type: 'stick', x: 'x', y: 'y' }, right: [{ action: 'attack', label: 'Hit', size: 'l' }, { action: 'jump', label: 'Jump' }, { action: 'throw', label: 'Throw' }, { action: 'burst', label: 'Burst', size: 's' }] },
 }
 
-const seat = p => ({ left: { type: 'stick', x: p + 'x', y: p + 'y' }, right: [{ action: p + 'attack', label: 'Hit', size: 'l' }, { action: p + 'jump', label: 'Jump' }, { action: p + 'throw', label: 'Throw' }] })
+const seat = p => ({ left: { type: 'stick', x: p + 'x', y: p + 'y' }, right: [{ action: p + 'attack', label: 'Hit', size: 'l' }, { action: p + 'jump', label: 'Jump' }, { action: p + 'throw', label: 'Throw' }, { action: p + 'burst', label: 'Burst', size: 's' }] })
 const duo = {
   actions: {
     p1jump: { keys: ['KeyW', 'Space'], pad: ['A'], label: 'P1 jump' },
     p1attack: { keys: ['KeyF'], pad: ['X', 'RT'], label: 'P1 hit' },
     p1throw: { keys: ['KeyG'], pad: ['B', 'RB', 'Y'], label: 'P1 throw' },
+    p1burst: { keys: ['KeyH'], pad: ['LB', 'LT'], label: 'P1 burst' },
     p2jump: { keys: ['ArrowUp'], pad2: ['A'], label: 'P2 jump' },
     p2attack: { keys: ['Comma', 'Numpad1'], pad2: ['X', 'RT'], label: 'P2 hit' },
     p2throw: { keys: ['Period', 'Numpad2'], pad2: ['B', 'RB', 'Y'], label: 'P2 throw' },
+    p2burst: { keys: ['Slash', 'Numpad3'], pad2: ['LB', 'LT'], label: 'P2 burst' },
   },
   axes: {
     p1x: { neg: ['KeyA'], pos: ['KeyD'], pad: 'LX', label: 'P1 move' }, p1y: { neg: ['KeyW'], pos: ['KeyS'], pad: 'LY', label: 'P1 aim' },
@@ -36,7 +39,7 @@ const duo = {
   touch: { seats: [seat('p1'), seat('p2')] },
 }
 
-const newSave = () => ({ stars: TOUR.map(() => 0), unlocked: 1, wave: 0, wins: 0, kos: 0, ink: 0, hat: 0, players: 1, brawl: { cpus: 1, target: 3, arena: 'random' }, survivalArena: 'desk' })
+const newSave = () => ({ stars: TOUR.map(() => 0), unlocked: 1, wave: 0, wins: 0, kos: 0, ink: 0, hat: 0, players: 1, brawl: { cpus: 1, target: 3, arena: 'random' }, survivalArena: 'desk', combo: 0 })
 
 export default {
   id: 'ink-riot',
@@ -47,6 +50,9 @@ export default {
 
   async create(ctx) {
     const save = ctx.save.data
+    // Saves from before the fifth world: give the new pages a place, and open the first of them to anyone who had finished.
+    while (save.stars.length < TOUR.length) save.stars.push(0)
+    for (let i = save.unlocked; i < TOUR.length && save.stars[i - 1]; i++) save.unlocked = i + 1
     const rules = ctx.difficulty.mix(RULES), skill = ctx.difficulty.mix(SKILL)
     let level = ctx.difficulty.level
     ctx.difficulty.onChange(d => { level = d.level; if (world) for (const f of world.fighters) if (!f.human) { f.power = rules.foePower; f.speedScale = rules.foeSpeed; f.rest = rules.foeRest } })
@@ -85,7 +91,7 @@ export default {
       const boss = !!spec.boss
       const f = world.addFighter({
         x, y, team, weapon: spec.weapon, hp: Math.round(spec.hp * rules.foeHp), size: spec.size, boss: spec.boss,
-        color: spec.ink || FOE_INKS[i % FOE_INKS.length], hat: boss ? (spec.boss === 'The Smudge King' ? 6 : spec.boss === 'The Headmaster' ? 5 : 2) : spec.hat || 0,
+        color: spec.ink || FOE_INKS[i % FOE_INKS.length], hat: boss ? (spec.boss === 'The Shredder' ? 7 : spec.boss === 'The Smudge King' ? 6 : spec.boss === 'The Headmaster' ? 5 : 2) : spec.hat || 0,
       })
       f.power = rules.foePower; f.speedScale = rules.foeSpeed; f.rest = rules.foeRest
       f.ai = makeBrain(skill, world.rng)
@@ -109,7 +115,7 @@ export default {
     function startTour(i) {
       const page = TOUR[i]
       begin({ mode: 'tour', page: i, humanCount: save.players, label: `Page ${i + 1}: ${page.name}` })
-      newWorld(page.arena, { drops: i === 0 ? 9 : 7 })
+      newWorld(page.arena, { drops: i === 0 ? 9 : 7, perks: i === 0 ? 14 : 10 })
       for (let n = 0; n < match.humanCount; n++) addHuman(n, 0)
       page.foes.forEach((spec, k) => { const [x, y] = spawnAt(k + match.humanCount + (match.humanCount === 1 && k === 0 ? 0 : 0)); addFoe(spec, 1, [x + (k > 2 ? 60 : 0), y - (k > 2 ? 220 : 0)], k) })
       ready()
@@ -121,9 +127,9 @@ export default {
       const b = save.brawl, humanCount = save.players
       const cpus = Math.min(4 - humanCount, Math.max(humanCount === 2 ? 0 : 1, b.cpus))
       begin({ mode: 'brawl', humanCount, cpus, target: b.target, scores: scores || Array(humanCount + cpus).fill(0), round, label: '' })
-      const arena = b.arena === 'random' ? ARENA_IDS[(round - 1 + (arenaOrder ?? (arenaOrder = Math.floor(makeRng(seed)() * 4)))) % ARENA_IDS.length] : b.arena
+      const arena = b.arena === 'random' ? ARENA_IDS[(round - 1 + (arenaOrder ?? (arenaOrder = Math.floor(makeRng(seed)() * ARENA_IDS.length)))) % ARENA_IDS.length] : b.arena
       match.arenaOrder = arenaOrder
-      newWorld(arena, { drops: 3.8 })
+      newWorld(arena, { drops: 3.8, perks: 8, perksForAll: true })
       for (let n = 0; n < humanCount; n++) addHuman(n, n)
       for (let k = 0; k < cpus; k++) {
         const f = addFoe({ weapon: 'fists', hp: 100 / rules.foeHp * (level === 0 ? 0.8 : 1), ink: ['#8ee64b', '#b48cff', '#ffa14a'][k] }, humanCount + k, spawnAt(humanCount + k), k)
@@ -138,7 +144,7 @@ export default {
 
     function startSurvival() {
       begin({ mode: 'survival', humanCount: save.players, wave: 0, next: 0.8, label: 'Get ready', kills: 0 })
-      newWorld(save.survivalArena, { drops: 6 })
+      newWorld(save.survivalArena, { drops: 6, perks: 9 })
       for (let n = 0; n < match.humanCount; n++) addHuman(n, 0)
       ready()
     }
@@ -148,7 +154,7 @@ export default {
       const rng = world.rng
       const boss = n % 5 === 0
       const count = boss ? 1 + Math.min(2, Math.floor(n / 10)) : Math.min(5, 1 + Math.floor((n + (level > 0 ? 1 : 0)) / 2))
-      const pool = ['fists', 'fists', 'ruler', 'pencil', 'stapler', 'square', 'hammer', 'pen', 'eraser'].slice(0, Math.min(9, 2 + n))
+      const pool = ['fists', 'fists', 'ruler', 'pencil', 'stapler', 'umbrella', 'square', 'hammer', 'plane', 'pen', 'eraser'].slice(0, Math.min(11, 2 + n))
       // Fallen bodies and last wave's computer fighters leave the page.
       world.fighters = world.fighters.filter(f => f.human)
       for (const f of match.humans) {
@@ -160,7 +166,7 @@ export default {
       for (let k = 0; k < count; k++) {
         const side = k % 2 ? 0.2 + rng() * 0.2 : 0.6 + rng() * 0.2
         const at = [1600 * side, -40 - k * 90]
-        const spec = boss && k === 0 ? { weapon: ['hammer', 'pencil', 'ruler'][n / 5 % 3 | 0], hp: 180 + n * 14, boss: ['Big Blot', 'Sir Staples', 'Foreman Thud'][n / 5 % 3 | 0], size: 1.65, ink: '#ffb020' } : { weapon: pool[Math.floor(rng() * pool.length)], hp: 40 + Math.min(40, n * 3) }
+        const spec = boss && k === 0 ? { weapon: ['hammer', 'pencil', 'ruler', 'umbrella'][n / 5 % 4 | 0], hp: 180 + n * 14, boss: ['Big Blot', 'Sir Staples', 'Foreman Thud', 'The Shredder'][n / 5 % 4 | 0], size: 1.65, ink: '#ffb020' } : { weapon: pool[Math.floor(rng() * pool.length)], hp: 40 + Math.min(40, n * 3) }
         addFoe(spec, 1, at, k)
       }
       match.label = `Wave ${n}`
@@ -202,7 +208,7 @@ export default {
         else if (match.wave && !match.next) { match.next = 2; screens.banner('Wave cleared', '#8ee64b', 1); ctx.audio.play('coin') }
       }
     }
-    const slowmo = () => { match.slow = ctx.settings.reducedMotion ? 0 : 1.1 }
+    const slowmo = () => { match.slow = ctx.settings.reducedMotion ? 0 : 1.1; view.focus = lastKo }
 
     function finish() {
       const m = match
@@ -226,7 +232,8 @@ export default {
           const pages = save.stars.filter(Boolean).length
           const unlocked = [...INKS, ...HATS].filter(x => x.need > before && x.need <= pages).map(x => x.name)
           if (unlocked.length) out.lines.push(`Unlocked: ${unlocked.join(', ')}. Find it under Ink and hats.`)
-          if (i === TOUR.length - 1) out.lines.push('The Smudge King is wiped off the page. You finished the tour.')
+          if (i === TOUR.length - 1) out.lines.push('The Shredder is scrap. You finished the tour.')
+          else if (i === 11) out.lines.push('The Smudge King is wiped off the page. The library is open.')
           out.buttons = i < TOUR.length - 1 ? [['Next page', () => startTour(i + 1)], ['Again', () => startTour(i)], menu] : [['Tour', () => toMenu('tour')], menu]
         }
       } else if (m.mode === 'survival') {
@@ -256,9 +263,10 @@ export default {
     }
 
     // ---- sound and feel for what the simulation reports
-    let lastSwing = 0
+    let lastSwing = 0, lastKo = null
     function react(e) {
       view.event(e)
+      if (match && !match.over && e.type === 'hit' && e.chain > (save.combo || 0)) save.combo = e.chain
       const a = ctx.audio, pan = e.x !== undefined ? Math.max(-0.8, Math.min(0.8, (e.x - 800) / 800)) : 0
       const quiet = !match || match.over ? 0 : 1
       if (!quiet) return
@@ -270,10 +278,17 @@ export default {
           break
         }
         case 'ko':
+          lastKo = { x: e.x, y: e.y }
           a.synth({ type: 'sawtooth', from: 420, to: 60, time: 0.3, volume: 0.22, filter: 1400, pan })
           a.play('bighit', { pan, rate: 0.7 }); match.stop = 0.1; ctx.input.rumble(1, 200)
           if (!match.humans.some(f => f.id === e.f)) { match.kills = (match.kills || 0) + 1; save.kos++ }
           break
+        case 'burst': a.play('explode', { pan, rate: 1.3 }); a.synth({ type: 'sine', from: 140, to: 900, time: 0.35, volume: 0.3, pan }); match.stop = 0.12; ctx.input.rumble(1, 260); break
+        case 'slam': a.play('explode', { pan, volume: 0.5, rate: 0.6 }); ctx.input.rumble(0.8, 160); break
+        case 'dash': a.play('whoosh', { pan, volume: 0.45, rate: 1.7 }); break
+        case 'perk': a.play('power', { pan, volume: 0.6 }); break
+        case 'block': a.synth({ type: 'sine', from: e.broke ? 700 : 1100, to: e.broke ? 120 : 800, time: 0.12, volume: 0.22, pan }); break
+        case 'thud': a.play('land', { pan, volume: 0.7, rate: 0.6 }); break
         case 'boom': a.play('explode', { pan }); match.stop = 0.08; ctx.input.rumble(1, 250); break
         case 'swing': if (world.t - lastSwing > 0.08) { lastSwing = world.t; a.play('whoosh', { pan, volume: e.heavy ? 0.6 : 0.3, rate: e.heavy ? 0.6 : 1.2 }) } break
         case 'shot': a.synth({ type: 'square', from: e.weapon === 'pen' ? 900 : 620, to: 140, time: 0.07, volume: 0.1, noise: 0.5, pan }); break
@@ -298,6 +313,7 @@ export default {
       i.jump = input.down(p + 'jump') || input.pressed(p + 'jump')
       i.attack = input.down(p + 'attack') || input.pressed(p + 'attack')
       i.throw = input.down(p + 'throw') || input.pressed(p + 'throw')
+      i.burst = input.down(p + 'burst') || input.pressed(p + 'burst')
     }
 
     let carry = 0
@@ -324,7 +340,7 @@ export default {
         }
         if (match.stop > 0) { match.stop -= dt; return }
         let speed = 1
-        if (match.slow > 0) { match.slow -= dt; speed = 0.35 }
+        if (match.slow > 0) { match.slow -= dt; speed = 0.35; if (match.slow <= 0.25) view.focus = null }
         // Slow motion takes fewer simulation steps, not smaller ones, so the ragdolls stay steady.
         carry += speed
         while (carry >= 1) { carry -= 1; advance(dt) }
@@ -342,6 +358,7 @@ export default {
       },
       resize(v) { view.resize(v) },
       setQuality(q) { view.setQuality(q) },
+      gate: { phase: () => !match ? 'menu' : match.over ? 'over' : 'play' },
       pause() { paused = true },
       resume() { paused = false; if (!match && screens.name) screens.redraw() },
       pauseItems() {

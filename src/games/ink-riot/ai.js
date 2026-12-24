@@ -92,11 +92,12 @@ function decide(world, f, b) {
   const dx = gx - f.x, dy = gy - f.y, ax = Math.abs(dx)
   const reach = f.weapon === 'fists' ? 44 * f.size : (w.len + 34) * f.size
   const ranged = !fetching && (w.kind === 'shot' || w.kind === 'boomerang' || w.kind === 'bomb')
+  if (f.boss && f.grounded && ax < 240 && Math.abs(dy) < 90 && rng() < s.aggro * 0.07) b.jumpNow = true
 
   if (ranged) {
     const ideal = w.kind === 'bomb' ? 280 : 330
     b.mx = ax > ideal + 90 ? Math.sign(dx) : ax < ideal - 160 ? -Math.sign(dx) : 0
-    if (Math.abs(dy) < 70 && ax < 620 && rng() < s.swing) { if (!b.mx || b.mx === Math.sign(dx)) b.attackNow = true; face(f, dx, b) }
+    if ((w.homing || Math.abs(dy) < 70) && ax < 620 && rng() < s.swing) { if (!b.mx || b.mx === Math.sign(dx)) b.attackNow = true; face(f, dx, b) }
   } else if (fetching || ax > reach * 0.75) {
     b.mx = Math.sign(dx)
     if (rng() > s.aggro && !fetching && ax < 200) b.mx = 0

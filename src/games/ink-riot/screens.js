@@ -21,8 +21,8 @@ const CSS = `
 .ik .ik-card b { font-size:clamp(19px, 3.4vmin, 26px); } .ik .ik-card span { font-size:12px; opacity:.8; font-weight:500; }
 .ik-pages { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px; width:min(640px, 100% - 104px); }
 @media (max-width:520px) { .ik-pages { width:100%; } }
-@media (min-width:720px) { .ik-pages { grid-template-columns:repeat(4, minmax(0, 1fr)); width:min(820px, 100%); } }
-.ik .ik-page { display:grid; gap:2px; text-align:left; padding:6px 10px; font-size:14px; line-height:1.2; } .ik .ik-page i { font-style:normal; color:#ffd23f; letter-spacing:2px; font-size:13px; }
+@media (min-width:720px) { .ik-pages { grid-template-columns:repeat(5, minmax(0, 1fr)); width:min(880px, 100%); } }
+.ik .ik-page { display:grid; gap:2px; text-align:left; padding:6px 10px; font-size:13px; line-height:1.2; min-width:0; } .ik .ik-page i { font-style:normal; color:#ffd23f; letter-spacing:2px; font-size:13px; }
 .ik .ik-page.boss { border-color:#ff6b5e99; }
 .ik-swatch { display:inline-block; width:16px; height:16px; border-radius:50%; margin-right:6px; vertical-align:-2px; border:2px solid #14101f; }
 .ik-hud { position:absolute; top:calc(var(--st) + 8px); left:calc(var(--sl) + 12px); display:flex; gap:8px; }
@@ -30,6 +30,8 @@ const CSS = `
 .ik-bar { height:7px; border-radius:4px; background:#0006; overflow:hidden; margin:3px 0; } .ik-bar i { display:block; height:100%; }
 .ik-top { position:absolute; top:calc(var(--st) + 8px); left:50%; transform:translateX(-50%); text-align:center; font-weight:900; font-size:15px; background:rgba(14,11,28,.62); border-radius:10px; padding:3px 14px; white-space:nowrap; }
 .ik-boss { width:min(360px, 40vw); margin-top:3px; }
+.ik-meter { height:5px; border-radius:3px; background:#0006; overflow:hidden; margin-top:4px; } .ik-meter i { display:block; height:100%; background:#c58bff; }
+.ik-ready { color:#e2c4ff; animation:ik-blink .5s steps(2) infinite; } @keyframes ik-blink { 50% { opacity:.45 } }
 .ik-banner { position:absolute; top:30%; left:0; right:0; text-align:center; font-size:clamp(34px, 8vw, 72px); font-weight:900; transform:rotate(-2deg); text-shadow:0 5px 0 #14101f, 0 0 24px #0008; animation:ik-pop .25s ease-out; }
 .ik-hint { position:absolute; left:50%; transform:translateX(-50%); top:calc(var(--st) + 66px); background:rgba(14,11,28,.8); border-radius:10px; padding:6px 14px; font-size:13px; white-space:nowrap; }
 @keyframes ik-pop { from { transform:scale(1.7) rotate(-2deg); opacity:0 } }
@@ -99,9 +101,10 @@ export class Screens {
 
   help(players) {
     const dev = this.ctx.input.device
-    if (dev === 'touch') return players === 2 ? 'Each player takes one half of the screen: stick to move, Hit, Jump, and Throw.' : 'Stick to move and aim. Hit, Jump twice for a double jump, and Throw your weapon. Empty hands turn Throw into a flying kick.'
-    if (dev === 'pad') return 'Stick to move and aim, A jumps, X hits, B throws. Empty hands turn Throw into a flying kick.'
-    return players === 2 ? 'Player 1: A D move, W jump, F hit, G throw. Player 2: arrows move and jump, comma hits, full stop throws.' : 'Move with A D or arrows, W or Space jumps, J hits, K throws (a flying kick with empty hands). Hold up or down to aim.'
+    const extra = ' Flick a direction twice to dash. Fill the purple bar by fighting, then Burst.'
+    if (dev === 'touch') return (players === 2 ? 'Each player takes one half of the screen: stick to move, Hit, Jump, and Throw.' : 'Stick to move and aim. Hit, Jump twice for a double jump, and Throw your weapon (a flying kick with empty hands).') + extra
+    if (dev === 'pad') return 'Stick to move and aim, A jumps, X hits, B throws, LB bursts.' + extra
+    return (players === 2 ? 'Player 1: A D move, W jump, F hit, G throw, H burst. Player 2: arrows, comma hits, full stop throws, slash bursts.' : 'A D or arrows move, W or Space jumps, J hits, K throws or kicks, L bursts. Hold up or down to aim.') + extra
   }
 
   tour() {
@@ -170,13 +173,14 @@ export class Screens {
     if (!match) return
     const humans = match.humans, boss = match.world.fighters.find(f => f.boss && !f.dead)
     const ammo = f => { const w = WEAPONS[f.weapon]; return w.ammo ? `${w.name} ×${f.ammo}` : w.name }
-    const key = humans.map(f => `${Math.ceil(f.hp)}|${f.weapon}|${f.ammo}`).join(';') + match.label + (boss ? Math.ceil(boss.hp) : '')
+    const key = humans.map(f => `${Math.ceil(f.hp)}|${f.weapon}|${f.ammo}|${Math.floor(f.meter / 4)}`).join(';') + match.label + (boss ? Math.ceil(boss.hp) : '')
     if (key === this.last) return
     this.last = key
     const bar = (f, c) => el('div', { class: 'ik-bar' }, el('i', { style: `width:${Math.max(0, f.hp / f.maxHp * 100)}%;background:${c}` }))
     this.hud.querySelectorAll('.ik-hud, .ik-top').forEach(n => n.remove())
     this.hud.append(
-      el('div', { class: 'ik-hud' }, humans.map(f => el('div', { class: 'ik-chip', style: `border-color:${f.color}` }, f.name, bar(f, f.color), f.dead ? 'Out' : ammo(f)))),
+      el('div', { class: 'ik-hud' }, humans.map(f => el('div', { class: 'ik-chip', style: `border-color:${f.color}` }, f.name, bar(f, f.color), f.dead ? 'Out' : ammo(f), el('div', { class: 'ik-meter' }, el('i', { style: `width:${f.meter}%` })),
+        f.meter >= 100 && !f.dead ? el('div', { class: 'ik-ready' }, this.ctx.input.device === 'touch' ? 'Tap Burst!' : `Burst: ${this.ctx.input.hint(match.humanCount === 2 ? `p${f.slot + 1}burst` : 'burst')}`) : null))),
       el('div', { class: 'ik-top' }, match.label, boss ? el('div', { class: 'ik-boss' }, boss.boss, bar(boss, boss.color)) : null))
   }
 

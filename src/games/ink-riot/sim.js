@@ -1,5 +1,5 @@
 // The whole fight: movement, ragdolls, weapons and hazards. No DOM, so it also runs headless in Node.
-import { WEAPONS, DROP_TABLE, ARENAS } from './data.js'
+import { WEAPONS, DROP_TABLE, ARENAS, PERKS } from './data.js'
 
 const GRAV = 2200
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v
@@ -35,6 +35,10 @@ export class World {
     this.ball = { a: 0.9, x: 800, y: 0, px: 800, py: 0, ax: 800, ay: -220, len: 500 }
     this.wind = 0
     this.gust = { next: 7, left: 0, dir: 1 }
+    this.perks = []      // bottles waiting to be picked up
+    this.perkIn = opts.perks ? opts.perks * 0.7 : Infinity
+    this.books = []      // falling in the library
+    this.bookIn = 6
   }
 
   emit(type, data) { this.events.push({ type, ...data }) }
@@ -49,6 +53,7 @@ export class World {
       grounded: false, on: null, wall: 0, jumps: 1, coyote: 0, buffer: 0,
       attack: null, combo: 0, cool: 0, down: 0, dead: false, deadFor: 0, stagger: 0, hurt: 0, flash: 0, invuln: o.invuln ?? 0.8,
       duck: 0, drop: 0, phase: this.rng() * 6, squash: 0, lastHitBy: null, kos: 0,
+      meter: 0, shield: 0, haste: 0, dashT: 0, dashCool: 0, dashDir: 0, tapDir: 0, tapAt: -9, flicked: false, chain: 0, chainAt: -9,
       pts: [],
     }
     for (let i = 0; i < 11; i++) f.pts.push({ x: o.x, y: o.y - 40 * size, px: o.x, py: o.y - 40 * size })
@@ -82,6 +87,7 @@ export class World {
     for (const f of this.fighters) if (f.attack) this.stepAttack(f, dt)
     this.stepItems(dt)
     this.stepShots(dt)
+    this.stepPerks(dt)
     if ((this.dropIn -= dt) <= 0) {
       this.dropIn = this.opts.drops * (0.7 + this.rng() * 0.6)
       if (this.items.filter(i => !i.hot).length < 3) this.dropWeapon()
@@ -146,6 +152,23 @@ export class World {
         if (Math.hypot(f.x - b.x, cy - b.y) < 44 + 18 * f.size) { f.ballCool = this.t + 1; this.damage(f, 26, vx * 1.3, -380, null, f.x, cy) }
       }
     }
+    if (a.hazard === 'books') {
+      if ((this.bookIn -= dt) <= 0) {
+        this.bookIn = 4.5 + this.rng() * 4
+        const live = this.fighters.filter(f => !f.dead)
+        const aim = live.length && this.rng() < 0.6 ? live[Math.floor(this.rng() * live.length)].x : 200 + this.rng() * 1200
+        this.books.push({ x: clamp(aim, 120, a.w - 120), y: -120, vy: 0, wait: 1.15, spin: 0, hit: new Set() })
+      }
+      for (let n = this.books.length - 1; n >= 0; n--) {
+        const b = this.books[n]
+        if (b.wait > 0) { b.wait -= dt; continue }
+        const old = b.y
+        b.vy = Math.min(900, b.vy + 1500 * dt); b.y += b.vy * dt; b.spin += dt * 4
+        for (const f of this.fighters) if (!f.dead && !b.hit.has(f.id) && Math.abs(f.x - b.x) < 34 + 12 * f.size && b.y > f.y - 80 * f.size && old < f.y) { b.hit.add(f.id); this.damage(f, 20, (f.x < b.x ? -1 : 1) * 260, 120, null, f.x, f.y - 60 * f.size) }
+        const floor = this.plats.find(p => !p.gone && !p.thin && b.x > p.x && b.x < p.x + p.w && old <= p.y && b.y >= p.y)
+        if (floor || b.y > a.h + 100) { if (floor) this.emit('thud', { x: b.x, y: floor.y }); this.books.splice(n, 1) }
+      }
+    }
     if (a.wind) {
       const g = this.gust
       if (g.left > 0) { g.left -= dt; this.wind = g.dir * a.wind * Math.sin(Math.PI * clamp(1 - g.left / 2.6, 0, 1)) }
@@ -153,11 +176,68 @@ export class World {
     }
   }
 
+  // ---------------- bottles
+  stepPerks(dt) {
+    if ((this.perkIn -= dt) <= 0) {
+      this.perkIn = this.opts.perks * (0.7 + this.rng() * 0.6)
+      if (this.perks.length < 2) this.dropPerk()
+    }
+    for (let n = this.perks.length - 1; n >= 0; n--) {
+      const k = this.perks[n]
+      k.age += dt
+      if (!k.rest) {
+        const old = k.y
+        k.y += 150 * dt
+        for (const p of this.plats) if (!p.gone && !p.bounce && k.x > p.x && k.x < p.x + p.w && old <= p.y && k.y >= p.y) { k.y = p.y; k.rest = p; break }
+      } else if (k.rest.gone) k.rest = null
+      else { k.x += k.rest.dx; k.y += k.rest.dy }
+      let taker = null
+      for (const f of this.fighters) if (!f.dead && f.down <= 0 && (f.human || (this.opts.perksForAll && !f.boss)) && Math.abs(f.x - k.x) < 34 && k.y > f.y - 86 && k.y < f.y + 20) { taker = f; break }
+      if (taker) this.takePerk(taker, k)
+      if (taker || k.age > 16 || k.y > this.arena.h + 100) this.perks.splice(n, 1)
+    }
+  }
+
+  dropPerk(kind) {
+    const solid = this.plats.filter(p => !p.gone && !p.bounce && !p.move)
+    const p = solid[Math.floor(this.rng() * solid.length)]
+    if (!p) return
+    if (!kind) {
+      let roll = this.rng() * Object.values(PERKS).reduce((s, k) => s + k.weight, 0)
+      for (const [id, k] of Object.entries(PERKS)) if ((roll -= k.weight) <= 0) { kind = id; break }
+    }
+    this.perks.push({ kind, x: p.x + 30 + this.rng() * (p.w - 60), y: -30, age: 0, rest: null })
+  }
+
+  takePerk(f, k) {
+    if (k.kind === 'health') f.hp = Math.min(f.maxHp, f.hp + f.maxHp * 0.35)
+    else if (k.kind === 'haste') f.haste = 9
+    else if (k.kind === 'shield') f.shield = 45
+    else f.meter = Math.min(100, f.meter + 65)
+    this.emit('perk', { x: k.x, y: k.y - 30, kind: k.kind, f: f.id })
+  }
+
+  /** The special move: a ring of ink that throws everyone nearby and swats shots out of the air. */
+  burst(f) {
+    f.meter = 0; f.down = 0; f.hurt = 0; f.stagger = 0; f.attack = null; f.invuln = Math.max(f.invuln, 0.7)
+    const x = f.x, y = f.y - 40 * f.size, r = 250
+    this.emit('burst', { x, y, r, color: f.color, f: f.id })
+    for (const o of this.fighters) {
+      if (o === f || o.dead || (o.team === f.team && !this.opts.friendlyFire)) continue
+      const dx = o.x - x, dy = o.y - 40 * o.size - y, d = Math.hypot(dx, dy)
+      if (d > r + 16 * o.size) continue
+      this.damage(o, o.boss ? 46 : 32, (dx < 0 ? -1 : 1) * 820, -520, f, o.x, o.y - 40 * o.size, true, true)
+    }
+    for (let n = this.shots.length - 1; n >= 0; n--) if (this.shots[n].team !== f.team && Math.hypot(this.shots[n].x - x, this.shots[n].y - y) < r) this.shots.splice(n, 1)
+  }
+
   // ---------------- fighters
   stepFighter(f, dt) {
     const i = f.input, was = f.prev
     const jumpP = i.jump && !was.jump, attackP = i.attack && !was.attack, throwP = i.throw && !was.throw
     f.prev = { ...i }
+    f.haste = Math.max(0, f.haste - dt); f.dashCool = Math.max(0, f.dashCool - dt)
+    if (i.burst && !was.burst && f.human && !f.dead && f.meter >= 100) this.burst(f)
     f.invuln = Math.max(0, f.invuln - dt); f.flash = Math.max(0, f.flash - dt); f.hurt = Math.max(0, f.hurt - dt)
     f.stagger = Math.max(0, f.stagger - 22 * dt); f.cool = Math.max(0, f.cool - dt); f.squash = Math.max(0, f.squash - dt * 5)
     f.drop = Math.max(0, f.drop - dt)
@@ -179,13 +259,28 @@ export class World {
     }
 
     const big = f.size > 1.2
-    const speed = (big ? 265 : 340) * (f.weapon === 'hammer' ? 0.88 : 1) * (f.speedScale || 1)
+    const speed = (big ? 265 : 340) * (f.weapon === 'hammer' ? 0.88 : 1) * (f.speedScale || 1) * (f.haste > 0 ? 1.32 : 1)
     let move = clamp(i.x, -1, 1)
     if (Math.abs(move) < 0.2) move = 0
     const acting = f.attack && f.attack.name !== 'kick'
+    // Two quick flicks the same way is a dash: a short burst that nothing can touch.
+    if (f.human) {
+      if (Math.abs(i.x) < 0.35) f.flicked = false
+      else if (Math.abs(i.x) > 0.7 && !f.flicked) {
+        const dir = Math.sign(i.x)
+        f.flicked = true
+        if (f.tapDir === dir && this.t - f.tapAt < 0.28 && f.dashCool <= 0 && !(f.attack && f.attack.name === 'kick')) {
+          f.dashT = 0.16; f.dashDir = dir; f.dashCool = 0.75; f.facing = dir; f.invuln = Math.max(f.invuln, 0.2); f.tapAt = -9
+          this.emit('dash', { x: f.x, y: f.y - 36, dir, color: f.color })
+        } else { f.tapDir = dir; f.tapAt = this.t }
+      }
+    }
     const duck = f.grounded && i.y > 0.6 && !move
     f.duck = lerp(f.duck, duck ? 1 : 0, 0.3)
-    if (f.attack && f.attack.name === 'kick') {
+    if (f.dashT > 0) {
+      f.dashT -= dt; f.vx = f.dashDir * 780; f.vy = Math.min(f.vy, 0)
+      if (f.dashT <= 0) f.vx = f.dashDir * speed
+    } else if (f.attack && f.attack.name === 'kick') {
       // committed: keeps its launch speed
     } else {
       const target = move * speed * (acting && f.grounded ? 0.45 : 1) * (duck ? 0 : 1)
@@ -208,7 +303,8 @@ export class World {
     // Let go early for a short hop.
     if (!i.jump && f.vy < -380 && f.jumping) f.vy += 2600 * dt
 
-    f.vy += GRAV * dt
+    if (f.dashT <= 0) f.vy += GRAV * dt
+    if (f.weapon === 'umbrella' && i.jump && f.vy > 110) f.vy = 110 // open it and drift down
     if (f.wall && f.vy > 130 && move === f.wall) f.vy = 130
     f.vy = Math.min(f.vy, 1150)
     if (!f.grounded) f.vx += this.wind * dt
@@ -275,7 +371,7 @@ export class World {
     if (on) {
       if (on.bounce) { ny = on.y; f.vy = -1250; f.jumps = 1; f.jumping = false; on = null; this.emit('boing', { x: f.x, y: ny }) }
       else {
-        if (!f.grounded && f.vy > 500) { f.squash = 1; this.emit('land', { x: f.x, y: on.y, v: f.vy }) }
+        if (!f.grounded && f.vy > 500) { f.squash = 1; this.emit('land', { x: f.x, y: on.y, v: f.vy }); if (f.boss && !f.human && f.hurt <= 0) this.slam(f, f.x, on.y) }
         ny = on.y; f.vy = 0; f.jumping = false
         if (on.crumble && on.shake <= 0) { on.shake = 1.1; this.emit('crack', { x: f.x, y: on.y }) }
       }
@@ -283,6 +379,12 @@ export class World {
     f.y = ny
     f.grounded = !!on
     f.on = on
+  }
+
+  /** A heavy landing: anyone standing close is bounced. Jumping avoids it. */
+  slam(f, x, y) {
+    this.emit('slam', { x, y })
+    for (const o of this.fighters) if (!o.dead && o.team !== f.team && o.grounded && Math.abs(o.x - x) < 165 && Math.abs(o.y - y) < 40) this.damage(o, 13, (o.x < x ? -1 : 1) * 430, -520, f, o.x, o.y - 10)
   }
 
   /** Living bodies don't stack inside each other. */
@@ -322,7 +424,8 @@ export class World {
     else if (w.kind === 'shot') angle = this.aimAngle(f, 800, 0.8) ?? 0
     else angle = clamp(this.aimAngle(f, 130, 1.1) ?? 0, -0.8, 0.8)
     const k = f.size > 1.2 ? 1.5 : 1
-    f.attack = { name: f.weapon, t: 0, wind: w.wind * k, active: w.active * (f.size > 1.2 ? 1.2 : 1), rec: w.rec * k, angle, hit: new Set(), fired: false }
+    const quick = f.haste > 0 ? 0.72 : 1
+    f.attack = { name: f.weapon, t: 0, wind: w.wind * k * quick, active: w.active * (f.size > 1.2 ? 1.2 : 1), rec: w.rec * k * quick, angle, hit: new Set(), fired: false }
     if (f.weapon === 'fists' && !f.grounded && i.y > 0.55) f.attack.angle = 1.2
   }
 
@@ -342,7 +445,7 @@ export class World {
         a.fired = true
         const sh = this.shoulder(f), ang = a.angle + (w.spread ? (this.rng() - 0.5) * w.spread * 2 : 0)
         const dx = Math.cos(ang) * f.facing, dy = Math.sin(ang), reach = (30 + w.len) * f.size
-        this.shots.push({ x: sh.x + dx * reach, y: sh.y + dy * reach, px: sh.x, py: sh.y, vx: dx * w.speed, vy: dy * w.speed, g: w.gravity, dmg: w.dmg, kb: w.kb, team: f.team, owner: f, life: 1.1, weapon: a.name })
+        this.shots.push({ x: sh.x + dx * reach, y: sh.y + dy * reach, px: sh.x, py: sh.y, vx: dx * w.speed, vy: dy * w.speed, g: w.gravity, dmg: w.dmg, kb: w.kb, team: f.team, owner: f, life: w.life || 1.1, homing: w.homing || 0, weapon: a.name })
         f.ammo--
         f.vx -= dx * 40
         this.emit('shot', { x: sh.x + dx * reach, y: sh.y + dy * reach, weapon: a.name, dx, dy })
@@ -389,10 +492,18 @@ export class World {
     return null
   }
 
-  damage(o, dmg, kx, ky, by, x, y, floor) {
+  damage(o, dmg, kx, ky, by, x, y, floor, special) {
     if (o.dead || o.invuln > 0) return
     if (by) dmg *= by.power || 1
     dmg *= o.armor || 1
+    if (o.shield > 0) {
+      o.shield = Math.max(0, o.shield - dmg); o.invuln = 0.15
+      this.emit('block', { x, y, broke: o.shield === 0 })
+      return
+    }
+    // Trading blows charges the special.
+    if (by && !special) { if (by.human) by.meter = Math.min(100, by.meter + dmg * 0.85); if (o.human) o.meter = Math.min(100, o.meter + dmg * 0.6) }
+    if (by && by.human && by !== o) { by.chain = this.t - by.chainAt < 1.7 ? by.chain + 1 : 1; by.chainAt = this.t }
     const heft = 1 / (o.size * o.size)
     o.hp -= dmg
     o.stagger += dmg
@@ -400,7 +511,7 @@ export class World {
     o.lastHitBy = by
     o.vx += kx * heft; o.vy = Math.min(o.vy, 0) + ky * heft
     o.grounded = false; o.on = null
-    this.emit('hit', { x, y, dmg, color: o.color, big: dmg >= 16, dx: kx, f: o.id, by: by ? by.id : 0 })
+    this.emit('hit', { x, y, dmg, color: o.color, big: dmg >= 16, dx: kx, f: o.id, by: by ? by.id : 0, chain: by && by.human ? by.chain : 0 })
     if (o.hp <= 0) return this.kill(o, false, kx, ky, x, y)
     const need = o.boss ? 80 : 32
     if (o.down > 0) this.limp(o, kx * heft, ky * heft, x, y)
@@ -528,6 +639,15 @@ export class World {
     for (let n = this.shots.length - 1; n >= 0; n--) {
       const s = this.shots[n]
       s.px = s.x; s.py = s.y
+      if (s.homing) {
+        let best = null, near = 560
+        for (const o of this.fighters) if (!o.dead && o.team !== s.team) { const d = Math.hypot(o.x - s.x, o.y - 45 * o.size - s.y); if (d < near) { near = d; best = o } }
+        if (best) {
+          const at = Math.atan2(s.vy, s.vx), want = Math.atan2(best.y - 45 * best.size - s.y, best.x - s.x)
+          const turn = clamp(Math.atan2(Math.sin(want - at), Math.cos(want - at)), -s.homing * dt, s.homing * dt), v = Math.hypot(s.vx, s.vy)
+          s.vx = Math.cos(at + turn) * v; s.vy = Math.sin(at + turn) * v
+        }
+      }
       s.vy += s.g * dt; s.x += s.vx * dt; s.y += s.vy * dt; s.life -= dt
       let gone = s.life <= 0
       for (const o of this.fighters) {
@@ -674,7 +794,7 @@ export class World {
   }
 }
 
-export const blank = () => ({ x: 0, y: 0, jump: false, attack: false, throw: false })
+export const blank = () => ({ x: 0, y: 0, jump: false, attack: false, throw: false, burst: false })
 
 function link(a, b, min, max) {
   const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 0.001
