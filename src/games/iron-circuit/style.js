@@ -57,7 +57,7 @@ export const CSS = `
 .ic-stats{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:12px;align-items:center;max-width:220px}
 .ic-stats i{height:7px;background:rgba(255,255,255,.18);border-radius:4px;overflow:hidden}
 .ic-stats i b{display:block;height:100%;background:var(--c)}
-.ic-screen .ic-swatch{min-height:34px;padding:4px 12px;font-size:12px}
+.ic-screen .ic-swatch{min-height:38px;padding:4px 12px;font-size:12px}
 .ic-table{border-collapse:collapse;font-size:13px;flex:1 1 300px;width:0;align-self:flex-start}
 .ic-table td{padding:3px 14px 3px 0;border-bottom:1px solid rgba(255,255,255,.14);vertical-align:top}
 .ic-screen.wide>*{max-width:760px}

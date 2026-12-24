@@ -31,7 +31,7 @@ export const CSS = `
 .ls input[type=text]{max-width:none;background:#1d0f22;border-color:#7d5578;color:#fdf3df;text-align:center}
 .ls label.house{display:grid;gap:4px;text-align:left}
 .ls .picks{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
-.ls .picks button{padding:6px 12px;font-size:.85em}
+.ls .picks button{padding:6px 12px;font-size:.85em;min-width:40px;min-height:40px}
 .ls .stepper{display:flex;gap:10px;align-items:center;justify-content:center}
 .ls .stepper button{min-width:52px;font-size:22px}
 .ls table{margin:0 auto;width:min(420px,100%);font-size:1em}
@@ -42,7 +42,7 @@ export const CSS = `
 .ls .pads button{height:clamp(60px,27vh,130px);font-size:clamp(20px,6vh,34px);border-width:3px;opacity:.55}
 .ls .pads button.lit{opacity:1;filter:brightness(1.35);box-shadow:0 0 34px currentColor,inset 0 0 26px rgba(255,255,255,.7);transform:scale(1.05)}
 .ls .straws{display:flex;justify-content:center;align-items:flex-end;gap:clamp(6px,1.6vw,16px);width:100%;height:clamp(130px,58vh,300px)}
-.ls .straws button{flex:0 1 34px;min-width:22px;height:74%;padding:0;border-radius:8px 8px 3px 3px;border:2px solid #fff6;background:repeating-linear-gradient(135deg,#ff6f61 0 9px,#fdf3df 9px 18px)}
+.ls .straws button{flex:0 1 40px;min-width:28px;height:74%;padding:0;border-radius:8px 8px 3px 3px;border:2px solid #fff6;background:repeating-linear-gradient(135deg,#ff6f61 0 9px,#fdf3df 9px 18px)}
 .ls .straws button:nth-child(3n+2){background:repeating-linear-gradient(135deg,#3fc1b0 0 9px,#fdf3df 9px 18px)}
 .ls .straws button:nth-child(3n){background:repeating-linear-gradient(135deg,#8f7bff 0 9px,#fdf3df 9px 18px)}
 .ls .straws button:nth-child(even){height:82%}
@@ -60,7 +60,7 @@ export const CSS = `
 .ls .names{grid-template-columns:repeat(2,minmax(0,1fr))}
 .ls .pads button{height:96px;font-size:30px}
 .ls .straws{height:240px;gap:5px}
-.ls .straws button{min-width:0}
+.ls .straws button{min-width:28px}
 .ls .secret{font-size:96px}
 }
 `

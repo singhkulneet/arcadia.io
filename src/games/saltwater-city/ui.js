@@ -7,7 +7,7 @@ const CSS = `
 .sw{position:absolute;inset:0;font-size:14px;color:#fff;text-shadow:0 1px 3px #000,0 0 1px #000;overflow:hidden;font-variant-numeric:tabular-nums}
 .sw-tl{position:absolute;left:calc(var(--sl) + 10px);top:calc(var(--st) + 8px);display:grid;gap:4px;justify-items:start}
 .sw-map{width:150px;height:150px;border-radius:16px;border:2px solid rgba(255,255,255,.8);background:#1c2b36;pointer-events:auto;cursor:pointer}
-.sw-view{pointer-events:auto;min-height:32px;padding:3px 10px;font-size:12px;border-radius:99px;background:rgba(8,12,20,.6);color:#fff}.sw-bar{width:150px;height:7px;background:rgba(0,0,0,.55);border-radius:4px;overflow:hidden}.sw-bar i{display:block;height:100%;background:#e4524a}.sw-bar.armor i{background:#6db6ff}
+.sw-view{pointer-events:auto;min-height:38px;padding:3px 10px;font-size:12px;border-radius:99px;background:rgba(8,12,20,.6);color:#fff}.sw-bar{width:150px;height:7px;background:rgba(0,0,0,.55);border-radius:4px;overflow:hidden}.sw-bar i{display:block;height:100%;background:#e4524a}.sw-bar.armor i{background:#6db6ff}
 .sw-money{font-size:19px;font-weight:800;color:#8ef0a0}
 .sw-tr{position:absolute;right:calc(var(--sr) + 68px);top:calc(var(--st) + 14px);text-align:right}
 .sw-stars{font-size:21px;letter-spacing:2px;color:#ffd23f;height:24px}.sw-stars.fading{animation:swb .6s steps(2) infinite}@keyframes swb{50%{opacity:.25}}
