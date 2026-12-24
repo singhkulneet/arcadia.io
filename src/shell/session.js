@@ -73,6 +73,7 @@ export class Session {
     this.input.use(set)
     this.touch.build(set.touch)
     this.pauseButton.classList.toggle('at-side', set.pause === 'side')
+    document.getElementById('stage').classList.toggle('menus', !!set.ui) // leaves room for the version line
     this.versionEl.hidden = !set.ui // in a game's menus, not over the play
   }
 

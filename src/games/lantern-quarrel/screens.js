@@ -59,22 +59,22 @@ export function setupScreen({ setup, records, device, pads, sound, onStart, onEx
 
   const touchTip = device === 'touch' ? 'Two people share the screen, one half each. Connect controllers for three or four.' :
     'Keyboard: one person uses arrows or WASD, Space jump, J shoot, K dash. Two people: WASD with F G H, and arrows with , . /'
-  const el = h('div.lq-screen', h('div.lq-card',
+  const el = h('div.lq-screen', h('div.lq-card', h('div.lq-body',
     h('h2', 'Lantern Quarrel'),
     h('p.lq-intro', note),
     h('div.lq-row', mode.el, humans.el, cpus.el, allies.el),
     extras,
     arenas,
-    touchTip ? h('p.lq-intro', touchTip) : null,
+    touchTip ? h('p.lq-intro', touchTip) : null),
     h('div.lq-actions', h('button', { onclick: onExit }, 'Back to menu'), h('button.primary', { 'data-first': true, onclick: () => { clamp(); onStart() } }, 'Light the lanterns'))))
   refresh()
   return el
 }
 
 export function resultScreen({ title, line, players, mode, onAgain, onSetup, onExit }) {
-  return h('div.lq-screen', h('div.lq-card',
+  return h('div.lq-screen', h('div.lq-card', h('div.lq-body',
     h('h2', title), h('p', line),
     h('table.lq-table', h('tr', h('th', 'Archer'), mode === 'duel' ? h('th', 'Rounds') : null, h('th', mode === 'duel' ? 'Knockouts' : 'Creatures')),
-      players.map(p => h('tr', h('td', { style: `color:${ARCHERS[p.archer].light}` }, p.name), mode === 'duel' ? h('td', String(p.rounds)) : null, h('td', String(p.kills))))),
+      players.map(p => h('tr', h('td', { style: `color:${ARCHERS[p.archer].light}` }, p.name), mode === 'duel' ? h('td', String(p.rounds)) : null, h('td', String(p.kills)))))),
     h('div.lq-actions', h('button', { onclick: onExit }, 'Back to menu'), h('button', { onclick: onSetup }, 'Change setup'), h('button.primary', { 'data-first': true, onclick: onAgain }, 'Play again'))))
 }
