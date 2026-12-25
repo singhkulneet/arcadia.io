@@ -51,8 +51,10 @@ for (const [side, team] of [['offence', 0], ['defence', 1]]) {
     const g = await game()
     await g.give(team)
     await g.wait(120)
-    const from = await g.me()
     await g.down(1, 120, 280); await g.move(1, 120, 210) // up the screen
+    // Until you steer, a pass may still hand you a nearer defender, so note who it is once the stick counts.
+    await g.wait(60)
+    const from = await g.me()
     await g.wait(500)
     const moving = await g.me()
     assert.equal(moving.id, from.id, 'still the same player')

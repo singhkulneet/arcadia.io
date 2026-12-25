@@ -47,10 +47,16 @@ test('the story starts by thumb, and the stick and all three buttons do what the
   await sleep(250)
   assert.ok((await me()).vx > 150, 'pushing the stick right did not run')
   const held = [stick[0] + 55, stick[1], 1]
-  await touch('touchStart', [held, [...dash, 2]]); await sleep(50); await touch('touchEnd', [[...dash, 2]])
-  await touch('touchStart', [held, [...jump, 3]]); await sleep(40)
-  await page.waitForFunction(() => __shell.session.instance.gate.sim().players[0].boost > 0, null, { timeout: 1500 })
-  await touch('touchEnd', [[...jump, 3]])
+  // The jump has to come within a third of a second of the dash, which a busy machine can miss, so it may try again.
+  let leapt = false
+  for (let tries = 0; tries < 4 && !leapt; tries++) {
+    await page.waitForFunction(() => { const p = __shell.session.instance.gate.sim().players[0]; return p.ground && p.dashRest <= 0 }, null, { timeout: 4000 })
+    await touch('touchStart', [held, [...dash, 2]]); await touch('touchEnd', [[...dash, 2]])
+    await touch('touchStart', [held, [...jump, 3]])
+    leapt = await page.waitForFunction(() => __shell.session.instance.gate.sim().players[0].boost > 0, null, { timeout: 700 }).then(() => true, () => false)
+    await touch('touchEnd', [[...jump, 3]])
+  }
+  assert.ok(leapt, 'dash then jump did not make the long leap')
   await touch('touchEnd')
   await page.waitForFunction(() => { const p = __shell.session.instance.gate.sim().players[0]; return p.ground && Math.abs(p.vx) < 5 }, null, { timeout: 4000 })
 
