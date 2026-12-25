@@ -1,8 +1,8 @@
 import { h } from '../../shell/dom.js'
 import { ARENAS, ARCHERS, W, H } from './data.js'
-import { STAGES, CHAPTERS, unlocked, nextStage } from './story.js'
+import { STAGES, CHAPTERS, SPEAKERS, unlocked, nextStage } from './story.js'
 import { parseArena } from './sim.js'
-import { paintBackdrop, paintStone } from './render.js'
+import { paintBackdrop, paintStone, portrait } from './render.js'
 
 export function thumbnail(arena) {
   const c = document.createElement('canvas'); c.width = 240; c.height = 135
@@ -64,7 +64,7 @@ export function setupScreen({ setup, records, device, pads, sound, onStart, onEx
     }))))
     extras.replaceChildren(...(setup.mode === 'duel' ? [goal.el, charms.el, ...(setup.humans + setup.cpus === 4 ? [teams.el] : [])] : [charms.el]))
     note.textContent = story ? STAGES[pick].text : setup.mode === 'duel'
-      ? 'One arrow knocks an archer out. Pick arrows back up, stomp heads, and dash into a shot to catch it.'
+      ? 'One arrow knocks an archer out. Pick arrows back up, stomp heads, dash into a shot to catch it, or crouch under it. Jump out of a dash for a long leap.'
       : 'Stand together against the creatures that put out lanterns. Every arrow counts, and you share the spare lanterns.'
     arenas.replaceChildren(...ARENAS.map((a, i) => h('button', { 'aria-pressed': String(setup.arena === a.id), title: a.note, onclick() { setup.arena = a.id; sound(); onPreview(a); refresh() } },
       thumbs[i], setup.mode === 'watch' && records.waves[a.id] ? `${a.name}: wave ${records.waves[a.id]}` : a.name)))
@@ -72,9 +72,9 @@ export function setupScreen({ setup, records, device, pads, sound, onStart, onEx
   }
 
   const touchTip = device === 'touch' ? 'Two people share the screen, one half each. Connect controllers for three or four.' :
-    'Keyboard: one person uses arrows or WASD, Space jump, J shoot, K dash. Two people: WASD with F G H, and arrows with , . /'
+    'Keyboard: one person uses arrows or WASD, Space jump, J shoot, K dash, down to crouch or fall fast. Two people: WASD with F G H, and arrows with , . /'
   const el = h('div.lq-screen', h('div.lq-card', h('div.lq-body',
-    h('h2', 'Lantern Quarrel'),
+    h('h2.lq-name', 'Lantern Quarrel'),
     h('div.lq-row', mode.el, humans.el, cpus.el, allies.el),
     h('p', note),
     trials,
@@ -84,6 +84,26 @@ export function setupScreen({ setup, records, device, pads, sound, onStart, onEx
     h('div.lq-actions', h('button', { onclick: onExit }, 'Back to menu'), startButton)))
   refresh()
   return el
+}
+
+/** A few lines of talk at the foot of the screen. Next, Enter or a tap moves on; Skip ends it. */
+export function sceneBox({ lines, last, sound, onDone }) {
+  let i = 0
+  const face = document.createElement('canvas'); face.width = face.height = 128
+  const name = h('b'), text = h('p'), count = h('small')
+  const next = h('button.primary', { 'data-first': true, onclick: () => { i++; if (i >= lines.length) return onDone(); sound(); show() } })
+  const talk = h('div.lq-talk', face, h('div', name, text))
+  function show() {
+    const [who, words] = lines[i], sp = SPEAKERS[who], look = sp.archer != null ? ARCHERS[sp.archer] : null
+    portrait(face, who, look)
+    name.textContent = sp.name; name.style.color = look ? look.light : sp.color; name.hidden = !sp.name
+    text.textContent = words; text.className = who === 'night' ? 'lq-told' : ''
+    count.textContent = `${i + 1} of ${lines.length}`
+    next.textContent = i === lines.length - 1 ? last : 'Next'
+    talk.classList.remove('in'); void talk.offsetWidth; talk.classList.add('in')
+  }
+  show()
+  return h('div.lq-scene', h('div.lq-card', talk, h('div.lq-actions', count, lines.length > 1 ? h('button', { onclick: onDone }, 'Skip') : null, next)))
 }
 
 export function stageResult({ title, line, won, stars, stage, falls, time, onNext, onAgain, onSetup, onExit }) {

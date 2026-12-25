@@ -8,6 +8,11 @@ const SONGS = {
     { wave: 'triangle', volume: 0.12, decay: 0.25, notes: 'D2 - D3 - D2 - A2 - D2 - D3 - C3 - A2 - A#1 - A#2 - A#1 - F2 - A#1 - A#2 - C3 - D3 - C2 - C3 - C2 - G2 - C2 - C3 - A#2 - G2 - A1 - A2 - A1 - E2 - A1 - A2 - G2 - E2 -' },
     { wave: 'square', volume: 0.035, decay: 0.18, filter: 2600, notes: 'D4 - F4 A4 - - F4 - D4 - A4 - G4 F4 E4 - D4 - F4 A#4 - - F4 - D4 - A#4 - A4 G4 F4 - E4 - G4 C5 - - G4 - E4 - C5 - A#4 A4 G4 - A4 - - E4 - - C#4 - E4 - G4 - F4 E4 C#4 -' },
   ], drums: { kick: 'x.......x.x.....', snare: '....x.......x...', hat: 'x.x.x.x.x.x.x.xx' } },
+  boss: { bpm: 138, bars: 4, tracks: [
+    { wave: 'sawtooth', volume: 0.055, decay: 0.2, filter: 1100, notes: 'E2 E2 - E2 - E2 G2 - E2 E2 - E2 - B2 A2 - C2 C2 - C2 - C2 E2 - C2 C2 - C2 - G2 F#2 - D2 D2 - D2 - D2 F#2 - D2 D2 - D2 - A2 G2 - B1 B1 - B1 - B1 D#2 - B1 - F#2 - B2 - D#3 -' },
+    { wave: 'square', volume: 0.035, decay: 0.22, filter: 2400, notes: 'E4 - - G4 - - B4 - - - A4 - G4 - F#4 - E4 - - G4 - - C5 - - - B4 - A4 - G4 - F#4 - - A4 - - D5 - - - C5 - B4 - A4 - B4 - - - F#4 - - - D#4 - F#4 - B4 - - -' },
+    { wave: 'sine', volume: 0.06, decay: 0.9, notes: 'B5 - - - - - - - G5 - - - - - - - C6 - - - - - - - G5 - - - - - - - A5 - - - - - - - F#5 - - - - - - - F#5 - - - - - - - D#5 - - - - - - -' },
+  ], drums: { kick: 'x..x..x.x..x..x.', snare: '....x.......x..x', hat: 'xxx.xxx.xxx.xxxx' } },
   watch: { bpm: 108, bars: 2, tracks: [
     { wave: 'sawtooth', volume: 0.05, decay: 0.35, filter: 900, notes: 'E2 - E2 - - E2 G2 - E2 - E2 - - B2 A#2 - C2 - C2 - - C2 E2 - D2 - D2 - - D3 B2 -' },
     { wave: 'sine', volume: 0.07, decay: 0.8, notes: 'B4 - - - - - G4 - - - A4 - F#4 - - - E4 - - - - - G4 - - - F#4 - D4 - - -' },
@@ -29,6 +34,8 @@ export function createSound(audio) {
     bramble(x) { s({ noise: true, filter: 1200, time: 0.3, volume: 0.12 }, x); s({ type: 'triangle', from: 160, to: 320, time: 0.3, volume: 0.1 }, x) },
     tell(x) { s({ type: 'sawtooth', from: 200, to: 420, time: 0.5, volume: 0.05, filter: 1400 }, x) },
     spit(x) { s({ type: 'square', from: 520, to: 160, time: 0.16, volume: 0.08, filter: 1800 }, x) },
+    talk() { s({ type: 'triangle', from: 520, to: 640, time: 0.07, volume: 0.07 }) },
+    eclipse(x) { s({ type: 'sine', from: 400, to: 60, time: 0.7, volume: 0.16 }, x); s({ noise: true, filter: 600, time: 0.5, volume: 0.08 }, x) },
     empty() { s({ type: 'square', from: 140, to: 110, time: 0.06, volume: 0.07 }) },
     pickup(x) { s({ type: 'sine', from: 660, to: 990, time: 0.09, volume: 0.15 }, x) },
     catch(x) { s({ type: 'sine', from: 700, to: 1400, time: 0.14, volume: 0.22 }, x); s({ type: 'sine', from: 1050, to: 2100, time: 0.2, volume: 0.12 }, x) },

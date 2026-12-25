@@ -21,7 +21,7 @@ export default {
   id: 'lantern-quarrel',
   title: 'Lantern Quarrel',
   kind: 'Arena archers',
-  text: 'Lantern-headed archers on one screen. A twelve-stage story with two bosses, duels and night watch. Pick your arrows back up and stomp heads.',
+  text: 'Lantern-headed archers on one screen. A fifteen-stage story with three bosses, duels and night watch. Catch arrows, stomp heads, bank shots round the edge of the world.',
   category: 'fighting',
   players: { max: 4, on: 'both' },
   order: 80,

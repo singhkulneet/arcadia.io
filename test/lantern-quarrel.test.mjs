@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { Sim, noCommand, boxHits, mod, PW, PH } from '../src/games/lantern-quarrel/sim.js'
 import { Bot, buildNav } from '../src/games/lantern-quarrel/ai.js'
 import { ARENAS, COLS, ROWS } from '../src/games/lantern-quarrel/data.js'
-import { STAGES, starsFor, unlocked, nextStage } from '../src/games/lantern-quarrel/story.js'
+import { STAGES, SCENES, SPEAKERS, starsFor, unlocked, nextStage } from '../src/games/lantern-quarrel/story.js'
 
 const seats = n => Array.from({ length: n }, (_, i) => ({ archer: i, team: i }))
 const seeded = (s = 1) => () => (s = (s * 16807) % 2147483647) / 2147483647
@@ -73,7 +73,8 @@ test('a quick tap of jump clears a four-row ledge', () => {
 const trial = (stage, level, seed) => new Sim({ arena: ARENAS.find(a => a.id === stage.arena), mode: 'vigil', level, ward: level === 0, quest: stage, seats: [{ archer: 0, team: 0 }], random: seeded(seed) })
 
 test('the story unlocks in order and scores up to three stars', () => {
-  assert.equal(STAGES.length, 12)
+  assert.equal(STAGES.length, 15)
+  for (const s of STAGES) { assert.ok(ARENAS.some(a => a.id === s.arena), s.id); assert.ok(SCENES[s.id].before.length && SCENES[s.id].after.length, s.id); for (const [who, words] of [...SCENES[s.id].before, ...SCENES[s.id].after]) assert.ok(SPEAKERS[who] && words.length < 190, s.id) }
   assert.ok(unlocked({}, 0) && !unlocked({}, 1) && unlocked({ 'first-light': 1 }, 1))
   assert.equal(nextStage({ 'first-light': 3 }), 1)
   assert.equal(starsFor(STAGES[0], { falls: 0, time: 10 }), 3)
@@ -222,4 +223,28 @@ test('no archer seat wins much more than its share', () => {
   }
   assert.ok(rounds >= 60, `only ${rounds} rounds`)
   for (const w of wins) assert.ok(w / rounds < 0.6, `wins ${wins} of ${rounds}`)
+})
+
+test('the unlit moon leaves a gap in every ring, cannot be touched while dark, and its shades are archers like any other', () => {
+  const stage = STAGES.find(s => s.id === 'umbra')
+  for (const level of [0, 1, 2]) {
+    const sim = trial(stage, level, 9), p = sim.players[0]
+    let rings = 0, dark = 0
+    for (let i = 0; i < 60 * 60; i++) {
+      p.safe = 9; p.arrows = []
+      sim.step([noCommand()])
+      const boss = sim.boss
+      if (sim.events.some(e => e.type === 'ringburst')) {
+        rings++
+        const angles = sim.foes.filter(f => f.type === 'bolt' && f.life < 0.05).map(f => Math.atan2(f.vy, f.vx)).sort((a, b) => a - b)
+        const gaps = angles.map((a, k) => (k ? a - angles[k - 1] : a + Math.PI * 2 - angles[angles.length - 1]))
+        assert.ok(Math.max(...gaps) > Math.min(...gaps) * 1.9, `level ${level}: no gap in ${gaps.map(g => g.toFixed(2))}`)
+      }
+      if (boss && boss.mood === 'eclipse') { dark++; const hp = boss.hp; sim.killFoe(boss, 0); assert.equal(boss.hp, hp) }
+      sim.events.length = 0
+    }
+    assert.ok(rings >= 3 && dark > 30, `level ${level}: ${rings} rings, ${dark} dark frames`)
+  }
+  const shades = STAGES.find(s => s.id === 'shades')
+  assert.ok(shades.shade && shades.type === 'duel')
 })

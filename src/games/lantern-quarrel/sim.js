@@ -481,8 +481,8 @@ export class Sim {
   }
 
   spawnBoss(kind) {
-    const hp = Math.round((kind === 'queen' ? 14 : 9) * [0.7, 1, 1.35][this.level])
-    const f = { id: this.nextId++, type: kind, x: W / 2, y: kind === 'queen' ? 150 : 90, vx: 0, vy: 0, r: kind === 'queen' ? 44 : 40, hp, max: hp, age: 0, wait: 2, guard: 0, mood: 'drift', call: 6 }
+    const hp = Math.round(({ queen: 14, umbra: 19 }[kind] || 9) * [0.7, 1, 1.35][this.level])
+    const f = { id: this.nextId++, type: kind, x: W / 2, y: kind === 'toad' ? 90 : 150, vx: 0, vy: 0, r: kind === 'queen' ? 44 : kind === 'umbra' ? 46 : 40, cast: 0, spin: 0, hp, max: hp, age: 0, wait: 2, guard: 0, mood: 'drift', call: 6 }
     this.foes.push(f); this.boss = f
     this.emit('boss', { x: f.x, y: f.y, kind })
   }
@@ -492,7 +492,8 @@ export class Sim {
     const speed = [0.8, 1, 1.2][this.level] * this.pace
     const dx = target ? delta(f.x, target.x, W) : 0, dy = target ? delta(f.y, target.y, H) : 0, d = Math.hypot(dx, dy) || 1
     f.call -= dt
-    if (f.call <= 0 && this.foes.length < 4 + this.level) { f.call = 8 / speed; this.spawnFoe(f.type === 'queen' ? 'moth' : 'hopper') }
+    if (f.call <= 0 && this.foes.filter(o => o.type !== 'bolt').length < 4 + this.level) { f.call = (f.type === 'umbra' ? 10 : 8) / speed; this.spawnFoe(f.type === 'toad' ? 'hopper' : 'moth') }
+    if (f.type === 'umbra') return this.stepUmbra(f, dt, target, speed)
     if (f.type === 'toad') {
       const hw = 30, hh = 28
       if (f.mood === 'leap') { // a great bound, clean through the brickwork, to where someone stood
@@ -528,6 +529,44 @@ export class Sim {
       f.vx *= 1 - Math.min(1, 6 * dt); f.vy *= 1 - Math.min(1, 6 * dt)
       if (f.wait <= 0) { f.mood = 'dive'; f.wait = 0.9; f.vx = (dx / d) * 520 * speed; f.vy = (dy / d) * 520 * speed }
     } else if (f.wait <= 0) { f.mood = 'drift'; f.wait = 3.2 / speed }
+    f.x = mod(f.x + f.vx * dt, W); f.y = mod(f.y + f.vy * dt, H)
+  }
+
+  /** The unlit moon: drifts, then either throws a ring of sparks with one gap in it, or goes out and comes back somewhere else. */
+  stepUmbra(f, dt, target, speed) {
+    const rage = f.hp <= f.max / 2
+    f.wait -= dt; f.spin += dt * (rage ? 1.6 : 1)
+    if (f.mood === 'drift') {
+      const tx = W / 2 + Math.sin(f.age * 0.4) * 380, ty = 210 + Math.sin(f.age * 0.9) * 110
+      f.vx += (delta(f.x, mod(tx, W), W) * 1.2 - f.vx) * Math.min(1, 2 * dt); f.vy += (delta(f.y, ty, H) * 1.2 - f.vy) * Math.min(1, 2 * dt)
+      if (f.wait <= 0 && target) { f.mood = 'gather'; f.wait = [1.25, 0.9, 0.7][this.level]; f.cast++; this.emit('warn', { x: f.x, y: f.y }) }
+    } else if (f.mood === 'gather') {
+      f.vx *= 1 - Math.min(1, 6 * dt); f.vy *= 1 - Math.min(1, 6 * dt)
+      if (f.wait <= 0 && f.cast % 3 === 0) {
+        // goes dark: nothing can touch it, and it can touch nothing
+        f.mood = 'eclipse'; f.wait = 1.5; f.ghost = true
+        f.to = { x: mod(f.x + W / 2 + (this.random() - 0.5) * 300, W), y: 130 + this.random() * 220 }
+        this.emit('eclipse', { x: f.x, y: f.y })
+      } else if (f.wait <= 0) {
+        const n = [7, 9, 11][this.level] + (rage ? 2 : 0), gap = Math.floor(this.random() * n)
+        const aim = target ? Math.atan2(delta(f.y, target.y, H), delta(f.x, target.x, W)) : 0
+        // the gap opens toward whoever it is looking at on Fun, and anywhere at all on Brutal
+        const turn = this.level === 0 ? aim - (gap + 0.5) * (Math.PI * 2 / n) : this.random() * 6.28
+        for (let i = 0; i < n; i++) {
+          if (i === gap || (this.level < 2 && i === (gap + 1) % n)) continue
+          const a = turn + i * (Math.PI * 2 / n)
+          this.spawnBolt(f.x + Math.cos(a) * (f.r + 6), f.y + Math.sin(a) * (f.r + 6), a, 235 * speed)
+        }
+        this.emit('ringburst', { x: f.x, y: f.y })
+        f.mood = 'drift'; f.wait = (rage ? 2.3 : 3.3) / speed
+      }
+    } else { // eclipse
+      const before = f.wait > 0.75
+      if (before && f.wait - dt <= 0.75) { f.x = f.to.x; f.y = f.to.y; f.vx = f.vy = 0; this.emit('eclipse', { x: f.x, y: f.y }) }
+      f.fade = Math.abs(f.wait - 0.75) / 0.75 // 1 lit, 0 gone
+      if (f.wait <= 0) { f.mood = 'drift'; f.ghost = false; f.fade = 1; f.wait = (rage ? 1.2 : 2) / speed }
+      return
+    }
     f.x = mod(f.x + f.vx * dt, W); f.y = mod(f.y + f.vy * dt, H)
   }
 
@@ -604,7 +643,7 @@ export class Sim {
   }
 
   killFoe(f, by) {
-    if (f.gone || f.guard > 0) return
+    if (f.gone || f.guard > 0 || f.ghost) return
     if (f.max) f.guard = 0.3 // a boss can't be hit twice at once
     f.hp--
     this.emit('foehit', { x: f.x, y: f.y, dead: f.hp <= 0, kind: f.type })

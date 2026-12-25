@@ -7,6 +7,7 @@ const TAU = Math.PI * 2
 const make = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, w | 0); c.height = Math.max(1, h | 0); return c }
 const rng = seed => () => (seed = (seed * 16807) % 2147483647) / 2147483647
 const lerp = (a, b, t) => a + (b - a) * t
+const MILLS = [[230, 400, 1], [1075, 470, 0.8]]
 export const SHADE = { id: 'shade', name: 'Shade', light: '#8f7dff', coat: '#1a1230', trim: '#5c4aa8' }
 
 /** A soft round light, painted once per colour. */
@@ -35,10 +36,22 @@ export function paintBackdrop(g, arena) {
   sky.addColorStop(0, top); sky.addColorStop(0.55, mid); sky.addColorStop(1, low)
   g.fillStyle = sky; g.fillRect(0, 0, W, H)
   for (let i = 0; i < 130; i++) { const y = rand() * H * 0.65; ball(g, rand() * W, y, rand() * 1.4 + 0.3, `rgba(255,250,235,${(0.75 - y / H) * rand()})`) }
-  const mx = arena.id === 'kiln' ? 930 : 330, my = 160
-  glow(g, mx, my, 260, '#ffe9c4', 0.35)
-  ball(g, mx, my, 62, arena.id === 'kiln' ? '#ffb27a' : '#fdf0d2')
-  ball(g, mx - 18, my - 8, 12, 'rgba(160,130,120,0.22)'); ball(g, mx + 22, my + 20, 18, 'rgba(160,130,120,0.18)'); ball(g, mx + 8, my - 28, 7, 'rgba(160,130,120,0.2)')
+  const mx = arena.id === 'kiln' || arena.id === 'mill' ? 930 : 330, my = 160
+  if (arena.id === 'moonwell') { // the unlit moon: a hole in the sky with a thin burning edge
+    const cx = W / 2, cy = 250
+    glow(g, cx, cy, 380, '#8f7dff', 0.4); glow(g, cx, cy, 210, '#e6dcff', 0.35)
+    ball(g, cx, cy, 124, '#05030f')
+    g.strokeStyle = 'rgba(214,204,255,0.55)'; g.lineWidth = 3; g.beginPath(); g.arc(cx, cy, 124, 0, TAU); g.stroke()
+    g.strokeStyle = 'rgba(255,250,255,0.8)'; g.lineWidth = 5; g.beginPath(); g.arc(cx, cy, 123, -2.4, -1.5); g.stroke()
+  } else {
+    glow(g, mx, my, 260, '#ffe9c4', 0.35)
+    ball(g, mx, my, 62, arena.id === 'kiln' ? '#ffb27a' : arena.id === 'mill' ? '#ffe2b0' : '#fdf0d2')
+    ball(g, mx - 18, my - 8, 12, 'rgba(160,130,120,0.22)'); ball(g, mx + 22, my + 20, 18, 'rgba(160,130,120,0.18)'); ball(g, mx + 8, my - 28, 7, 'rgba(160,130,120,0.2)')
+  }
+  if (arena.id === 'mill') for (let i = 0; i < 7; i++) { // long bars of evening cloud
+    const y = 250 + i * 34 + rand() * 20, x = rand() * W
+    blob(g, x, y, 180 + rand() * 220, 7 + rand() * 9, `rgba(255,170,120,${0.05 + rand() * 0.07})`)
+  }
 
   // three ranges of distant shapes, each hazier than the one in front
   for (let layer = 0; layer < 3; layer++) {
@@ -61,6 +74,19 @@ export function paintBackdrop(g, arena) {
           line(g, cx + side * 6, y - 8, ex, ey - 4, 'rgba(214,238,255,0.13)', 2.5)
         }
         g.fillRect(x, base, w + 40, H)
+      } else if (arena.id === 'mill') { // rolling fields, and small mills along the ridge
+        g.beginPath(); g.ellipse(x + w / 2, base + 30, w * 1.3, 60 + h * 0.3, 0, 0, TAU); g.fill(); g.fillRect(x - 20, base + 30, w + 60, H)
+        if (rand() < 0.55) {
+          const cx = x + w / 2, top = base - 60 - h * 0.35, ink = g.fillStyle
+          g.beginPath(); g.moveTo(cx - 13, base); g.lineTo(cx - 7, top); g.lineTo(cx + 7, top); g.lineTo(cx + 13, base); g.fill()
+          g.beginPath(); g.moveTo(cx - 10, top); g.lineTo(cx, top - 12); g.lineTo(cx + 10, top); g.fill()
+          const a0 = rand() * 1.5
+          for (let i = 0; i < 4; i++) { const a = a0 + i * Math.PI / 2; line(g, cx, top, cx + Math.cos(a) * 34, top + Math.sin(a) * 34, ink, 4) }
+        }
+      } else if (arena.id === 'moonwell') { // standing stones and the domes of the old observatory
+        if (rand() < 0.4) { g.fillRect(x + w * 0.2, base - h * 0.5, w * 0.6, h + H); g.beginPath(); g.arc(x + w / 2, base - h * 0.5, w * 0.36, Math.PI, 0); g.fill(); const ink = g.fillStyle; line(g, x + w / 2, base - h * 0.5 - w * 0.3, x + w / 2 + 26, base - h * 0.5 - w * 0.3 - 30, ink, 5) }
+        else { g.beginPath(); g.moveTo(x + 6, base + 40); g.lineTo(x + 14, base - h * 0.7); g.lineTo(x + w * 0.5, base - h * 0.8); g.lineTo(x + w * 0.62, base + 40); g.fill() }
+        g.fillRect(x - 10, base + 20, w + 50, H)
       } else { // cistern arches
         g.beginPath(); g.rect(x, base - h - 40, w + 20, h + H); g.moveTo(x + w - 6, base + 60); g.lineTo(x + w - 6, base - h + 20); g.arc(x + w / 2 + 10, base - h + 20, w / 2 - 16, 0, Math.PI, true); g.lineTo(x + 26, base + 60); g.fill('evenodd')
       }
@@ -70,6 +96,12 @@ export function paintBackdrop(g, arena) {
     haze.addColorStop(0, low + '00'); haze.addColorStop(1, low + '3a')
     g.fillStyle = haze; g.fillRect(0, base - 80, W, 170)
   }
+  if (arena.id === 'mill') for (const [cx, cy, k] of MILLS) { // two near mills; their sails turn in drawLife
+    g.fillStyle = 'rgba(10,8,22,0.8)'
+    g.beginPath(); g.moveTo(cx - 44 * k, H); g.lineTo(cx - 20 * k, cy - 6); g.lineTo(cx + 20 * k, cy - 6); g.lineTo(cx + 44 * k, H); g.fill()
+    g.beginPath(); g.moveTo(cx - 26 * k, cy - 6); g.lineTo(cx, cy - 40 * k); g.lineTo(cx + 26 * k, cy - 6); g.fill()
+    for (let i = 0; i < 3; i++) { g.fillStyle = 'rgba(255,210,130,0.55)'; g.fillRect(cx - 5 * k, cy + (40 + i * 70) * k, 10 * k, 14 * k) }
+  }
   if (arena.id === 'belfry') { // the great clock
     const cx = W / 2, cy = 300
     glow(g, cx, cy, 300, '#ffcf8a', 0.18)
@@ -78,6 +110,43 @@ export function paintBackdrop(g, arena) {
     g.lineWidth = 3; g.beginPath(); g.arc(cx, cy, 124, 0, TAU); g.stroke()
     for (let i = 0; i < 12; i++) { const a = i / 12 * TAU; line(g, cx + Math.cos(a) * 128, cy + Math.sin(a) * 128, cx + Math.cos(a) * 144, cy + Math.sin(a) * 144, 'rgba(255,230,190,0.45)', 6) }
     line(g, cx, cy, cx - 50, cy - 62, 'rgba(20,14,30,0.55)', 9); line(g, cx, cy, cx + 108, cy - 14, 'rgba(20,14,30,0.55)', 6); ball(g, cx, cy, 10, 'rgba(20,14,30,0.7)')
+  }
+}
+
+/** A face for the talk between stages, on a 128 pixel square. */
+export function portrait(canvas, who, look) {
+  const g = canvas.getContext('2d')
+  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, 128, 128); g.lineCap = 'round'
+  if (look) {
+    glow(g, 64, 60, 64, look.light, 0.8)
+    blob(g, 64, 124, 44, 30, look.coat); line(g, 30, 104, 98, 104, look.trim, 5)
+    blob(g, 64, 58, 37, 34, look.light); blob(g, 70, 55, 24, 27, 'rgba(255,250,230,0.55)')
+    g.strokeStyle = 'rgba(70,30,20,0.35)'; g.lineWidth = 2
+    for (const rx of [13, 27]) { g.beginPath(); g.ellipse(64, 58, rx, 34, 0, 0, TAU); g.stroke() }
+    g.fillStyle = '#241722'; g.fillRect(45, 17, 38, 10); g.fillRect(51, 88, 26, 8)
+    line(g, 64, 17, 56, 6, '#241722', 4)
+    // each warden wears their own look
+    const eyes = { cinder: [8, 8], brine: [8, 4.5], sorrel: [6, 8], damson: [8, 8] }[who] || [8, 8]
+    blob(g, 58, 58, 5, eyes[1], '#1a0f18'); blob(g, 80, 58, 4.5, eyes[1], '#1a0f18')
+    if (who === 'brine') { line(g, 50, 47, 64, 51, '#1a0f18', 3); line(g, 74, 51, 88, 47, '#1a0f18', 3) }
+    if (who === 'sorrel') { g.strokeStyle = '#1a0f18'; g.lineWidth = 3; g.beginPath(); g.arc(69, 68, 10, 0.3, Math.PI - 0.3); g.stroke() }
+    if (who === 'damson') for (const x of [58, 80]) { g.strokeStyle = '#241722'; g.lineWidth = 2.5; g.beginPath(); g.arc(x, 58, 11, 0, TAU); g.stroke() }
+    if (who === 'damson') line(g, 69, 58, 69.5, 58, '#241722', 2.5)
+    if (who === 'cinder') { g.strokeStyle = '#1a0f18'; g.lineWidth = 3; g.beginPath(); g.arc(69, 70, 7, 0.2, Math.PI * 0.75); g.stroke() }
+  } else if (who === 'queen') {
+    glow(g, 64, 64, 64, '#ff5a6e', 0.5)
+    for (const s of [-1, 1]) { blob(g, 64 + s * 40, 50, 30, 20, '#2a1650', s * -0.5); blob(g, 64 + s * 34, 86, 22, 14, '#3b1d5c', s * 0.5); line(g, 64 + s * 10, 34, 64 + s * 26, 10, '#1a0e30', 4); ball(g, 64 + s * 26, 10, 5, '#b9a8ff') }
+    ball(g, 64, 64, 30, '#1d1036'); ball(g, 52, 62, 8, '#ff5a6e'); ball(g, 76, 62, 8, '#ff5a6e'); ball(g, 52, 62, 3, '#140a26'); ball(g, 76, 62, 3, '#140a26')
+    for (let i = -1; i <= 1; i++) line(g, 64 + i * 14, 38, 64 + i * 19, 22 - (i ? 0 : 8), '#e9c46a', 5)
+  } else if (who === 'umbra') {
+    glow(g, 64, 64, 64, '#8f7dff', 0.9)
+    ball(g, 64, 64, 42, '#05030f'); g.strokeStyle = '#cfc4ff'; g.lineWidth = 3; g.beginPath(); g.arc(64, 64, 42, 0, TAU); g.stroke()
+    g.strokeStyle = '#fff'; g.lineWidth = 5; g.beginPath(); g.arc(64, 64, 41, -2.4, -1.5); g.stroke()
+    blob(g, 64, 64, 22, 5, '#b0a4ff'); blob(g, 64, 64, 5, 5, '#05030f')
+  } else { // the night itself tells this part
+    glow(g, 64, 64, 60, '#ffe9c4', 0.35)
+    ball(g, 64, 64, 30, '#fdf0d2'); ball(g, 76, 56, 27, '#191430')
+    for (const [x, y, r] of [[30, 30, 2.5], [98, 92, 2], [100, 34, 1.5], [26, 96, 1.5]]) ball(g, x, y, r, '#fff3da')
   }
 }
 
@@ -266,6 +335,7 @@ export class Renderer {
       }
     }
     if (q.level >= 1) for (const f of sim.foes) if (f.type === 'bolt') glow(g, f.x, f.y, 22, '#ff7ad0', 0.6)
+    if (sim.boss && !sim.boss.gone && sim.boss.type === 'umbra') glow(g, sim.boss.x, sim.boss.y, 130, sim.boss.mood === 'gather' ? '#ff5a8a' : '#8f7dff', 0.5 * (sim.boss.fade ?? 1))
     for (const b of sim.blasts) { const k = b.age / 0.3; this.wrapped(b.x, b.y, 120, (x, y) => glow(g, x, y, 60 + k * 70, '#ffb45a', 1 - k)) }
     for (const p of this.parts) if (p.add) { g.globalAlpha = 1 - p.life / p.max; ball(g, p.x, p.y, p.r * (1 - p.life / p.max * 0.5), p.color) }
     g.globalAlpha = 1
@@ -311,6 +381,26 @@ export class Renderer {
         for (let x = -40; x <= W + 40; x += 80) { const y = 90 + i * 42 + Math.sin(x * 0.006 + t * 0.3 + i * 2) * 40 + Math.sin(x * 0.013 - t * 0.2) * 18; x < 0 ? g.moveTo(x, y) : g.lineTo(x, y) }
         g.stroke()
       }
+      g.globalCompositeOperation = 'source-over'
+    } else if (id === 'mill') { // sails turning in the wind
+      for (const [cx, cy, k] of MILLS) {
+        const a0 = t * 0.5 * (k < 1 ? 1.2 : 1)
+        for (let i = 0; i < 4; i++) {
+          const a = a0 + i * Math.PI / 2, c = Math.cos(a), s2 = Math.sin(a), len = 150 * k
+          line(g, cx, cy, cx + c * len, cy + s2 * len, 'rgba(10,8,22,0.85)', 5 * k)
+          g.fillStyle = 'rgba(30,22,34,0.55)'
+          g.beginPath(); g.moveTo(cx + c * len * 0.25, cy + s2 * len * 0.25); g.lineTo(cx + c * len, cy + s2 * len); g.lineTo(cx + c * len - s2 * 26 * k, cy + s2 * len + c * 26 * k); g.lineTo(cx + c * len * 0.25 - s2 * 26 * k, cy + s2 * len * 0.25 + c * 26 * k); g.fill()
+        }
+        ball(g, cx, cy, 7 * k, 'rgba(10,8,22,0.95)')
+      }
+    } else if (id === 'moonwell') { // the edge of the dark moon flares and creeps
+      g.globalCompositeOperation = 'lighter'
+      const cx = W / 2, cy = 250
+      for (let i = 0; i < 14; i++) {
+        const a = i / 14 * TAU + t * 0.05, len = 150 + Math.sin(t * 0.8 + i * 2.3) * 22
+        line(g, cx + Math.cos(a) * 128, cy + Math.sin(a) * 128, cx + Math.cos(a) * len, cy + Math.sin(a) * len, 'rgba(190,175,255,0.10)', 5)
+      }
+      glow(g, cx, cy, 170 + Math.sin(t * 0.7) * 8, '#8f7dff', 0.10)
       g.globalCompositeOperation = 'source-over'
     } else { // light off the water, wavering on the walls
       g.globalCompositeOperation = 'lighter'
@@ -372,8 +462,25 @@ export class Renderer {
 
   drawBoss(g, f, x, y) {
     const hurt = f.guard > 0.18, t = this.t
-    g.save(); g.translate(x, y); g.globalAlpha = Math.min(1, 0.2 + f.age)
-    if (f.type === 'toad') {
+    g.save(); g.translate(x, y); g.globalAlpha = Math.min(1, 0.2 + f.age) * (f.fade ?? 1)
+    if (f.type === 'umbra') {
+      const angry = f.mood === 'gather', edge = hurt ? '#ffffff' : angry ? '#ff5a8a' : '#cfc4ff', rage = f.hp <= f.max / 2
+      // shards of the dark it broke off, circling
+      for (let i = 0; i < 7; i++) {
+        const a = f.spin + i / 7 * TAU, r = 62 + Math.sin(t * 2 + i) * 4 + (angry ? -8 : 0)
+        g.save(); g.translate(Math.cos(a) * r, Math.sin(a) * r); g.rotate(a + t)
+        g.fillStyle = '#0b0718'; g.beginPath(); g.moveTo(0, -9); g.lineTo(6, 5); g.lineTo(-6, 5); g.fill()
+        g.strokeStyle = edge; g.lineWidth = 1.2; g.stroke()
+        g.restore()
+      }
+      ball(g, 0, 0, 46, hurt ? '#efe8ff' : '#05030f')
+      g.strokeStyle = edge; g.lineWidth = 3; g.beginPath(); g.arc(0, 0, 46, 0, TAU); g.stroke()
+      g.strokeStyle = 'rgba(255,255,255,0.85)'; g.lineWidth = 4; g.beginPath(); g.arc(0, 0, 45, f.spin * 0.6, f.spin * 0.6 + 0.9); g.stroke()
+      // one narrow eye, wider when it is about to act
+      const open = angry ? 9 : 3.5 + Math.sin(t * 1.3) * 1.2
+      blob(g, 0, 0, 22, open, angry ? '#ff5a8a' : '#b0a4ff'); blob(g, 0, 0, 5, Math.min(open, 7), '#05030f')
+      if (rage) for (const s of [-1, 1]) line(g, s * 14, -24, s * 30, -8 + Math.sin(t * 9 + s) * 2, edge, 1.5) // cracks
+    } else if (f.type === 'toad') {
       const squat = f.vy === 0 ? Math.sin(t * 3) * 2 : f.vy < 0 ? -5 : 4
       blob(g, -30, 20, 16, 10, '#3a1420', -0.4); blob(g, 30, 20, 16, 10, '#3a1420', 0.4)
       blob(g, 0, 2 + squat / 2, 42, 34 - squat, hurt ? '#fff1d0' : '#4a1c26')
@@ -505,7 +612,7 @@ export class Renderer {
 
   drawFoe(g, f, x, y) {
     if (f.type === 'target') return this.drawMoon(g, f, x, y)
-    if (f.type === 'toad' || f.type === 'queen') return this.drawBoss(g, f, x, y)
+    if (f.max) return this.drawBoss(g, f, x, y)
     if (f.type === 'bolt') {
       const a = Math.atan2(f.vy, f.vx), pulse = 1 + Math.sin(this.t * 18 + f.id) * 0.15
       g.save(); g.translate(x, y); g.rotate(a)
@@ -542,7 +649,7 @@ export class Renderer {
     }
     const flap = Math.sin(this.t * (f.type === 'hopper' ? 5 : 16) + f.id)
     if (f.type === 'hopper') {
-      blob(g, 0, 2, 15, 12 + flap, '#1d1230'); line(g, -8, 10, -13, 16, '#1d1230', 4); line(g, 8, 10, 13, 16, '#1d1230', 4)
+      blob(g, 0, 2, 15, 12 + flap, '#1d1230'); g.strokeStyle = 'rgba(170,150,255,0.5)'; g.lineWidth = 1.2; g.beginPath(); g.ellipse(0, 2, 15, 12 + flap, 0, Math.PI * 1.05, Math.PI * 1.95); g.stroke(); line(g, -8, 10, -13, 16, '#1d1230', 4); line(g, 8, 10, 13, 16, '#1d1230', 4)
       line(g, -7, -8, -12, -17, '#1d1230', 3); line(g, 7, -8, 12, -17, '#1d1230', 3)
     } else {
       const s = f.type === 'brute' ? 1.65 : f.type === 'hunter' ? 1.3 : 1
@@ -550,6 +657,7 @@ export class Renderer {
       const wing = f.type === 'hunter' ? '#3a1030' : '#241845'
       blob(g, -13, -3 - flap * 5, 12, 6 + flap * 2, wing, -0.4 - flap * 0.3); blob(g, 13, -3 - flap * 5, 12, 6 + flap * 2, wing, 0.4 + flap * 0.3)
       blob(g, 0, 0, 10, 12, '#140c22')
+      g.strokeStyle = f.type === 'hunter' ? 'rgba(255,110,130,0.55)' : 'rgba(170,150,255,0.5)'; g.lineWidth = 1.2; g.beginPath(); g.ellipse(0, 0, 10, 12, 0, Math.PI * 1.05, Math.PI * 1.95); g.stroke()
       if (f.type === 'brute') for (let i = 0; i < f.hp; i++) ball(g, -6 + i * 6, -16, 2, '#ff8aa0')
     }
     const eye = f.type === 'hunter' ? '#ff5a5a' : '#b9a8ff'
@@ -607,6 +715,7 @@ export class Renderer {
       const m = this.weather[i]
       if (kind === 'snow') { m.y += 38 * m.s * dt; m.x += Math.sin(this.t + m.p) * 14 * dt; ball(g, m.x, m.y, 1.2 + m.s, 'rgba(235,248,255,0.75)') }
       else if (kind === 'embers') { m.y -= 30 * m.s * dt; m.x += Math.sin(this.t * 2 + m.p) * 22 * dt; ball(g, m.x, m.y, 0.7 + m.s, `rgba(255,150,70,${0.35 + 0.35 * Math.sin(this.t * 5 + m.p)})`) }
+      else if (kind === 'wind') { if (i > 46) break; m.x += (300 + 160 * m.s) * dt; m.y += Math.sin(this.t * 1.5 + m.p) * 16 * dt; if (i % 3) line(g, m.x, m.y, m.x - 10 - 14 * m.s, m.y + 1, 'rgba(255,232,196,0.2)', 1.2); else ball(g, m.x, m.y, 1 + m.s * 0.7, 'rgba(255,214,140,0.55)') }
       else if (kind === 'drips') { if (i > 30) break; m.y += 420 * m.s * dt; line(g, m.x, m.y, m.x, m.y + 7, 'rgba(150,240,220,0.4)', 1.5) }
       else { m.y += Math.sin(this.t * 0.7 + m.p) * 8 * dt; m.x += 9 * m.s * dt; ball(g, m.x, m.y, 0.8 + m.s * 0.8, `rgba(255,226,170,${0.2 + 0.25 * Math.sin(this.t * 2 + m.p)})`) }
       m.x = mod(m.x, W); m.y = mod(m.y, H)
