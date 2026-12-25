@@ -222,3 +222,46 @@ test('crown yards: wind moves a kick, the coach has a pick for every down, and k
   R.kneel(m); R.kneel(m)
   assert.ok(m.clock <= 0 && m.down === 3 && m.ball === 48)
 })
+
+test('crown yards career: every week has a briefing, results move the owner\'s trust, and the offseason builds the club', async () => {
+  const T = await import('../src/games/crown-yards/story.js')
+  for (const club of TEAMS) {
+    const career = T.newCareer()
+    let s = T.ensure(R.newSeason(club.id, 120), career)
+    for (let year = 1; year <= 3; year++) {
+      const seen = new Set()
+      for (let i = 0; i < 12 && !s.done; i++) {
+        const b = T.brief(s, career)
+        assert.ok(b.headline && b.lines.length >= 2 && b.scout && b.goal.text, 'a full briefing')
+        for (const l of b.lines) assert.ok(T.CAST[l.who] && l.text && !/undefined|NaN|null/.test(l.text + b.headline + b.scout + b.goal.text), l.text)
+        seen.add(b.headline)
+        const g = R.myGame(s), other = g.a === s.team ? g.b : g.a
+        const m = R.newMatch({ home: s.team, away: other, quarter: 120, season: true }, rng)
+        const win = rng() < 0.6
+        m.score = win ? [21, 10] : [7, 17]; m.tds = win ? 3 : 1; m.stats[0] = { pass: 150, rush: 60, to: win ? 0 : 2 }
+        m.box[0].p = { att: 12, cmp: 8, yds: 150, td: 2, int: 0 }; m.box[0].c[7] = [5, 90, 1]; m.box[0].r[1] = [9, 60, 1]; m.box[0].d[5] = [6, 1, 0]
+        const before = career.trust
+        const res = T.afterGame(s, career, m, R.gameBall(m, [roster(s.team), roster(other)]))
+        assert.ok(res.headline && !/undefined|NaN/.test(res.headline))
+        assert.ok(win ? career.trust >= before : career.trust <= before + 8, 'trust follows results')
+        R.finishWeek(s, m.score[0], m.score[1], rng)
+      }
+      assert.ok(s.done && seen.size >= 5, 'the story changes from week to week')
+      const sum = T.closeSeason(s, career)
+      assert.ok(sum.awards.length && sum.word && sum.points >= 1 && sum.points <= 3 && !/undefined|NaN/.test(sum.awards.join() + sum.word))
+      const had = career.points
+      for (const k of ['pass', 'run', 'def']) T.upgrade(career, s.team, k)
+      const t = T.fielded(s.team, career, 'run')
+      assert.ok(t.run <= 6 && t.pass <= 6 && t.def <= 6 && career.points >= 0 && career.points < had)
+      career.year++
+      s = T.ensure(R.newSeason(club.id, 120), career)
+      assert.equal(s.year, year + 1)
+    }
+    assert.equal(career.history.length, 3)
+  }
+  // a season saved before the career existed carries on
+  const old = R.newSeason('sta', 60)
+  R.finishWeek(old, 14, 7, rng)
+  const c = T.newCareer()
+  assert.ok(T.brief(T.ensure(old, c), c).headline)
+})

@@ -2,6 +2,7 @@
 import { h } from '../../shell/dom.js'
 import { TEAMS, teamOf, PLAYS, DEFENSES, GROUPS, DEF_GROUPS, QUARTERS, OFFENSE } from './data.js'
 import { standings, myGame, downName, fgDistance, yardName } from './rules.js'
+import { CAST, ROLES, PLANS, UPGRADES, trustName } from './story.js'
 
 const SVG = 'http://www.w3.org/2000/svg'
 const s = (tag, attrs, ...kids) => {
@@ -50,7 +51,7 @@ function diagram(play, flip, defense) {
 const badge = t => h('i.cy-dot', { style: `background:${t.color};border-color:${t.trim}` })
 const screen = (...kids) => h('div.cy-screen', h('div.cy-card', ...kids))
 
-export function titleScreen({ save, onQuick, onSeason, onExit }) {
+export function titleScreen({ save, trust, onQuick, onSeason, onExit }) {
   const d = save, season = d.season
   return screen(
     h('h2', 'Crown Yards'),
@@ -58,7 +59,7 @@ export function titleScreen({ save, onQuick, onSeason, onExit }) {
     h('div.cy-big',
       d.match ? h('button.primary', { 'data-first': true, onclick: () => onQuick(true) }, h('b', 'Back to the game'), h('small', `${teamOf(d.match.teams[0]).name} ${d.match.score[0]}, ${teamOf(d.match.teams[1]).name} ${d.match.score[1]}, Q${Math.min(5, d.match.q)}`)) : null,
       h(d.match ? 'button' : 'button.primary', { 'data-first': !d.match, onclick: () => onQuick(false) }, h('b', 'Quick game'), h('small', 'Pick two clubs and play')),
-      h('button', { onclick: onSeason }, h('b', season && !season.done ? 'Continue season' : 'New season'), h('small', season && !season.done ? `${teamOf(season.team).name}, ${weekName(season)}` : 'Seven weeks, playoffs, the Crown Game'))),
+      h('button', { onclick: onSeason }, h('b', season ? 'Continue career' : 'Coach career'), h('small', season ? `Year ${season.year || 1} with the ${teamOf(season.team).name}${season.done ? ', offseason' : `, ${weekName(season)}`}${trust ? `. ${trust}` : ''}` : 'Take a club to the Crown Game, year after year'))),
     h('p.cy-dim', `Career: ${d.stats.wins} won, ${d.stats.games - d.stats.wins} other. Titles: ${d.stats.titles}.`),
     h('div.cy-actions', h('button', { onclick: onExit }, 'Back to menu')))
 }
@@ -84,7 +85,7 @@ export function setupScreen({ prefs, season, sound, onStart, onBack }) {
   }
   function draw(focus) {
     card.replaceChildren(
-      h('h2', season ? 'New season' : 'Quick game'),
+      h('h2', season ? 'New career: pick your club' : 'Quick game'),
       h('div.cy-teams', picker('team', 'Your club'), season ? null : picker('rival', 'Opponent')),
       h('div.cy-field', h('small', 'Quarter length'), h('div.seg', { role: 'group' }, QUARTERS.map(q => h('button', { 'aria-pressed': String(prefs.len === q), 'data-k': `len${q}`, onclick() { prefs.len = q; sound(); draw(`len${q}`) } }, `${q / 60} min`)))),
       h('div.cy-actions', h('button', { onclick: onBack }, 'Back'), h('button.primary', { 'data-first': true, 'data-k': 'go', onclick: onStart }, season ? 'Start the season' : 'Kick off')))
@@ -95,17 +96,47 @@ export function setupScreen({ prefs, season, sound, onStart, onBack }) {
   return box
 }
 
-export function seasonScreen({ season, onPlay, onNew, onBack }) {
+const meter = v => h('span.cy-trust', h('i', { style: `--v:${v / 100}` }))
+
+export function seasonScreen({ season, career, onPlay, onNew, onNext, onBack }) {
   const table = standings(season)
   const game = myGame(season)
   const rival = game && teamOf(game.a === season.team ? game.b : game.a)
-  const mine = teamOf(season.team)
+  const mine = teamOf(season.team), sum = season.summary, log = (season.log || []).slice(-2).reverse()
   return screen(
     h('h2', season.done ? (season.champion === season.team ? `The ${mine.name} are champions!` : `The ${teamOf(season.champion).name} take the Crown`) : `${mine.city} ${mine.name}: ${weekName(season)}`),
+    h('p.cy-dim', `Year ${season.year || 1}. Owner's trust: ${trustName(career.trust)} `, meter(career.trust), season.rival ? ` Rivals: ${teamOf(season.rival).name}.` : ''),
+    sum ? h('p.cy-star', `Finished ${sum.record}. ${sum.word}`) : null,
+    sum ? h('ul.cy-lines', sum.awards.map(t => h('li', t))) : null,
+    !sum && log.length ? h('ul.cy-lines.cy-news', log.map(l => h('li', l.text))) : null,
     h('table.cy-table', h('tr', h('th', 'Club'), h('th', 'W'), h('th', 'L'), h('th', 'T'), h('th', 'Points'), h('th', 'Against')),
       table.map((r, i) => h('tr' + (r.id === season.team ? '.me' : ''), h('td', badge(teamOf(r.id)), ` ${i + 1}. ${teamOf(r.id).name}`), h('td', String(r.w)), h('td', String(r.l)), h('td', String(r.t)), h('td', String(r.pf)), h('td', String(r.pa))))),
-    h('div.cy-actions', h('button', { onclick: onBack }, 'Back'), h('button', { onclick: onNew }, 'New season'),
-      game ? h('button.primary', { 'data-first': true, onclick: onPlay }, `Play the ${rival.name}`) : null))
+    h('div.cy-actions', h('button', { onclick: onBack }, 'Back'), h('button', { onclick: onNew }, 'New career'),
+      game ? h('button.primary', { 'data-first': true, onclick: onPlay }, `Play the ${rival.name}`) : season.done ? h('button.primary', { 'data-first': true, onclick: onNext }, 'Offseason') : null))
+}
+
+/** The week's story, the owner's ask and the game plan, before a career game. */
+export function briefScreen({ brief, season, career, onPlan, onPlay, onBack }) {
+  return screen(
+    h('small.cy-tagline', brief.tag),
+    h('h2.cy-head', brief.headline),
+    h('div.cy-talk', brief.lines.map(l => h('p', h('b', CAST[l.who]), h('small', ` ${ROLES[l.who]}`), h('span', l.text)))),
+    h('p', h('b', 'Scouting: '), brief.scout),
+    h('p', h('b', 'The owner\'s ask: '), `${brief.goal.text}. `, h('small.cy-dim', `Trust: ${trustName(career.trust)}`)),
+    h('p.cy-dim', `Game plan: ${PLANS[season.plan].note.toLowerCase()}. "${PLANS[season.plan].line}"`),
+    h('div.cy-actions', h('div.seg.cy-plan', { role: 'group', 'aria-label': 'Game plan' }, Object.entries(PLANS).map(([k, p]) =>
+      h('button', { 'aria-pressed': String(season.plan === k), 'data-k': k, onclick: () => onPlan(k) }, p.name))),
+    h('button', { onclick: onBack }, 'Back'), h('button.primary', { 'data-first': true, onclick: onPlay }, 'Kick off')))
+}
+
+export function offseasonScreen({ career, team, summary, onPick, onGo, onBack }) {
+  const bar = k => h('span', { run: 'Run', pass: 'Pass', def: 'Defense' }[k], h('i', { style: `--v:${team[k] / 6}` }))
+  return screen(
+    h('h2', `Offseason, year ${career.year}`),
+    h('p', summary ? summary.word : 'A new year.', ` You have ${career.points} ${career.points === 1 ? 'move' : 'moves'} to make. A good year, the owner's trust and a title each earn one.`),
+    h('div.cy-bars', ['run', 'pass', 'def'].map(bar)),
+    h('div.cy-big', Object.entries(UPGRADES).map(([k, u]) => h('button', { disabled: career.points <= 0 || team[k] >= 6, onclick: () => onPick(k) }, h('b', u.name), h('small', team[k] >= 6 ? 'As good as it gets' : u.note)))),
+    h('div.cy-actions', h('button', { onclick: onBack }, 'Back'), h('button.primary', { 'data-first': true, onclick: onGo }, `Start year ${career.year + 1}`)))
 }
 
 export function finalScreen({ match, title, note, lines = [], star, onNext, nextLabel, onExit }) {

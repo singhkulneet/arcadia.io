@@ -55,6 +55,19 @@ export const CSS = `
 .cy-play.tip { box-shadow: inset 0 0 0 2px #ffd45c; }
 .cy-play em { position: absolute; top: 3px; left: 3px; font: 700 9px/1.2 B612, sans-serif; font-style: normal; background: #ffd45c; color: #16130a; border-radius: 6px; padding: 1px 5px; }
 .cy-star { color: #ffd45c !important; font-weight: 700; }
+.cy-tagline { color: #ffd45c; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; }
+.cy-card h2.cy-head { color: #fff; font-size: 19px; line-height: 1.2; border-left: 3px solid #ffd45c; padding-left: 10px; }
+.cy-talk { display: grid; gap: 6px; }
+.cy-talk p { display: grid; grid-template-columns: auto 1fr; column-gap: 6px; align-items: baseline; }
+.cy-talk b { color: #fff; font-size: 12px; }
+.cy-talk small { color: #8b9ab5; font-size: 11px; }
+.cy-talk span { grid-column: 1 / -1; color: #dbe6ff; }
+.cy-plan { flex: 1 1 300px; }
+.cy-plan button { padding: 4px 6px; font-size: 13px; }
+.cy-trust { display: inline-block; width: 70px; height: 6px; border-radius: 3px; background: #ffffff22; vertical-align: 1px; overflow: hidden; }
+.cy-trust i { display: block; height: 100%; width: calc(var(--v) * 100%); background: linear-gradient(90deg, #ff6a45, #ffd45c 50%, #4bd07a); }
+.cy-news li::before { content: '“'; color: #ffd45c; } .cy-news li::after { content: '”'; color: #ffd45c; }
+.cy-big button:disabled { opacity: .45; }
 .cy-lines { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; font-size: 12px; color: #c4d2ea; }
 .cy-meter { position: absolute; left: 50%; bottom: calc(var(--sb) + 14px); transform: translateX(-50%); width: min(360px, 56%); display: grid; gap: 5px; text-align: center; font-size: 13px; text-shadow: 0 1px 4px #000; }
 .cy-meter > div { height: 16px; border-radius: 9px; background: #0a1020cc; border: 1px solid #ffffff55; position: relative; overflow: hidden; }

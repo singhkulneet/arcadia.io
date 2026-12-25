@@ -10,6 +10,7 @@ import { makeSquads } from './players.js'
 import { makeStadium } from './stadium.js'
 import { makeSound, ANTHEM } from './sound.js'
 import * as S from './screens.js'
+import * as T from './story.js'
 import { CSS } from './style.js'
 
 const move = { moveX: { neg: ['ArrowLeft', 'KeyA'], pos: ['ArrowRight', 'KeyD'], pad: 'LX' }, moveY: { neg: ['ArrowUp', 'KeyW'], pos: ['ArrowDown', 'KeyS'], pad: 'LY' } }
@@ -37,9 +38,10 @@ const controls = {
 }
 
 const GRIP = { snow: 0.84, rain: 0.88 }
+const SKY_WORDS = { day: 'a clear afternoon', dusk: 'a golden evening', night: 'under the lights', snow: 'snow falling', rain: 'steady rain' }
 const windText = w => !w ? 'No wind' : `Wind ${Math.abs(w)} mph ${w > 0 ? '→' : '←'}`
 
-const fresh = () => ({ stats: { games: 0, wins: 0, points: 0, tds: 0, passYds: 0, rushYds: 0, takeaways: 0, fgs: 0, longFg: 0, margin: 0, titles: 0, shutouts: 0 }, prefs: { team: 'ott', rival: 'fox', len: 120 }, season: null, match: null })
+const fresh = () => ({ stats: { games: 0, wins: 0, points: 0, tds: 0, passYds: 0, rushYds: 0, takeaways: 0, fgs: 0, longFg: 0, margin: 0, titles: 0, shutouts: 0 }, prefs: { team: 'ott', rival: 'fox', len: 120 }, season: null, match: null, career: null })
 
 export default {
   id: 'crown-yards',
@@ -85,6 +87,8 @@ export default {
     const proj = new THREE.Vector3()
 
     const close = () => { if (layer) { layer.remove(); layer = null } }
+    /** The side as it takes the field: in a career the person's club has its upgrades and this week's plan. */
+    const club = i => i === 0 && match && match.season && data.career ? T.fielded(match.teams[0], data.career, match.plan) : teamOf(match.teams[i])
     // Drawn inside the game, not as a layer over it, so the pause button still takes taps on every screen.
     function show(node) {
       close()
@@ -110,9 +114,9 @@ export default {
       hud.banner(''); hud.hint(''); sound.quiet(); ctx.audio.song(ANTHEM); ctx.audio.intensity(1)
       dressIdle(data.prefs.team, data.prefs.rival)
       show(S.titleScreen({
-        save: data, onExit: () => ctx.exit(),
+        save: data, trust: data.career ? T.trustName(data.career.trust) : '', onExit: () => ctx.exit(),
         onQuick: resume => { click(); resume ? begin(structuredClone(data.match)) : setup(false) },
-        onSeason: () => { click(); data.season && !data.season.done ? season() : setup(true) },
+        onSeason: () => { click(); data.season ? season() : setup(true) },
       }))
     }
     function setup(isSeason) {
@@ -122,21 +126,59 @@ export default {
         onBack: () => title(),
         onStart: () => {
           ctx.audio.play('confirm')
-          if (isSeason) { data.season = R.newSeason(prefs.team, prefs.len); if (data.match && data.match.season) data.match = null; save(); season() }
+          if (isSeason) { data.career = T.newCareer(); data.season = T.ensure(R.newSeason(prefs.team, prefs.len), data.career); if (data.match && data.match.season) data.match = null; save(); season() }
           else { begin(R.newMatch({ home: prefs.team, away: prefs.rival, quarter: prefs.len })) }
         },
       }))
     }
     function season() {
+      const s = data.season
+      if (!data.career) data.career = T.newCareer()
+      const career = data.career
+      T.ensure(s, career)
+      if (s.done && !s.closed) { s.summary = T.closeSeason(s, career); save() }
       show(S.seasonScreen({
-        season: data.season, onBack: () => title(), onNew: () => setup(true),
+        season: s, career, onBack: () => title(), onNew: () => setup(true),
+        onNext: () => { click(); offseason() },
         onPlay: () => {
-          const s = data.season
+          click()
           if (data.match && data.match.season) return begin(structuredClone(data.match))
-          const g = R.myGame(s), rival = g.a === s.team ? g.b : g.a
-          begin(R.newMatch({ home: s.team, away: rival, quarter: s.quarter, season: true, playoff: s.week >= 7 }))
+          briefing()
         },
       }))
+    }
+    /** Before each career game: the week's story, the owner's ask and the game plan. */
+    function briefing() {
+      const s = data.season, career = data.career
+      const draw = () => show(S.briefScreen({
+        brief: T.brief(s, career), season: s, career,
+        onPlan: k => { s.plan = k; click(); draw(); const b = layer.querySelector(`[data-k="${k}"]`); if (b) b.focus({ preventScroll: true }) },
+        onBack: () => season(),
+        onPlay: () => {
+          ctx.audio.play('confirm')
+          const g = R.myGame(s), rival = g.a === s.team ? g.b : g.a
+          const m = R.newMatch({ home: s.team, away: rival, quarter: s.quarter, season: true, playoff: s.week >= 7 })
+          m.plan = s.plan; m.tds = 0
+          save(); begin(m)
+        },
+      }))
+      draw()
+    }
+    /** Between seasons: spend what the year earned, then go again with the same club. */
+    function offseason() {
+      const s = data.season, career = data.career
+      const draw = () => show(S.offseasonScreen({
+        career, team: T.fielded(s.team, career), summary: s.summary,
+        onPick: k => { if (T.upgrade(career, s.team, k)) { ctx.audio.play('power'); save() } draw() },
+        onBack: () => season(),
+        onGo: () => {
+          ctx.audio.play('confirm')
+          career.year++; career.points = 0
+          data.season = T.ensure(R.newSeason(s.team, s.quarter), career)
+          save(); season()
+        },
+      }))
+      draw()
     }
 
     // ---- a game
@@ -150,7 +192,7 @@ export default {
       }
       weather = m.weather
       stadium.setup(teamOf(m.teams[0]), weather)
-      hud.banner(`${teamOf(m.teams[1]).name} at ${teamOf(m.teams[0]).name}`, S.weekName && m.season ? `${S.weekName(data.season)}, ${weather === 'snow' ? 'snow on the way' : 'kickoff'}` : 'Kickoff')
+      hud.banner(`${teamOf(m.teams[1]).name} at ${teamOf(m.teams[0]).name}`, m.season && data.season ? `${S.weekName(data.season).replace(/^./, c => c.toUpperCase())}, ${SKY_WORDS[weather] || 'kickoff'}. ${windText(m.wind)}` : `${windText(m.wind)}, ${SKY_WORDS[weather] || 'kickoff'}`)
       play = null
       state = 'pause'; timer = 1.6; ctx.setControls('wait')
     }
@@ -217,7 +259,7 @@ export default {
     }
 
     function lineUp(off, def, user, los, returning) {
-      const t = match.teams, offense = teamOf(t[match.poss]), defense = teamOf(t[1 - match.poss])
+      const offense = club(match.poss), defense = club(1 - match.poss)
       squads.dress(offense, defense, match.poss === 0)
       play = new Play({ los, off, def, user, toGo: match.toGo, flip: flip && match.poss === 0 || match.poss === 1 && Math.random() < 0.5, level: ctx.difficulty.level, skill, offTeam: offense, defTeam: defense, grip: GRIP[weather] })
       stadium.lines(los, match.phase === 'play' ? los + match.toGo : null)
@@ -254,7 +296,7 @@ export default {
       const fromBall = kind === 'kickoff' ? 35 : kind === 'pat' ? 85 : match.ball
       kick = { kind, team, ball: fromBall, stage: 0, aim: 0, power: 0, t: team ? -1.1 : 0 }
       // The kicking side lines up at the spot, shown with the kicker behind the ball.
-      const offense = teamOf(match.teams[team]), defense = teamOf(match.teams[1 - team])
+      const offense = club(team), defense = club(1 - team)
       squads.dress(offense, defense, team === 0)
       play = new Play({ los: fromBall, off: PLAYS[0], def: { id: 'cover', rush: 0, man: false, deep: kind === 'punt' ? 3 : 2 }, user: null, offTeam: offense, defTeam: defense })
       const kicker = play.players[0]
@@ -324,7 +366,7 @@ export default {
     function startReturn(to, receiving) {
       match.kicker = 1 - receiving
       match.poss = receiving
-      const offense = teamOf(match.teams[receiving]), defense = teamOf(match.teams[1 - receiving])
+      const offense = club(receiving), defense = club(1 - receiving)
       squads.dress(offense, defense, receiving === 0)
       play = new Play({ kind: 'return', los: Math.max(1, to.land), from: to.from, hang: to.hang, x: to.x, user: receiving === 0 ? 'off' : 'def', level: ctx.difficulty.level, skill, offTeam: offense, defTeam: defense, grip: GRIP[weather] })
       stadium.lines(null, null)
@@ -379,7 +421,7 @@ export default {
       const good = out.team === 0
       if (out.kind === 'td') {
         sound.horn(); excite = 1; cheer = out.team === (p.o.user === 'off' ? 0 : 1) ? 0 : 1
-        if (good && !twoPoint) data.stats.tds++
+        if (good && !twoPoint) { data.stats.tds++; match.tds = (match.tds || 0) + 1 }
         ctx.audio.play(good ? 'win' : 'lose')
       } else if (out.kind === 'turnover' || out.kind === 'safety') { excite = good ? 1 : 0.35; if (good) data.stats.takeaways++; ctx.audio.play(good ? 'power' : 'error') }
       else if (out.kind === 'first') excite = good ? 0.75 : 0.35
@@ -398,20 +440,24 @@ export default {
       st.margin = Math.max(st.margin, mine - theirs)
       if (mine > theirs) { st.wins++; if (!theirs) st.shutouts++ }
       let note = mine > theirs ? 'A win to remember.' : mine < theirs ? 'Regroup and go again.' : 'All square.'
+      const squads2 = [roster(m.teams[0]), roster(m.teams[1])], star = R.gameBall(m, squads2)
+      const extra = []
       if (m.season && data.season && !data.season.done) {
-        R.finishWeek(data.season, mine, theirs)
-        const s = data.season
-        if (s.done) { note = s.champion === s.team ? 'You win the Crown Game. The league is yours!' : `The ${teamOf(s.champion).name} are this year's champions.`; if (s.champion === s.team) st.titles++ }
+        const s = T.ensure(data.season, data.career || (data.career = T.newCareer()))
+        const res = T.afterGame(s, data.career, m, star)
+        note = res.headline
+        extra.push(`Owner's ask, "${res.goal.text}": ${res.met ? 'done' : 'not this time'}. Trust ${res.trust >= 0 ? 'up' : 'down'} ${Math.abs(res.trust)} to ${data.career.trust} (${T.trustName(data.career.trust).toLowerCase()}).`)
+        R.finishWeek(s, mine, theirs)
+        if (s.done && s.champion === s.team) st.titles++
       }
       data.match = null
       save()
       sound.horn(); ctx.audio.play(mine > theirs ? 'win' : 'lose'); excite = mine > theirs ? 1 : 0.2
       hud.banner('')
-      const squads = [roster(m.teams[0]), roster(m.teams[1])], star = R.gameBall(m, squads)
       show(S.finalScreen({
-        match: m, note, lines: m.box ? [...R.leaders(m.box[0], squads[0]), ...R.leaders(m.box[1], squads[1], false).slice(0, 1)] : [],
+        match: m, note, lines: [...extra, ...(m.box ? [...R.leaders(m.box[0], squads2[0]), ...R.leaders(m.box[1], squads2[1], false).slice(0, 1)] : [])],
         star: star ? `Game ball: ${star.name}, ${teamOf(m.teams[star.team]).name} ${star.pos}. ${star.text}.` : '', title: mine > theirs ? `${teamOf(m.teams[0]).name} win!` : mine < theirs ? `${teamOf(m.teams[1]).name} win` : 'A tie',
-        nextLabel: m.season ? 'Season table' : 'Play again', onExit: () => ctx.exit(),
+        nextLabel: m.season ? 'Back to the office' : 'Play again', onExit: () => ctx.exit(),
         onNext: () => m.season ? (match = null, ctx.audio.song(ANTHEM), season()) : begin(R.newMatch({ home: m.teams[0], away: m.teams[1], quarter: m.quarter })),
       }))
     }
@@ -632,7 +678,7 @@ export default {
       // For the quality gate: "play" only while there is something to press.
       gate: { phase: () => state === 'over' ? 'over' : state === 'presnap' || state === 'live' || state === 'kick' && kick.team === 0 ? 'play' : 'menu' },
       // For tests: the live state, to read and to set up a situation.
-      peek: () => ({ state, match, play, kick, offCall, defCall }),
+      peek: () => ({ state, match, play, kick, offCall, defCall, data }),
       pauseItems: () => match && state !== 'over' ? [{ label: 'Leave this game (progress is kept)', run() { title() } }] : [],
       destroy() {
         close()

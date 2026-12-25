@@ -267,8 +267,8 @@ export function standings(s) {
 
 export const myGame = s => s.done ? null : s.weeks[s.week].find(g => g.a === s.team || g.b === s.team) || null
 
-function simulate(g, rng) {
-  const power = id => { const t = teamOf(id); return t.run + t.pass + t.def }
+function simulate(g, rng, rival) {
+  const power = id => { const t = teamOf(id); return t.run + t.pass + t.def + (id === rival ? 2 : 0) } // the story's rival is a contender
   const one = (x, y) => Math.max(0, Math.round((rng() * 4 + (power(x) - power(y)) * 0.25 + 0.3))) * 7 + (rng() < 0.5 ? 3 : 0)
   g.sa = one(g.a, g.b); g.sb = one(g.b, g.a)
   if (g.sa === g.sb) g[rng() < 0.5 ? 'sa' : 'sb'] += 3
@@ -278,7 +278,7 @@ function simulate(g, rng) {
 export function finishWeek(s, mine, theirs, rng = Math.random) {
   const g = myGame(s)
   if (g && mine != null) { if (g.a === s.team) { g.sa = mine; g.sb = theirs } else { g.sa = theirs; g.sb = mine } }
-  for (const other of s.weeks[s.week]) if (other.sa == null) simulate(other, rng)
+  for (const other of s.weeks[s.week]) if (other.sa == null) simulate(other, rng, s.rival)
   const winner = x => x.sa > x.sb ? x.a : x.b
   if (s.week === 6) {
     const top = standings(s).slice(0, 4).map(r => r.id)
