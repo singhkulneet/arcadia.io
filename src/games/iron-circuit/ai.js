@@ -4,9 +4,9 @@ import { IDLE_PAD } from './sim.js'
 import { METER_MAX } from './combat.js'
 
 const SKILL = [
-  { react: 26, guard: 0.14, think: [26, 56], aggress: 0.45, combo: 1, anti: 0.1, punish: 0.05, special: 0.14, super: 0.25, low: 0, parry: 0 },
-  { react: 14, guard: 0.52, think: [10, 28], aggress: 0.65, combo: 3, anti: 0.5, punish: 0.45, special: 0.25, super: 0.7, low: 0.6, parry: 0.1 },
-  { react: 7, guard: 0.84, think: [2, 12], aggress: 0.78, combo: 5, anti: 0.85, punish: 0.9, special: 0.3, super: 1, low: 0.95, parry: 0.32 },
+  { react: 26, guard: 0.14, think: [26, 56], aggress: 0.45, combo: 1, anti: 0.1, punish: 0.05, special: 0.14, super: 0.25, low: 0, parry: 0, tech: 0 },
+  { react: 14, guard: 0.52, think: [10, 28], aggress: 0.65, combo: 3, anti: 0.5, punish: 0.45, special: 0.25, super: 0.7, low: 0.6, parry: 0.1, tech: 0.25 },
+  { react: 7, guard: 0.84, think: [2, 12], aggress: 0.78, combo: 5, anti: 0.85, punish: 0.9, special: 0.3, super: 1, low: 0.95, parry: 0.32, tech: 0.65 },
 ]
 
 export class AI {
@@ -47,6 +47,9 @@ export class AI {
     if (k.parry && foe.state === 'attack' && fm.box && foe.t === Math.max(1, fm.st - 3) && dist < 1.8 && me.neutral && !me.prev.block && r() < k.parry) {
       this.queue = [this.hold({ block: true }, 12)]
     }
+    // Sharper opponents break throws and roll back to their feet.
+    if (me.state === 'thrown' && me.techT === 8 && r() < k.tech) return { ...IDLE_PAD, grab: true }
+    if (me.state === 'airhit') { if (this.rise == null) this.rise = r() < k.tech; if (this.rise && me.vy < 0 && me.y < 0.6) return { ...IDLE_PAD, block: true } } else this.rise = null
     // A stunned player is an invitation.
     if (me.neutral && (foe.state === 'dizzy' || foe.state === 'splat') && dist < 2.2 && !this.queue.length && r() < 0.1 + k.punish * 0.3) this.combo(me, true)
 

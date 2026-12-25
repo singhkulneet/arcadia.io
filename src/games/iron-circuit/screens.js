@@ -21,9 +21,10 @@ export function moveRows(def, hint) {
   const P = hint('punch', 'Punch'), K = hint('kick', 'Kick'), S = hint('special', 'Special'), G = hint('grab', 'Grab'), U = hint('super', 'Super'), B = hint('block', 'Block')
   return [
     ['Combo', `${P}, ${P}, ${P}`], ['Strong kick', K], ['Sweep', `↓ + ${K}`], ['Launcher', `↓ + ${P}`], ['Overhead', `→ + ${K}`], ['Head kick', `← + ${K}`], ['Throw', G], ['Guard', `${B} or hold ←`], ['Dash', 'tap → → or ← ←'],
-    [def.specials.n.name, S], [def.specials.f.name, `→ + ${S}`], [def.specials.d.name, `↓ + ${S}`], [def.specials.b.name, `← + ${S}`],
-    [`${def.super.name} (full bar)`, U],
+    [def.specials.n.name, `${S}, or ↓ ↘ → ${P}`], [def.specials.f.name, `→ + ${S}, or ↓ ↘ → ${K}`], [def.specials.d.name, `↓ + ${S}, or → ↓ ↘ ${P}`], [def.specials.b.name, `← + ${S}, or ↓ ↙ ← ${K}`],
+    [`${def.super.name} (full bar)`, `${U}, or ↓ ↘ → ↓ ↘ → ${P}`],
     ['Powered special (half bar)', `${U}, with any direction`], ['Parry', `tap ${B} just as a hit lands`],
+    ['Break a throw', `${G} as you are grabbed`], ['Quick rise', `hold ${B} as you land`],
   ]
 }
 
@@ -126,7 +127,7 @@ export function createScreens(ui, app) {
     moves(def, hint, onBack) {
       const rows = moveRows(def, hint).map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`)
       const half = Math.ceil(rows.length / 2)
-      show([row(button('Back', onBack, { cls: 'go', first: true, sound: 'back' }), node('h2', '', `${def.name}: moves`)), row(node('table', 'ic-table', rows.slice(0, half).join('')), node('table', 'ic-table', rows.slice(half).join(''))), '<p>→ means toward your opponent. A punch or kick that lands can be followed at once by a stronger move, then a special.</p>'], 'wide')
+      show([row(button('Back', onBack, { cls: 'go', first: true, sound: 'back' }), node('h2', '', `${def.name}: moves`)), row(node('table', 'ic-table', rows.slice(0, half).join('')), node('table', 'ic-table', rows.slice(half).join(''))), '<p>→ means toward your opponent. A punch or kick that lands can be followed at once by a stronger move, then a special. Rolling the stick for a special makes it hit harder than the Special button does.</p>'], 'wide')
     },
 
     help(onBack, onMoves) {
@@ -135,6 +136,7 @@ export function createScreens(ui, app) {
         '<p>Empty your rival’s health bar. Win two rounds to take the match.</p>',
         '<p><b>Easy start:</b> walk in, tap Punch three times for a combo, then Special. On Fun difficulty the Block button stops everything.</p>',
         '<p><b>Then learn:</b> sweeps must be blocked crouching, overheads and jump attacks standing. Throws beat blocking, and blocking too long breaks your guard. Tap Block just as a hit lands to parry it.</p>',
+        '<p><b>The fine points:</b> roll the stick ↓ ↘ → and press Punch for a stronger special than the button gives. A hit that catches a rival mid-attack is a counter and hurts more. Too many blows in a row leave a fighter dizzy. Press Grab as you are grabbed to break free, and hold Block as you land to roll back up.</p>',
         '<p><b>Your bar:</b> at half, Super gives a powered-up version of a special. Full, it unleashes the super move. Heavy hits near a wall pin your rival there for one more.</p>',
         '<p><b>Keyboard:</b> move WASD or arrows, J punch, K kick, L special, I or Space block, U grab, O super.<br><b>Controller:</b> X punch, A kick, Y special, RB or RT block, B grab, LB or LT super.<br><b>Two players:</b> one side uses WASD with F G H, R block, T grab, Y super. The other uses arrows with J K L, I block, O grab, U super.</p>',
         row(button('Back', onBack, { cls: 'go', first: true, sound: 'back' }), button('Move lists', onMoves)),

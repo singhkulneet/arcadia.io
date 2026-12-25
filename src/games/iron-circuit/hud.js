@@ -1,5 +1,5 @@
 // Health, meter, rounds, the clock, combo counts and the big calls.
-import { METER_MAX } from './combat.js'
+import { METER_MAX, DAZE_MAX } from './combat.js'
 
 const el = (tag, cls, parent, text) => {
   const e = document.createElement(tag)
@@ -19,12 +19,16 @@ export function createHud(root) {
     const meter = el('div', 'ic-meter', s), fill = el('i', '', meter)
     el('u', '', meter) // half a bar buys a powered-up special
     const guard = el('div', 'ic-guard', s), gfill = el('i', '', guard)
-    return { s, hp, ghost, bar, name, pips, meter, fill, guard, gfill, last: {} }
+    const daze = el('div', 'ic-daze', s), dfill = el('i', '', daze)
+    return { s, hp, ghost, bar, name, pips, meter, fill, guard, gfill, daze, dfill, last: {} }
   }
   const sides = [side(false), side(true)]
   const time = el('div', 'ic-time')
   top.append(sides[0].s, time, sides[1].s)
   const combos = [el('div', 'ic-combo', box), el('div', 'ic-combo r', box)]
+  const notes = [el('div', 'ic-note', box), el('div', 'ic-note r', box)]
+  const noteT = [0, 0]
+  const score = el('div', 'ic-score', box)
   const call = el('div', 'ic-call', box)
   const hint = el('div', 'ic-hint', box)
   let callT = 0, superBox = null, superT = 0, lastTime = ''
@@ -38,8 +42,9 @@ export function createHud(root) {
         s.pips.replaceChildren(...Array.from({ length: need }, () => el('u')))
         s.last = {}
       })
-      call.replaceChildren(); hint.textContent = ''
+      call.replaceChildren(); hint.textContent = ''; score.textContent = ''
       for (const c of combos) c.classList.remove('on')
+      for (const n of notes) n.classList.remove('on')
     },
     hint(text) { if (hint.textContent !== text) hint.textContent = text },
     call(text, sub = '', frames = 60) {
@@ -55,6 +60,13 @@ export function createHud(root) {
       el('small', '', c, `${damage} damage`)
       c.classList.add('on'); comboT[attacker] = 70
     },
+    /** A short word beside one fighter: Counter, Clean, First hit. */
+    note(i, text) {
+      const n = notes[i]
+      n.textContent = text
+      n.classList.remove('on'); void n.offsetWidth; n.classList.add('on'); noteT[i] = 55
+    },
+    score(n) { const t = n == null ? '' : String(n).padStart(6, '0'); if (score.textContent !== t) score.textContent = t },
     superCall(i, name, colour) {
       if (superBox) superBox.remove()
       superBox = el('div', 'ic-super' + (i ? ' r' : ''), box, name)
@@ -70,6 +82,9 @@ export function createHud(root) {
         s.meter.classList.toggle('half', m >= 50 && m < METER_MAX)
         const g = Math.round(f.guard)
         if (s.last.g !== g) { s.gfill.style.transform = `scaleX(${g / 100})`; s.guard.classList.toggle('on', g < 99); s.guard.classList.toggle('low', g < 35); s.last.g = g }
+        const z = f.state === 'dizzy' ? DAZE_MAX : Math.round(f.daze)
+        if (s.last.z !== z) { s.dfill.style.transform = `scaleX(${z / DAZE_MAX})`; s.daze.classList.toggle('on', z > 8); s.daze.classList.toggle('full', z >= 70); s.last.z = z }
+        if (noteT[i] > 0 && --noteT[i] === 0) notes[i].classList.remove('on')
         if (s.last.w !== f.wins) { [...s.pips.children].forEach((p, j) => p.classList.toggle('on', j < f.wins)); s.last.w = f.wins }
         if (comboT[i] > 0 && --comboT[i] === 0) combos[i].classList.remove('on')
       })

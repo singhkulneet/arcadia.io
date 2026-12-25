@@ -10,11 +10,11 @@ import { SONGS, createSfx } from './music.js'
 import { STORY, sceneFor, winLine } from './story.js'
 import { CSS } from './style.js'
 
-const newSave = () => ({ wins: 0, losses: 0, fighter: 'juno', colour: {}, stage: 'auto', arcade: null, cleared: {}, bestCombo: 0, survival: null, bestStreak: 0, parries: 0 })
+const newSave = () => ({ wins: 0, losses: 0, fighter: 'juno', colour: {}, stage: 'auto', arcade: null, cleared: {}, bestCombo: 0, survival: null, bestStreak: 0, parries: 0, bestScore: 0 })
 
 // What difficulty does to the person playing; how the computer thinks is in ai.js.
 const HANDICAP = [
-  { you: { dealt: 1.2, taken: 0.6, easyGuard: true, buffer: 15 }, cpu: { hpScale: 0.88, buffer: 10 } },
+  { you: { dealt: 1.2, taken: 0.6, easyGuard: true, buffer: 15, dazeTaken: 0.5 }, cpu: { hpScale: 0.88, buffer: 10 } },
   { you: { dealt: 1, taken: 0.95, buffer: 11 }, cpu: { buffer: 10 } },
   { you: { dealt: 1, taken: 1.1, buffer: 9 }, cpu: { buffer: 10 } },
 ]
@@ -261,7 +261,7 @@ async function create(ctx) {
     view.setStage(setup.stage)
     view.setActors([[da, a.palette], [db, b.palette]])
     view.previewKey = ''
-    match = { ...setup, sim, ai: duo ? null : new AI(ctx.difficulty.t, edge), dummy: 'stand', names: [da.name, echo ? 'Echo' : db.name], bestCombo: 0 }
+    match = { ...setup, sim, ai: duo ? null : new AI(ctx.difficulty.t, edge), dummy: 'stand', names: [da.name, echo ? 'Echo' : db.name], bestCombo: 0, score: 0, scored: kind !== 'training' && !duo, mult: 1 + ctx.difficulty.t * 0.5 }
     screens.clear(); screen = null
     hud.show(true)
     hud.setup(match.names, sim.need)
@@ -289,6 +289,7 @@ async function create(ctx) {
   function handle(events) {
     const { sim } = match
     const pan = x => Math.max(-0.7, Math.min(0.7, (x - view.cam.x) / 5))
+    const points = (i, n) => { if (i === 0 && match.scored) match.score += Math.round(n * match.mult) }
     for (const e of events) {
       const f = e.i != null ? sim.f[e.i] : null
       switch (e.type) {
@@ -306,6 +307,7 @@ async function create(ctx) {
             if (e.big) view.stage.cheer(0.45)
             if (e.combo === 4 || e.combo === 8) { view.stage.cheer(0.9); sfx.cheer(e.combo / 8) }
             hud.combo(e.from, e.combo, e.total)
+            points(e.from, e.dmg + (e.combo >= 3 ? e.combo * 10 : 0))
             if (e.from === 0) match.bestCombo = Math.max(match.bestCombo, e.combo)
           }
           if (match.kind !== 'duo') ctx.input.rumble(e.to === 0 ? (e.big ? 0.9 : 0.5) : (e.big ? 0.5 : 0.25), e.big ? 90 : 40)
@@ -315,8 +317,23 @@ async function create(ctx) {
         case 'parry':
           view.fx.flash('ring', e.x, e.y, 0.6, '#ffffff', 0.4, 0.32, 5); view.fx.flash('star', e.x, e.y, 0.6, '#aef4ff', 1.1, 0.18, 1.4)
           view.fx.burst(e.x, e.y, '#dffaff', 24, 6, { g: 2 })
-          sfx.parry(); view.zoom(0.07); view.stage.cheer(0.6); hud.call('Parry!', '', 28)
+          sfx.parry(); view.zoom(0.07); view.stage.cheer(0.6); hud.call('Parry!', '', 28); points(e.i, 150)
           break
+        case 'clean': hud.note(e.i, e.name); break
+        case 'first': hud.note(e.i, 'First hit'); points(e.i, 200); break
+        case 'counterhit':
+          hud.note(e.i, 'Counter!'); points(e.i, 100)
+          view.fx.flash('ring', e.x, e.y, 0.4, '#ff5a4a', 0.7, 0.26, 3.6); view.zoom(0.04)
+          break
+        case 'dazed':
+          view.fx.flash('ring', e.x, 1.7, 0.5, '#ffe14a', 0.6, 0.4, 4); view.fx.burst(e.x, 1.7, '#fff2a0', 26, 5, { g: 6 })
+          sfx.parry(); view.stage.cheer(0.9); hud.call('Dizzy!', '', 40); points(1 - e.i, 300)
+          break
+        case 'tech':
+          view.fx.flash('ring', e.x, 1.25, 0.5, '#ffffff', 0.6, 0.3, 4); view.fx.burst(e.x, 1.25, '#dffaff', 16, 5, { g: 2 })
+          sfx.block(pan(e.x)); sfx.bell(); hud.note(e.i, 'Throw broken'); points(e.i, 100)
+          break
+        case 'quickrise': view.fx.dust(e.x, 9); ctx.audio.play('whoosh', { volume: 0.3, rate: 1.7 }); break
         case 'guardbreak':
           view.fx.flash('ring', e.x, 1.2, 0.6, '#ffb03a', 0.6, 0.4, 5); view.fx.burst(e.x, 1.2, '#8fd8ff', 34, 6, { g: 8 })
           sfx.parry(); sfx.hit(true, pan(e.x)); view.kick(0.12); view.zoom(0.09); view.stage.cheer(0.8); hud.call('Guard break!', '', 45)
@@ -347,6 +364,7 @@ async function create(ctx) {
         case 'ko': case 'timeup': {
           const w = e.winner
           hud.call(e.type === 'ko' ? (e.perfect ? 'Perfect!' : 'K.O.') : 'Time!', w === null ? 'Draw' : `${match.names[w]} takes the round`, 120)
+          if (w === 0) points(0, Math.round(sim.f[0].hp / sim.f[0].maxHp * 1000) + Math.ceil(Math.max(0, sim.clock) / 60) * 10 + (e.perfect ? 2000 : 0))
           if (e.type === 'ko') { sfx.ko(); view.kick(0.14) } else sfx.bell()
           ctx.audio.intensity(0.3)
           view.stage.cheer(1); sfx.cheer(1)
@@ -363,8 +381,10 @@ async function create(ctx) {
     if (kind !== 'duo' && winner !== null) { if (won) save.wins++; else save.losses++ }
     if (kind !== 'duo') save.parries += sim.f[0].parries
     save.bestCombo = Math.max(save.bestCombo, bestCombo)
-    let champion = false, firstTime = false, streak = 0
+    let champion = false, firstTime = false, streak = 0, total = 0
     if (kind === 'arcade' && save.arcade && won) {
+      total = save.arcade.score = (save.arcade.score || 0) + match.score
+      save.bestScore = Math.max(save.bestScore, total)
       save.arcade.rung++
       if (save.arcade.rung >= LADDER) {
         champion = true
@@ -384,26 +404,27 @@ async function create(ctx) {
     commit()
     ctx.audio.play(won || kind === 'duo' ? 'win' : 'lose')
     const quote = winner === null ? null : (w => `${names[winner]}: “${winLine(w)}”`)(winner ? b.id : a.id)
-    match.result = { winner, won, champion, firstTime, streak, names, bestCombo, quote }
+    match.result = { winner, won, champion, firstTime, streak, names, bestCombo, quote, total }
     after = 100
   }
 
   function showResult() {
     const { result, kind, a, b, stage, echo, boss } = match
     const rematch = () => start({ kind, a, b, stage })
-    const { winner, won, champion, firstTime, streak, names, bestCombo, quote } = result
+    const { winner, won, champion, firstTime, streak, names, bestCombo, quote, total } = result
+    const tally = match.scored && match.score ? [kind === 'arcade' && won ? `Score: ${match.score}. Ladder total: ${total}. Best ever: ${save.bestScore}.` : `Score: ${match.score}.`] : []
     const colour = fighterById(winner === 1 ? b.id : a.id).colour
     const said = quote && !echo ? [quote] : []
     const combo = bestCombo > 1 ? [`Best combo this match: ${bestCombo} hits.`] : []
     let heading, lines = [...said, ...combo], buttons
     if (champion) {
       heading = 'Champion!'
-      lines = ['The Circuit has a new name at the top.', ...(firstTime ? ['Unlocked: Echo colours, and Marshal Voss as a fighter.'] : []), ...combo]
+      lines = ['The Circuit has a new name at the top.', ...(firstTime ? ['Unlocked: Echo colours, and Marshal Voss as a fighter.'] : []), ...tally, ...combo]
       buttons = [{ label: 'Main menu', run: title }]
     } else if (kind === 'arcade') {
       heading = won ? 'You win' : winner === null ? 'Draw' : 'So close'
       buttons = [{ label: won ? 'Next fight' : 'Try again', run: showLadder }, { label: 'Main menu', run: title }]
-      if (won) lines = [...said, 'Progress saved.', ...combo]
+      if (won) lines = [...said, ...tally, ...combo]
     } else if (kind === 'survival') {
       heading = won ? 'Still standing' : 'Run over'
       lines = won ? [...said, `${save.survival.wins} beaten. Health after a breather: ${Math.round(save.survival.hp * 100)}%.`] : [...said, `You beat ${streak} in a row. Your best is ${save.bestStreak}.`]
@@ -449,7 +470,8 @@ async function create(ctx) {
       handle(sim.events.splice(0))
       view.update(dt, sim)
       hud.update(sim)
-      if (kind === 'training') hud.hint(ctx.input.device === 'touch' ? 'Punch x3, then Special. Tap Block late to parry' : 'J J J then L. Tap I just as a hit lands to parry')
+      hud.score(match.scored ? match.score : null)
+      if (kind === 'training') hud.hint(ctx.input.device === 'touch' ? 'Punch x3, then Special. Or roll the stick ↓ ↘ → and tap Punch' : 'J J J then L. Or roll ↓ ↘ → and press J')
       if (after > 0 && --after === 0) showResult()
     },
     render(alpha, frameDt) { view.render(mode === 'moves' ? 1 : slow ? (slow % 3 + alpha) / 3 : alpha, frameDt) },

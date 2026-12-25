@@ -4,6 +4,15 @@
 export const METER_MAX = 100
 export const GUARD_MAX = 100
 export const EX_COST = 50
+export const DAZE_MAX = 100
+
+const clean = new WeakMap()
+/** A special done with its stick motion instead of the Special button: the same move, hitting a little harder. */
+export function cleanMove(m) {
+  let c = clean.get(m)
+  if (!c) { c = { ...m, clean: true, dmg: Math.round(m.dmg * 1.12) }; clean.set(m, c) }
+  return c
+}
 
 const ex = new WeakMap()
 /** The powered-up form of a special: harder, faster, longer, at the price of half a meter. */

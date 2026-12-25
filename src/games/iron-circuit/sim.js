@@ -1,12 +1,37 @@
 // The fight itself: fixed 60 Hz, no rendering or sound. Everything the screen should show comes out as events.
 import { NORMALS } from './fighters.js'
-import { placeBox, overlaps, contactPoint, guardStops, applyDamage, METER_MAX, GUARD_MAX, EX_COST, exMove } from './combat.js'
+import { placeBox, overlaps, contactPoint, guardStops, applyDamage, METER_MAX, GUARD_MAX, EX_COST, exMove, cleanMove, DAZE_MAX } from './combat.js'
 
 export const HALF = 7          // the walls
 export const APART = 6.6       // fighters can't be further apart than this
 const G = 26, DT = 1 / 60
 export const IDLE_PAD = Object.freeze({ x: 0, y: 0, punch: false, kick: false, special: false, block: false, grab: false, super: false })
 const BUTTONS = ['punch', 'kick', 'special', 'grab', 'super']
+
+// Stick motions, written as the digits of a number pad for someone facing right: 2 is down, 6 toward the rival, 4 away.
+// Each is followed by Punch or Kick. They do the same specials as the Special button, a little harder.
+const MOTIONS = [
+  { id: 'super', seq: [2, 3, 6, 2, 3, 6], within: 60, punch: 'super', kick: 'super' },
+  { id: 'dp', seq: [6, 2, 3], within: 32, punch: 'd', kick: 'd' },
+  { id: 'qcf', seq: [2, 3, 6], within: 30, punch: 'n', kick: 'f' },
+  { id: 'qcb', seq: [2, 1, 4], within: 30, punch: 'b', kick: 'b' },
+]
+const SECTOR = [6, 3, 2, 1, 4, 7, 8, 9] // clockwise on screen from "toward", since down is positive
+const LEVEL = { 9: 6, 7: 4 } // a thumb that overshoots upward at the end of a roll still finished it
+/** The newest motion that ends on the stick's latest direction, if it was finished a moment ago. */
+export function readMotion(dirs, now) {
+  let end = dirs.length - 1
+  if (end >= 0 && dirs[end].c === 5 && now - dirs[end].t <= 7) end-- // let go of the stick just before the button
+  if (end < 0 || now - dirs[end].t > 18) return null // thumbs on glass are slower than a stick
+  for (const m of MOTIONS) {
+    let k = m.seq.length - 1, i = end
+    if ((LEVEL[dirs[i].c] || dirs[i].c) !== m.seq[k]) continue
+    if (k === 0) return m
+    for (k--, i--; i >= 0; i--) if (dirs[i].c === m.seq[k]) { if (k === 0) break; k-- }
+    if (i >= 0 && k === 0 && dirs[end].t - dirs[i].t <= m.within) return m
+  }
+  return null
+}
 
 class Fighter {
   constructor(def, i, opts) {
@@ -19,7 +44,7 @@ class Fighter {
     this.reset(i ? 1.7 : -1.7, i ? -1 : 1)
   }
   reset(x, face) {
-    Object.assign(this, { x, y: 0, vx: 0, vy: 0, face, hp: Math.max(1, Math.round(this.maxHp * (this.opts.startHp || 1))), guard: GUARD_MAX, parryT: 0, parryWait: 0, splatted: false, state: 'idle', t: 0, move: null, moveName: '', stun: 0, combo: 0, comboDmg: 0, juggles: 0, hitCount: 0, connected: false, inv: 0, frozen: 0, flash: 0, airUsed: false, prev: IDLE_PAD, buf: {}, tapDir: 0, tapAge: 99, grabbed: null, crouching: false, hitKind: 'hitMid', lastHit: -99, spawned: false })
+    Object.assign(this, { x, y: 0, vx: 0, vy: 0, face, hp: Math.max(1, Math.round(this.maxHp * (this.opts.startHp || 1))), guard: GUARD_MAX, parryT: 0, parryWait: 0, splatted: false, state: 'idle', t: 0, move: null, moveName: '', stun: 0, combo: 0, comboDmg: 0, juggles: 0, hitCount: 0, connected: false, inv: 0, frozen: 0, flash: 0, airUsed: false, prev: IDLE_PAD, buf: {}, motion: {}, dirs: [], daze: 0, dazeT: 0, dazePending: false, dazeLock: 0, techT: 0, techDmg: 0, quick: false, tapDir: 0, tapAge: 99, grabbed: null, crouching: false, hitKind: 'hitMid', lastHit: -99, spawned: false })
   }
   set(state, t = 0) { this.state = state; this.t = t; if (state !== 'attack') { this.move = null; this.moveName = '' } }
   get grounded() { return this.y <= 0.0001 }
@@ -41,6 +66,7 @@ export class Sim {
     this.time = time
     this.training = training
     this.round = 0
+    this.tick = 0
     this.projectiles = []
     this.events = []
     this.nextRound()
@@ -57,6 +83,7 @@ export class Sim {
     this.freeze = 0
     this.freezer = null
     this.winner = null
+    this.firstHit = false
     this.emit('round', { n: this.round })
   }
 
@@ -65,8 +92,13 @@ export class Sim {
   /** pads: two { x, y, punch, kick, special, block, grab, super } objects. */
   step(padA, padB) {
     const pads = [padA, padB]
+    this.tick++
     for (const f of this.f) {
       const p = pads[f.i]
+      // Remember where the stick has been, for the special-move motions.
+      const c = Math.hypot(p.x, p.y) < 0.4 ? 5 : SECTOR[(Math.round(Math.atan2(p.y, p.x * f.face) / (Math.PI / 4)) + 8) % 8] // by angle, so a half-tilted thumb still counts
+      const d = f.dirs
+      if (!d.length || d[d.length - 1].c !== c) { d.push({ c, t: this.tick }); if (d.length > 10) d.shift() }
       // Buttons are remembered for a few frames, so a press slightly early still comes out.
       // A fresh press of Block, just before a hit lands, is a parry. Mashing it doesn't work: it needs a rest.
       if (f.parryT > 0) f.parryT--
@@ -74,8 +106,13 @@ export class Sim {
       if (p.block && !f.prev.block) { if (f.parryWait <= 0) f.parryT = f.opts.parryWindow || 8; f.parryWait = 24 }
       for (const b of BUTTONS) {
         if (f.buf[b] > 0) f.buf[b]--
-        if (p[b] && !f.prev[b]) f.buf[b] = f.opts.buffer || 9
+        if (p[b] && !f.prev[b]) {
+          f.buf[b] = f.opts.buffer || 9
+          if (b === 'punch' || b === 'kick') f.motion[b] = readMotion(d, this.tick)
+        }
       }
+      // Pressing Grab in the first instant of being thrown breaks the hold.
+      if (f.techT > 0) { f.techT--; if (f.state === 'thrown' && f.buf.grab > 0) this.breakThrow(this.f[1 - f.i], f) }
     }
     this.phaseT++
     if (this.phase === 'intro') {
@@ -140,7 +177,7 @@ export class Sim {
   }
 
   /** Start an attack if the pad asks for one and the fighter is allowed to. */
-  tryAttack(f, pad, foe, cancelFrom) {
+  tryAttack(f, pad, foe, cancelFrom, motionOnly) {
     const fwd = pad.x * f.face > 0.45, back = pad.x * f.face < -0.45, down = pad.y > 0.5
     const air = !f.grounded
     const want = []
@@ -152,6 +189,14 @@ export class Sim {
     if (f.buf.special > 0 && !air) {
       const k = down ? 'd' : fwd ? 'f' : back ? 'b' : 'n'
       want.push([k, f.def.specials[k], 'special'])
+    }
+    // A stick motion finished with Punch or Kick: the same special, done the hard way and a little stronger.
+    if (!air) for (const b of ['punch', 'kick']) {
+      const mo = f.buf[b] > 0 && f.motion[b]
+      if (!mo) continue
+      let k = mo[b]
+      if (k === 'super') { if (f.meter >= METER_MAX) { want.unshift(['super', f.def.super, b]); continue } k = b === 'punch' ? 'n' : 'f' }
+      want.push([k, cleanMove(f.def.specials[k]), b])
     }
     if (f.buf.grab > 0 && !air) want.push(['grab', NORMALS.grab, 'grab'])
     if (f.buf.kick > 0) {
@@ -165,6 +210,7 @@ export class Sim {
       want.push([k, NORMALS[k], 'punch'])
     }
     for (const [name, move, button] of want) {
+      if (motionOnly && !move.clean && !(move.super && button !== 'super')) continue
       if (cancelFrom) {
         const cur = f.move
         if (move.lvl <= cur.lvl || move.grab && !move.super) continue
@@ -176,11 +222,21 @@ export class Sim {
     return false
   }
 
+  /** True for a moment when the stick reached "up" by rolling round from below: a special-move motion that overshot, not a jump. */
+  rolling(f) {
+    const d = f.dirs, last = d[d.length - 1]
+    if (!last || !LEVEL[last.c] || this.tick - last.t > 10) return false
+    const low = last.c === 9 ? 3 : 1
+    return d.some(e => e.c === low && last.t - e.t <= 16)
+  }
+
   startMove(f, name, move, foe) {
     f.set('attack')
     f.move = move; f.moveName = name; f.hitCount = 0; f.connected = false; f.lastHit = -99; f.spawned = false
     if (move.lunge && !move.special) f.vx = f.face * move.lunge * 0.6
     else if (f.grounded) f.vx = 0
+    f.motion.punch = f.motion.kick = null
+    if (move.clean) this.emit('clean', { i: f.i, name: move.name })
     if (move.inv) f.inv = move.inv
     if (move.ex) { f.meter -= EX_COST; this.emit('ex', { i: f.i, name: move.name }) }
     if (move.super) {
@@ -204,7 +260,8 @@ export class Sim {
     const was = f.prev.x > 0.6 ? 1 : f.prev.x < -0.6 ? -1 : 0
     let dash = 0
     f.tapAge++
-    if (dir && dir !== was) {
+    if (down) f.tapDir = 0 // a roll through down is a special-move motion, not a double tap
+    else if (dir && dir !== was) {
       if (dir === f.tapDir && f.tapAge < 14) dash = dir
       f.tapDir = dir; f.tapAge = 0
     }
@@ -222,7 +279,7 @@ export class Sim {
           f.vx *= 0.7
           break
         }
-        if (up) { f.set('prejump'); f.jumpDir = fwd ? 1 : back ? -1 : 0; break }
+        if (up && !this.rolling(f)) { f.set('prejump'); f.jumpDir = fwd ? 1 : back ? -1 : 0; break }
         if (dash) { this.emit('dash', { i: f.i }); if (dash === f.face) { f.set('dash'); f.vx = f.face * def.walk * 3.1 } else { f.set('backdash'); f.vx = -f.face * def.walk * 2.9; f.inv = 8 } break }
         if (down) { if (f.state !== 'crouch') f.set('crouch'); f.vx *= 0.6; break }
         if (fwd || back) {
@@ -233,6 +290,7 @@ export class Sim {
       }
       case 'prejump':
         f.vx *= 0.5
+        if ((f.motion.punch && f.buf.punch > 0 || f.motion.kick && f.buf.kick > 0) && this.tryAttack(f, pad, foe, null, true)) break // the roll drifted upward: the special still comes out
         if (f.t >= 4) { f.set('air'); f.vy = def.jump; f.vx = f.face * f.jumpDir * (def.walk + 0.7); f.y = 0.01; f.airUsed = false; this.emit('jump', { i: f.i }) }
         break
       case 'air':
@@ -250,7 +308,7 @@ export class Sim {
       case 'attack': this.stepAttack(f, pad, foe); break
       case 'hit':
         f.vx *= 0.86
-        if (--f.stun <= 0) f.set('idle')
+        if (--f.stun <= 0) { if (f.dazePending && f.hp > 0) this.daze(f); else f.set('idle') }
         break
       case 'blockstun':
         f.vx *= 0.84
@@ -258,11 +316,11 @@ export class Sim {
         break
       case 'down':
         f.vx *= 0.8
-        if (f.t >= (f.hp <= 0 ? 1e9 : 34)) { f.set('getup'); f.inv = 26 }
+        if (f.t >= (f.hp <= 0 ? 1e9 : f.quick ? 14 : 34)) { f.set('getup'); f.inv = 26 }
         break
       case 'getup':
         f.vx = 0
-        if (f.t >= 18) { f.set('idle'); f.inv = 6 }
+        if (f.t >= (f.quick ? 12 : 18)) { if (f.dazePending && f.hp > 0) this.daze(f); else { f.set('idle'); f.inv = 6 } }
         break
       case 'thrown': break // moved by the thrower
       case 'dizzy': // guard broken
@@ -276,6 +334,10 @@ export class Sim {
       case 'win': case 'lose': f.vx *= 0.8; break
     }
 
+    // Dizziness fades once the blows stop.
+    if (f.dazeLock > 0) f.dazeLock--
+    if (f.dazeT > 0) f.dazeT--; else if (f.daze > 0 && !f.dazePending) f.daze = Math.max(0, f.daze - 0.7)
+
     // physics
     if (f.state === 'thrown') return
     if (!f.grounded || f.vy > 0) {
@@ -284,7 +346,13 @@ export class Sim {
       f.y += f.vy * DT
       if (f.y <= 0) {
         f.y = 0; f.vy = 0
-        if (f.state === 'airhit') { f.set('down'); f.vx *= 0.4; this.emit('thud', { x: f.x }) }
+        if (f.state === 'airhit') {
+          // Holding Block or up on landing rolls straight back to the feet.
+          f.set('down'); f.vx *= 0.4
+          f.quick = f.hp > 0 && this.phase === 'fight' && (pad.block || up)
+          this.emit('thud', { x: f.x })
+          if (f.quick) { f.vx = -f.face * 2.2; this.emit('quickrise', { i: f.i, x: f.x }) }
+        }
         else if (f.state === 'air') { f.set('land'); this.emit('land', { x: f.x }) }
         else if (f.state === 'attack' && f.move.air) { f.set('land'); this.emit('land', { x: f.x }) }
         else if (f.state === 'attack' && f.move.kind === 'dive') { f.t = Math.max(f.t, f.move.st + f.move.ac); f.vx = 0; this.emit('thud', { x: f.x }) }
@@ -387,7 +455,7 @@ export class Sim {
     if (!m.grab && !m.super && foe.state === 'attack' && fm.kind === 'counter' && foe.t > fm.st && foe.t <= fm.st + fm.ac) {
       this.emit('counter', { i: foe.i, x: foe.x, y: 1.3 })
       if (!projectile) {
-        foe.x = f.x - f.face * 0.85
+        foe.x = Math.max(-HALF + 0.35, Math.min(HALF - 0.35, f.x - f.face * 0.85))
         foe.face = f.x > foe.x ? 1 : -1
       }
       foe.move = { ...fm, kind: 'strike', st: 4, ac: 6, rc: 18, anim: ['counter', fm.anim[1]] }
@@ -412,9 +480,17 @@ export class Sim {
     foe.combo = comboing ? foe.combo + 1 : 1
     if (!comboing) foe.comboDmg = 0
     const finisher = last && m.finisher ? m.finisher : 1
-    const dmg = applyDamage(f, foe, { dmg: m.dmg * finisher, chip: m.chip }, { blocked, hits: m.super ? 1 : foe.combo, dealt: (f.opts.dealt || 1) * (f.def.power || 1), taken: foe.opts.taken, noMeter: m.super })
+    // Catching someone in the middle of their own attack hurts more.
+    const counterHit = !blocked && !armored && !m.grab && foe.state === 'attack' && fm.kind !== 'throwing' && foe.t <= fm.st + fm.ac
+    const dmg = applyDamage(f, foe, { dmg: m.dmg * finisher * (counterHit ? 1.2 : 1), chip: m.chip }, { blocked, hits: m.super ? 1 : foe.combo, dealt: (f.opts.dealt || 1) * (f.def.power || 1), taken: foe.opts.taken, noMeter: m.super })
     f.connected = true
     foe.comboDmg += blocked ? 0 : dmg
+    if (!blocked && !this.firstHit && !this.training) { this.firstHit = true; f.meter = Math.min(METER_MAX, f.meter + 8); this.emit('first', { i: f.i }) }
+    if (counterHit) this.emit('counterhit', { i: f.i, x: at.x, y: at.y })
+    if (!blocked && !m.super && !m.grab && foe.dazeLock <= 0 && foe.state !== 'dizzy') {
+      foe.daze = Math.min(DAZE_MAX, foe.daze + dmg * 0.22 * (foe.opts.dazeTaken ?? 1)); foe.dazeT = 100
+      if (foe.daze >= DAZE_MAX) foe.dazePending = true
+    }
     const dirX = projectile ? Math.sign(at.vx || f.face) : (m.kind === 'burst' ? Math.sign(foe.x - f.x) || f.face : f.face)
     this.emit('hit', { x: at.x, y: at.y, blocked, big: !!m.big || m.dmg > 75, dmg, element: m.special ? f.def.element : null, from: f.i, to: foe.i, combo: foe.combo, total: foe.comboDmg, move: m, face: dirX })
     this.hitstop = blocked ? 5 : m.super ? (last ? 16 : 3) : m.big ? 10 : 7
@@ -438,7 +514,7 @@ export class Sim {
     foe.face = -dirX || foe.face
     if (foe.state === 'dizzy') foe.guard = GUARD_MAX
     if (m.freeze) { foe.frozen = m.super ? 80 : 30 }
-    if (m.grab) { this.startThrow(f, foe, m); return }
+    if (m.grab) { this.startThrow(f, foe, m, dmg); return }
     const air = !foe.grounded
     // A heavy blow near the wall pins the victim to it.
     const heavy = m.knockdown || (m.big && m.push >= 4) || m.wall
@@ -461,7 +537,7 @@ export class Sim {
       foe.y = Math.max(foe.y, 0.02)
       if (foe.juggles > 6) foe.inv = 120 // no endless juggles
     } else {
-      foe.set('hit'); foe.stun = m.hs
+      foe.set('hit'); foe.stun = m.hs + (counterHit ? 6 : 0)
       foe.hitKind = at.y > 1.35 ? 'hitHigh' : at.y < 0.6 ? 'hitLow' : 'hitMid'
       foe.vx = dirX * (m.hits > 1 && !last ? 0.8 : m.push)
       this.pushBack(f, foe, dirX, m.push, projectile)
@@ -473,7 +549,30 @@ export class Sim {
     if (!projectile && Math.abs(foe.x) > HALF - 0.55) f.vx = -dirX * push * 0.9
   }
 
-  startThrow(f, foe, m) {
+  /** Too many blows in a row: the fighter reels, wide open, for a moment. */
+  daze(f) {
+    f.dazePending = false; f.daze = 0; f.dazeLock = 420
+    f.set('dizzy'); f.stun = 72
+    this.emit('dazed', { i: f.i, x: f.x })
+  }
+
+  /** The victim pressed Grab in time: both are shoved apart and no damage is done. */
+  breakThrow(f, v) {
+    f.grabbed = null
+    v.hp = Math.min(v.maxHp, v.hp + v.techDmg); v.techT = 0; v.techDmg = 0
+    v.buf.grab = 0; v.combo = 0; v.comboDmg = 0
+    const side = v.x >= f.x ? 1 : -1
+    for (const [who, dir] of [[f, -side], [v, side]]) { who.set('hit'); who.stun = 14; who.hitKind = 'hitMid'; who.vx = dir * 4.2; who.y = 0; who.vy = 0; who.inv = 0; who.face = -dir }
+    this.hitstop = 8
+    this.emit('tech', { i: v.i, x: (f.x + v.x) / 2 })
+  }
+
+  startThrow(f, foe, m, dmg = 0) {
+    if (!m.special && foe.hp > 0) {
+      foe.techDmg = dmg
+      if (foe.buf.grab > 0) { this.breakThrow(f, foe); return }
+      foe.techT = 8
+    }
     f.move = { ...m, kind: 'throwing', st: 0, ac: 0, rc: m.super ? 70 : 42, anim: ['grab', 'heave'], grab: false }
     f.t = 0; f.inv = 50
     foe.set('thrown'); foe.inv = 60
@@ -499,7 +598,7 @@ export class Sim {
       v.face = -f.face
       if (k >= 1) {
         f.grabbed = null
-        v.set('down'); v.y = 0; v.vx = -f.face * 1.5
+        v.set('down'); v.quick = false; v.y = 0; v.vx = -f.face * 1.5
         this.emit('slam', { x: v.x, element: f.def.element, big: !!f.move.super })
         this.hitstop = f.move.super ? 14 : 8
       }

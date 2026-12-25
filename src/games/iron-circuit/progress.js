@@ -2,7 +2,7 @@
 const ladders = d => Object.values(d.cleared || {})
 export default {
   stars: { max: 18, of: d => Math.min(18, ladders(d).reduce((a, b) => a + b, 0)), text: 'Climb the arcade ladder with each of the 6 fighters: 1 star on Fun, 2 on Hard, 3 on Brutal.' },
-  scores: [{ id: 'combo', label: 'Longest combo', of: d => d.bestCombo }, { id: 'survival', label: 'Survival streak', of: d => d.bestStreak }],
+  scores: [{ id: 'score', label: 'Ladder score', of: d => d.bestScore || 0 }, { id: 'combo', label: 'Longest combo', of: d => d.bestCombo }, { id: 'survival', label: 'Survival streak', of: d => d.bestStreak }],
   stats: [{ id: 'wins', label: 'Fights won', of: d => d.wins }, { id: 'losses', label: 'Fights lost', of: d => d.losses }, { id: 'parries', label: 'Parries', of: d => d.parries }],
   goals: [
     { id: 'first', title: 'First bell', text: 'Win a fight', of: d => d.wins, goal: 1 },

@@ -2,7 +2,9 @@
 // and somebody mashing buttons can still win on the easiest setting.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Sim, IDLE_PAD, HALF } from '../src/games/iron-circuit/sim.js'
+import { resolve } from 'node:path'
+import { chromium, devices } from 'playwright'
+import { Sim, IDLE_PAD, HALF, readMotion } from '../src/games/iron-circuit/sim.js'
 import { AI } from '../src/games/iron-circuit/ai.js'
 import { FIGHTERS, ROSTER, NORMALS, fighterById } from '../src/games/iron-circuit/fighters.js'
 
@@ -35,7 +37,7 @@ test('computer against computer: matches end, the roster is fair, and every tech
     if (out.winner !== null) { const w = out.winner ? b : a; wins[w.id] = (wins[w.id] || 0) + 1 }
   }
   for (const f of ROSTER) { const rate = wins[f.id] / played[f.id]; assert.ok(rate > 0.3 && rate < 0.68, `${f.id} wins ${(rate * 100).toFixed(0)}%`) }
-  for (const k of ['parry', 'splat', 'ex', 'super', 'throw']) assert.ok(seen[k] > 0, `${k} happens`)
+  for (const k of ['parry', 'splat', 'ex', 'super', 'throw', 'counterhit', 'dazed', 'tech', 'quickrise', 'first']) assert.ok(seen[k] > 0, `${k} happens`)
 })
 
 test('the boss fights to the end against everyone', () => {
@@ -120,4 +122,162 @@ test('easy start: walking forward and mashing beats the easiest computer', () =>
     if (play(sim, clumsy, () => cpu.pad(sim, 1)).winner === 0) won++
   }
   assert.ok(won >= 18, `won ${won} of 24`)
+})
+
+// Rolls the stick through number-pad directions for a fighter facing right, two frames each, then presses a button.
+const DIR = { 1: { x: -1, y: 1 }, 2: { x: 0, y: 1 }, 3: { x: 1, y: 1 }, 4: { x: -1, y: 0 }, 5: { x: 0, y: 0 }, 6: { x: 1, y: 0 } }
+function roll(sim, dirs, button, hold = 2) {
+  for (const d of dirs) run(sim, hold, { ...IDLE_PAD, ...DIR[d] })
+  sim.step({ ...IDLE_PAD, ...DIR[dirs[dirs.length - 1]], [button]: true }, IDLE_PAD)
+  sim.step(IDLE_PAD, IDLE_PAD)
+}
+
+test('rolling the stick does the specials, harder than the button; sloppy or stale rolls do nothing special', () => {
+  const far = () => { const s = ready('juno', 'brann'); s.f[0].x = -3; s.f[1].x = 3; return s }
+  for (const [dirs, button, key] of [[[2, 3, 6], 'punch', 'n'], [[2, 3, 6], 'kick', 'f'], [[6, 2, 3], 'punch', 'd'], [[2, 1, 4], 'kick', 'b'], [[2, 3, 6, 5], 'punch', 'n']]) {
+    const sim = far(), def = sim.f[0].def
+    roll(sim, dirs, button)
+    assert.equal(sim.f[0].move && sim.f[0].move.name, def.specials[key].name, `${dirs.join('')} + ${button}`)
+    assert.ok(sim.f[0].move.clean && sim.f[0].move.dmg > def.specials[key].dmg)
+  }
+  // slow, deliberate rolls on a touch stick still count
+  const slow = far(); roll(slow, [2, 3, 6], 'punch', 6)
+  assert.equal(slow.f[0].move.name, 'Spark Jab')
+  // crouching, standing up and walking in is not a roll
+  const walk = far(); roll(walk, [2, 5, 6], 'punch')
+  assert.equal(walk.f[0].moveName, 'punch1')
+  // nor is a roll finished long ago
+  const stale = far(); run(stale, 2, { ...IDLE_PAD, ...DIR[2] }); run(stale, 2, { ...IDLE_PAD, ...DIR[3] }); run(stale, 30, { ...IDLE_PAD, ...DIR[6] })
+  stale.f[0].x = -3; stale.f[1].x = 3
+  stale.step({ ...IDLE_PAD, ...DIR[6], punch: true }, IDLE_PAD)
+  assert.equal(stale.f[0].moveName, 'punch1')
+  // the double roll is the super with a full bar, and the plain special without one
+  const full = far(); full.f[0].meter = 100; roll(full, [2, 3, 6, 2, 3, 6], 'punch')
+  assert.ok(full.f[0].move.super)
+  const empty = far(); roll(empty, [2, 3, 6, 2, 3, 6], 'punch')
+  assert.equal(empty.f[0].move.name, 'Spark Jab')
+  // the player on the right rolls the mirror image
+  const right = far()
+  for (const d of [2, 1, 4]) run(right, 2, IDLE_PAD, { ...IDLE_PAD, ...DIR[d] })
+  right.step(IDLE_PAD, { ...IDLE_PAD, ...DIR[4], punch: true })
+  assert.equal(right.f[1].move.name, right.f[1].def.specials.n.name)
+  assert.equal(readMotion([], 5), null)
+})
+
+test('a hit that catches an attack mid-swing is a counter and hurts more', () => {
+  const plain = ready('juno', 'brann')
+  run(plain, 2, { ...IDLE_PAD, punch: true }); run(plain, 8)
+  const base = plain.f[1].maxHp - plain.f[1].hp
+  const sim = ready('juno', 'brann'), seen = []
+  sim.step({ ...IDLE_PAD, punch: true }, { ...IDLE_PAD, kick: true }) // the jab is quicker than the roundhouse
+  for (let i = 0; i < 9; i++) { sim.step(IDLE_PAD, IDLE_PAD); seen.push(...sim.events.splice(0).map(e => e.type)) }
+  assert.ok(base > 0 && sim.f[1].maxHp - sim.f[1].hp > base, 'more damage than a plain jab')
+  assert.ok(seen.includes('counterhit'))
+})
+
+test('blow after blow leaves a fighter dizzy once, then they get a rest from it', () => {
+  const sim = ready('juno', 'brann')
+  let dizzy = 0, was = false
+  for (let i = 0; i < 2400; i++) {
+    const [a, b] = sim.f
+    b.hp = b.maxHp
+    if (a.neutral && b.state !== 'down' && b.state !== 'getup') a.x = b.x - 0.8 * a.face
+    sim.step(i % 16 < 2 ? { ...IDLE_PAD, punch: true } : IDLE_PAD, IDLE_PAD)
+    const now = b.state === 'dizzy'
+    if (now && !was) { dizzy++; assert.equal(b.daze, 0) }
+    was = now
+    if (dizzy === 1 && i > 0 && b.dazeLock === 1) break
+  }
+  assert.equal(dizzy, 1, 'dizzy exactly once while the rest lasts')
+  run(sim, 400)
+  assert.ok(sim.f[1].neutral && sim.f[1].daze === 0)
+})
+
+test('Grab pressed as the throw lands breaks it; too late and the throw goes through', () => {
+  for (const [delay, broken] of [[0, true], [5, true], [14, false]]) {
+    const sim = ready('juno', 'brann')
+    run(sim, 2, { ...IDLE_PAD, grab: true })
+    let n = 0
+    while (sim.f[1].state !== 'thrown' && n++ < 20) sim.step(IDLE_PAD, IDLE_PAD)
+    assert.equal(sim.f[1].state, 'thrown')
+    run(sim, delay)
+    run(sim, 2, IDLE_PAD, { ...IDLE_PAD, grab: true })
+    assert.equal(sim.f[1].state === 'hit', broken, `pressed ${delay} frames in`)
+    run(sim, 150)
+    assert.equal(sim.f[1].hp === sim.f[1].maxHp, broken)
+    assert.ok(sim.f[0].neutral && sim.f[1].neutral, 'both back on their feet')
+  }
+  // special throws can't be broken
+  const sim = ready('brann', 'juno')
+  run(sim, 2, { ...IDLE_PAD, y: 1, special: true })
+  let n = 0
+  while (sim.f[1].state !== 'thrown' && n++ < 20) sim.step(IDLE_PAD, { ...IDLE_PAD, grab: n % 2 === 0 })
+  run(sim, 100, IDLE_PAD, IDLE_PAD)
+  assert.ok(sim.f[1].hp < sim.f[1].maxHp)
+})
+
+test('holding Block on landing gets a fighter up sooner', () => {
+  const time = pad => {
+    const sim = ready('juno', 'brann')
+    run(sim, 2, { ...IDLE_PAD, y: 1, kick: true }) // sweep
+    let n = 0, fell = false
+    while (n++ < 200) { sim.step(IDLE_PAD, fell || sim.f[1].state === 'airhit' ? pad : IDLE_PAD); if (sim.f[1].state === 'down') fell = true; if (fell && sim.f[1].state === 'idle') break }
+    assert.ok(fell)
+    return n
+  }
+  assert.ok(time({ ...IDLE_PAD, block: true }) < time(IDLE_PAD) - 15)
+})
+
+// Real fingers on a phone-sized screen. The game is stepped by hand between touch events, so timing is exact.
+async function phone(viewport = { width: 844, height: 390 }) {
+  const browser = await chromium.launch()
+  const ctx = await browser.newContext({ ...devices['iPhone 13'], viewport })
+  const page = await ctx.newPage(), errors = []
+  page.on('pageerror', e => errors.push(e.message))
+  await page.goto('file://' + resolve('dist/dev.html') + '#play=iron-circuit')
+  await page.waitForFunction(() => window.__shell && __shell.session && __shell.session.running, null, { timeout: 30000 })
+  const cdp = await ctx.newCDPSession(page)
+  const touch = (type, pts = []) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y, id]) => ({ x, y, id })) })
+  await touch('touchStart', [[viewport.width / 2, 40, 9]]); await touch('touchEnd') // the first touch tells the game this is a touchscreen
+  const train = (a = 'juno', b = 'brann') => page.evaluate(([a, b]) => {
+    const s = __shell.session, d = s.instance.debug
+    d.start({ kind: 'training', a: { id: a, palette: 0 }, b: { id: b, palette: 0 }, stage: 'harbor' })
+    s.stopLoop()
+    for (let i = 0; i < 5; i++) s.step()
+    const sim = d.match.sim; sim.f[0].x = -3; sim.f[1].x = 3
+  }, [a, b])
+  const step = (n = 1) => page.evaluate(n => { for (let i = 0; i < n; i++) __shell.session.step() }, n)
+  const me = () => page.evaluate(() => { const f = __shell.session.instance.debug.match.sim.f[0]; return { state: f.state, name: f.move && f.move.name, clean: !!(f.move && f.move.clean), x: f.x, y: f.y } })
+  const button = label => page.evaluate(l => { const r = [...__shell.session.touchRoot.querySelectorAll('.tbtn')].find(e => e.textContent === l).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] }, label)
+  return { browser, page, errors, touch, train, step, me, button }
+}
+
+test('on a touchscreen a thumb roll and a tap of Punch does the special, at any size of roll', { timeout: 120000 }, async () => {
+  const { browser, errors, touch, train, step, me, button } = await phone()
+  try {
+    for (const [R, from, to, label, want] of [[60, 90, 0, 'Punch', 'Spark Jab'], [34, 90, 0, 'Punch', 'Spark Jab'], [95, 90, 0, 'Kick', 'Live Wire'], [60, 100, -25, 'Punch', 'Spark Jab'], [60, 90, 180, 'Kick', 'Static Step']]) {
+      await train()
+      const [bx, by] = await button(label), cx = 130, cy = 250
+      await touch('touchStart', [[cx, cy, 1]]); await step(2)
+      const dir = to < from ? -1 : 1
+      for (let a = from; dir * (to - a) >= 0; a += dir * 15) { await touch('touchMove', [[cx + Math.cos(a * Math.PI / 180) * R, cy + Math.sin(a * Math.PI / 180) * R, 1]]); await step(2) }
+      const end = [cx + Math.cos(to * Math.PI / 180) * R, cy + Math.sin(to * Math.PI / 180) * R, 1]
+      await step(3) // the other thumb is a touch late
+      await touch('touchStart', [end, [bx, by, 2]]); await step(3)
+      const got = await me()
+      assert.equal(got.name, want, `roll of ${R}px from ${from} to ${to} degrees + ${label}`)
+      assert.ok(got.clean)
+      await touch('touchEnd'); await step(90)
+      const after = await me()
+      assert.ok(['idle', 'crouch', 'walk'].includes(after.state) && after.y === 0, 'back on the ground afterwards, not stuck walking or jumping: ' + after.state)
+    }
+    // Plain presses still do plain things: the stick held toward the rival and Punch is a jab.
+    await train()
+    const [bx, by] = await button('Punch')
+    await touch('touchStart', [[130, 250, 1]]); await touch('touchMove', [[190, 250, 1]]); await step(30)
+    await touch('touchStart', [[190, 250, 1], [bx, by, 2]]); await step(3)
+    assert.equal((await me()).name, 'Jab')
+    await touch('touchEnd')
+    assert.deepEqual(errors, [])
+  } finally { await browser.close() }
 })

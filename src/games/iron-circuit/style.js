@@ -26,6 +26,16 @@ export const CSS = `
 .ic-guard i{display:block;height:100%;background:#8fd8ff;transform-origin:left}
 .ic-side.r .ic-guard i{transform-origin:right}
 .ic-guard.on{opacity:1}.ic-guard.low i{background:#ff5a4a}
+.ic-daze{height:4px;width:44%;margin-top:3px;background:rgba(10,6,20,.6);transform:skewX(-18deg);opacity:0;transition:opacity .25s}
+.ic-side.r .ic-daze{margin-left:auto;transform:skewX(18deg)}
+.ic-daze i{display:block;height:100%;background:#ffe14a;transform-origin:left}
+.ic-side.r .ic-daze i{transform-origin:right}
+.ic-daze.on{opacity:1}.ic-daze.full i{background:#ff7a2a;animation:ic-pulse .25s infinite alternate}
+.ic-note{position:absolute;top:36%;left:calc(18px + var(--sl,0px));font-style:italic;font-size:clamp(14px,3.6vh,22px);color:#aef4ff;opacity:0}
+.ic-note.r{left:auto;right:calc(18px + var(--sr,0px));text-align:right}
+.ic-note.on{animation:ic-note .9s ease-out}
+.ic-score{position:absolute;left:0;right:0;top:calc(10px + var(--st,0px) + clamp(22px,5.4vh,40px));text-align:center;font-size:clamp(10px,2.2vh,14px);letter-spacing:2px;opacity:.85}
+@keyframes ic-note{0%{opacity:0;transform:translateY(8px) scale(1.3)}15%{opacity:1;transform:none}75%{opacity:1}100%{opacity:0}}
 .ic-meter i{display:block;height:100%;background:linear-gradient(90deg,#3fd6ff,#a66bff);transform-origin:left}
 .ic-side.r .ic-meter i{transform-origin:right}
 .ic-meter.full i{background:linear-gradient(90deg,#fff,#ffd23f,#fff);animation:ic-pulse .5s infinite alternate}
