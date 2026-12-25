@@ -19,7 +19,10 @@ export function createSound(audio) {
     const boostF = filt('highpass', 2600, 0.7), boostG = gain(0); noise.connect(boostF); boostF.connect(boostG); boostG.connect(audio.sfx);
     const siren = osc('triangle', 700), lfo = osc('square', 1.6), depth = gain(160), sirenG = gain(0);
     lfo.connect(depth); depth.connect(siren.frequency); siren.connect(sirenG); sirenG.connect(audio.sfx);
-    nodes = { sources: [engA, engB, noise, siren, lfo], all: [engF, engG, sub, skidF, skidG, boostF, boostG, depth, sirenG], engA, engB, engF, engG, skidF, skidG, boostG, sirenG };
+    // A second, slightly detuned voice thickens the engine; filtered noise is the wind at speed.
+    const engC = osc('sawtooth', 61), thick = gain(0.5); engC.connect(thick); thick.connect(engF);
+    const windF = filt('lowpass', 420, 0.6), windG = gain(0); noise.connect(windF); windF.connect(windG); windG.connect(audio.sfx);
+    nodes = { sources: [engA, engB, engC, noise, siren, lfo], all: [engF, engG, sub, thick, skidF, skidG, boostF, boostG, depth, sirenG, windF, windG], engA, engB, engC, engF, engG, skidF, skidG, boostG, sirenG, windF, windG };
   }
 
   return {
@@ -35,8 +38,11 @@ export function createSound(audio) {
       const target = 0.25 + inGear * 0.6 + g * 0.05 + (car.boosting ? 0.15 : 0);
       rpm += (target - rpm) * Math.min(1, dt * (g !== gear ? 20 : 8));
       gear = g;
-      const f = 42 + rpm * 120;
-      set(nodes.engA.frequency, f); set(nodes.engB.frequency, f * 0.5);
+      // Bigger engines sit lower: each car has its own voice.
+      const f = (42 + rpm * 120) * clamp(1.5 - car.stats.accel / 46, 0.82, 1.12);
+      set(nodes.engA.frequency, f); set(nodes.engB.frequency, f * 0.5); set(nodes.engC.frequency, f * 1.006 + 0.7);
+      const wind = clamp(Math.abs(car.speed) / 85, 0, 1.2);
+      set(nodes.windG.gain, wind * wind * 0.075); set(nodes.windF.frequency, 300 + wind * 700);
       set(nodes.engF.frequency, 250 + rpm * 1400 + throttle * 500);
       set(nodes.engG.gain, 0.05 + throttle * 0.06);
       const slide = car.drifting ? clamp(Math.abs(car.slip) * 2.2, 0, 1) : 0;
@@ -47,7 +53,7 @@ export function createSound(audio) {
     },
     quiet() {
       if (!nodes) return;
-      for (const g of [nodes.engG, nodes.skidG, nodes.boostG, nodes.sirenG]) g.gain.setTargetAtTime(0, audio.ctx.currentTime, 0.05);
+      for (const g of [nodes.engG, nodes.skidG, nodes.boostG, nodes.sirenG, nodes.windG]) g.gain.setTargetAtTime(0, audio.ctx.currentTime, 0.05);
     },
     destroy() {
       if (!nodes) return;

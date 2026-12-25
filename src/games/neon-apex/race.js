@@ -126,6 +126,8 @@ export function makeRace(event, diffId, playerStats, opts) {
       paint: boss ? crew.color : PAINTS[(k + 1) % PAINTS.length], glow: crew.color,
       laneBias: (rand() - 0.5) * 3, pace: boss ? (diff.id === 'fun' ? 0.975 : 1.03) : 0.975 + (rivalCount - k) * 0.012 + rand() * 0.02, mass: 1, keen: rand()
     });
+    // The very first race is a welcome: on the gentle settings its field is a touch slower.
+    if (event.ease) car.pace *= 1 - (1 - event.ease) * clamp(diff.assist / 0.7, 0, 1);
     car.plan = speedPlan(track, stats, diff.skill);
     race.rivals.push(car);
   }
@@ -362,10 +364,13 @@ export function position(race) {
 function endRace(race, win, reason) {
   if (race.over) return;
   race.over = true;
-  race.endIn = 2.2;
+  race.endIn = win ? 3.4 : 2.4;
   // Finishers in the order they crossed the line, then everyone else by distance covered.
   const order = [race.player, ...race.rivals].sort((a, b) => (a.time - b.time) || (b.prog - a.prog)).map(c => c.name);
-  race.result = { win, reason, order, place: position(race), time: race.time, score: Math.round(race.drift.score + race.drift.chain * race.drift.mult), bestLap: race.bestLap, style: race.style, takedowns: race.takedowns };
+  // The same order with gaps to the winner, for the results screen.
+  const field = [race.player, ...race.rivals].sort((a, b) => (a.time - b.time) || (b.prog - a.prog));
+  const table = field.map(c => ({ name: c.name, gap: c.finished ? c.time - field[0].time : null, behind: Math.max(0, Math.round(field[0].prog - c.prog)) }));
+  race.result = { win, reason, order, table, place: position(race), time: race.time, score: Math.round(race.drift.score + race.drift.chain * race.drift.mult), bestLap: race.bestLap, style: race.style, takedowns: race.takedowns };
   race.events.push({ type: win ? 'win' : 'lose', reason });
 }
 

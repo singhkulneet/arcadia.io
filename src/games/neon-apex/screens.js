@@ -262,6 +262,7 @@ export function createScreens(app) {
     show([
       `<h1>${title}</h1><p>${event.name}</p>`,
       `<p>${event.type === 'trial' ? `Three laps ${fmtTime(result.time)} · best lap ${fmtTime(result.bestLap)}` : event.type === 'drift' ? `Drift score ${result.score.toLocaleString('en')} of ${targetOf(event, app.difficulty).toLocaleString('en')}` : event.type === 'pursuit' ? `Time ${fmtTime(result.time)}` : event.type === 'knockout' ? `Lasted ${fmtTime(result.time)}` : `Place ${result.place} · Time ${fmtTime(result.time)}`}</p>`,
+      result.table && result.table.length > 1 && event.type !== 'knockout' && `<p class="na-order">${result.table.map((r, i) => `<span class="${r.name === 'You' ? 'me' : ''}">${i + 1} ${r.name.split(' ').pop()}${i ? (r.gap !== null ? ` +${r.gap.toFixed(1)}s` : ` +${r.behind} m`) : ''}</span>`).join(' ')}</p>`,
       result.style > 0 && `<p>Style ${result.style.toLocaleString('en')}${result.takedowns ? ` · ${result.takedowns} takedown${result.takedowns > 1 ? 's' : ''}` : ''}</p>`,
       `<p class="na-cash">+$${pay.toLocaleString('en')}</p>`,
       result.win && !event.quick && next && { label: 'Next: ' + next.name, cls: 'go', run: () => brief(next, hub) },

@@ -81,7 +81,7 @@ export const DRIVERS = ['Pax', 'Nilo', 'Sable', 'Bram', 'Kiko', 'Orla', 'Tavi', 
 
 // type: circuit | duel | drift | pursuit | knockout. level scales rival cars.
 export const EVENTS = [
-  { id: 't1', crew: 'tide', type: 'circuit', track: 'fern', laps: 2, level: 0, cash: 2500, name: 'Opening Run' },
+  { id: 't1', crew: 'tide', type: 'circuit', track: 'fern', laps: 2, level: 0, cash: 2500, name: 'Opening Run', ease: 0.95 },
   { id: 't2', crew: 'tide', type: 'drift', track: 'glass', laps: 1, level: 0, cash: 2500, target: 9000, name: 'Wet Paint' },
   { id: 'k1', crew: 'tide', type: 'knockout', track: 'fern', laps: 99, level: 0, cash: 3500, name: 'Last One Out' },
   { id: 't3', crew: 'tide', type: 'pursuit', track: 'mile', laps: 2, level: 0, cash: 3000, name: 'Harbor Patrol' },

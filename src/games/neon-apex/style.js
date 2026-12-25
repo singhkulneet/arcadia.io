@@ -59,5 +59,6 @@ export const CSS = `
   .na-screen button{padding:5px 12px;min-height:40px}
   .na-grid{grid-template-columns:1fr 1fr;gap:6px}
 }
+.na-order{font-size:12px!important;font-variant-numeric:tabular-nums}.na-order span{display:inline-block;margin-right:10px;white-space:nowrap}.na-order .me{color:#ffd319;font-weight:700}
 .na-stat{display:grid;grid-template-columns:90px 1fr;gap:3px 10px;font-size:13px;align-items:center}
 `;

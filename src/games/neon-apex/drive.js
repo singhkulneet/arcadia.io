@@ -1,6 +1,7 @@
 // Arcade car physics and car-to-car collisions. Reusable driving code.
 import { clamp, damp, wrapAngle } from './core.js';
 export const CAR_R = 1.15, HALF_LEN = 1.2;
+const SCRUB = 4.5;      // m/s^2 lost at full lock and top speed
 
 export function makeCar(track, stats, s, lat, opts) {
   const p = track.at(s, lat);
@@ -10,7 +11,8 @@ export function makeCar(track, stats, s, lat, opts) {
     steer: 0, drifting: false, slip: 0, nitro: 0.5, boosting: false, pitch: 0, roll: 0,
     lap: 0, finished: false, time: Infinity, stuck: 0, scrape: 0, hit: 0, lapStart: 0,
     air: 0, vy: 0, airTime: 0, landed: 0, turbo: 0, driftTime: 0, turboTier: 0, wreck: 0, spin: 0, wheel: 0,
-    driftDir: 0, yawOff: 0, rollSpin: 0, airRoll: 0, shield: 0, immune: 0, item: null, itemWait: 0
+    driftDir: 0, yawOff: 0, rollSpin: 0, airRoll: 0, shield: 0, immune: 0, item: null, itemWait: 0,
+    dive: 0, sus: 0, susV: 0, load: 0
   }, opts);
 }
 
@@ -29,6 +31,7 @@ export function stepCar(car, inp, track, dt, env) {
     fx = Math.sin(car.h); fz = Math.cos(car.h); rx = -fz; rz = fx;
     vf = car.vx * fx + car.vz * fz; vl = car.vx * rx + car.vz * rz;
   }
+  const vfIn = vf, hIn = car.h;
   car.boosting = !!inp.nitro && car.nitro > 0.01 && vf > 5;
   if (car.boosting) car.nitro = Math.max(0, car.nitro - dt * 0.28 / st.nitro);
   car.turbo = Math.max(0, car.turbo - dt);
@@ -80,6 +83,8 @@ export function stepCar(car, inp, track, dt, env) {
     const spd = Math.abs(vf);
     const yaw = st.turn * clamp(spd / 13, 0, 1) * (1 - 0.3 * clamp(spd / st.speed, 0, 1));
     car.h = wrapAngle(car.h - car.steer * yaw * dt * (vf < -0.5 ? -1 : 1) * (flying ? 0.25 : 1));
+    // Tyres scrub speed in a hard turn, so a tight bend is quicker braked for or drifted than simply steered.
+    if (!flying && spd > 20) vf -= car.steer * car.steer * clamp(spd / st.speed, 0, 1) * SCRUB * dt;
   }
   const pose = car.drifting ? -car.driftDir * (0.42 + 0.16 * car.driftDir * car.steer) : 0;
   car.yawOff = damp(car.yawOff, pose, car.drifting ? 7 : 9, dt);
@@ -90,7 +95,12 @@ export function stepCar(car, inp, track, dt, env) {
   vf = wx * fx + wz * fz; vl = wx * rx + wz * rz;
   const grip = car.wreck > 0 ? 1.2 : flying ? 0.4 : car.drifting ? 10 : st.grip;
   const nl = vl * Math.exp(-grip * dt);
-  if (vf > 0 && vf < vmax) vf += (Math.abs(vl) - Math.abs(nl)) * (car.drifting ? 0.8 : 0.3);
+  // Gripping tyres turn the car's motion without changing how fast it goes. (Handing back a fixed share of the
+  // sideways speed, as this once did, made weaving on a straight faster than driving along it.)
+  if (vf > 0 && car.wreck <= 0) {
+    if (Math.abs(vl) < vf * 0.4) vf = Math.sqrt(vf * vf + vl * vl - nl * nl);
+    else if (vf < vmax) vf += (Math.abs(vl) - Math.abs(nl)) * 0.3;        // thrown sideways: most of it is lost
+  }
   vl = nl;
   car.slip = Math.atan2(vl, Math.abs(vf) + 0.01) + car.yawOff;
 
@@ -131,13 +141,19 @@ export function stepCar(car, inp, track, dt, env) {
   if (car.air > 0 || car.vy > 0) {
     car.vy -= 24 * dt; car.air += car.vy * dt; car.airTime += dt;
     car.airRoll += car.rollSpin * dt;
-    if (car.air <= 0) { car.landed = car.airTime; car.air = 0; car.vy = 0; car.airTime = 0; car.rolled = car.rollSpin !== 0; car.rollSpin = 0; car.airRoll = 0; }
+    if (car.air <= 0) { car.susV = Math.max(-3.2, car.vy * 0.3); car.landed = car.airTime; car.air = 0; car.vy = 0; car.airTime = 0; car.rolled = car.rollSpin !== 0; car.rollSpin = 0; car.airRoll = 0; }
   }
   car.wheel = (car.wheel + (vf * dt) / 0.4) % (Math.PI * 2);
   car.y = loc.y + car.air;
   const dirDot = Math.sin(car.h) * loc.p.tx + Math.cos(car.h) * loc.p.tz;
   car.pitch = -Math.atan(loc.p.slope * dirDot) - clamp(car.vy * 0.018, -0.16, 0.16);
-  car.roll = damp(car.roll, car.steer * clamp(car.speed / 60, 0, 1) * 0.05 + car.slip * 0.05, 8, dt);
+  // What the body does on its springs. Only drawn: the nose dips under braking, lifts under power, the car
+  // leans out of a turn and squats when it lands.
+  const turnRate = -wrapAngle(car.h - hIn) / dt, grounded = car.air <= 0;
+  car.load = grounded ? clamp(turnRate * vf / 30, -1.2, 1.2) : 0;                    // sideways force, about 1 at the limit
+  car.dive = damp(car.dive, grounded ? clamp(-(vf - vfIn) / dt * 0.0026, -0.05, 0.075) : 0, 7, dt);
+  car.roll = damp(car.roll, -car.load * 0.06 + car.slip * 0.05, 7, dt);
+  car.susV += (-car.sus * 170 - car.susV * 13) * dt; car.sus = clamp(car.sus + car.susV * dt, -0.16, 0.1);
   car.wrongWay = dirDot < -0.3 && vf > 5;
 }
 

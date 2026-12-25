@@ -60,7 +60,8 @@ function create(ctx) {
   let race = null, event = null, state = 'menu';
   let time = 0, flash = 0, shake = 0, camMode = 0, menuFrame = 0, sirenNear = 0, wrongT = 0;
   const carMeshes = new Map(), particles = [], skids = [];
-  let skidAt = 0;
+  let skidAt = 0, confetti = 0, trailTick = 0;
+  const trails = new Map();      // at night each car's tail lights leave a short streak
   let prev = new Map();
   const cam = { eye: [0, 3, -8], look: [0, 1, 0], fov: 1.1, roll: 0, yaw: 0 };
   let showroom = null;
@@ -129,7 +130,7 @@ function create(ctx) {
       c.paintRgb = c === race.player ? c.paint : hex(c.paint);
       c.glowRgb = c === race.player ? c.glow : c.glow ? hex(c.glow) : null;
     }
-    state = 'race'; wrongT = 0; particles.length = 0; prev = new Map();
+    state = 'race'; wrongT = 0; particles.length = 0; prev = new Map(); confetti = 0; trails.clear();
     radioWait = 5; aheadOf.clear(); recorder.restart();
     ghost = ev.type === 'trial' ? save.ghost[ev.track] || null : null;
     race.ghostTime = ghost ? ghost.t : 0;
@@ -211,7 +212,8 @@ function create(ctx) {
       else if (e.type === 'takedown') { hud.message(e.cop ? 'COP DOWN' : 'TAKEDOWN', 1.1); ctx.audio.play('explode', { volume: 0.7 }); ctx.input.rumble(0.8, 200); shake = 0.8; }
       else if (e.type === 'out') { hud.message(`${e.name.toUpperCase()} IS OUT · ${e.left} LEFT`, 1.4); ctx.audio.play('error'); }
       else if (e.type === 'roadblock') hud.message('POLICE AHEAD', 1.2);
-      else if (e.type === 'win' || e.type === 'lose') { hud.message(e.type === 'win' ? 'FINISH!' : String(e.reason).toUpperCase(), 2.2); ctx.audio.play(e.type); sound.quiet(); }
+      else if (e.type === 'win') { hud.message('FINISH!', 2.2); ctx.audio.play('win'); sound.quiet(); confetti = 1.6; }
+      else if (e.type === 'lose') { hud.message(String(e.reason).toUpperCase(), 2.2); ctx.audio.play('lose'); sound.quiet(); }
     }
     race.events.length = 0;
     if (p.hitNow > 3) {
@@ -235,11 +237,27 @@ function create(ctx) {
       emit(x, y + 0.6, z, (Math.random() - 0.5) * 16, Math.random() * 9, (Math.random() - 0.5) * 16, 0.55, 0.3, 0.4, i % 2 ? [1, 0.55, 0.2] : [0.8, 0.35, 1], 1, false);
     }
   }
+  const PARTY = [[1, 0.25, 0.45], [0.2, 0.85, 1], [1, 0.82, 0.2], [0.55, 1, 0.35]];
   function effects(dt) {
+    if (confetti > 0 && !ctx.settings.reducedMotion) {
+      confetti -= dt;
+      const p = race.player, n = Math.ceil(3 * ctx.quality.particles);
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * 6.283, r = 2 + Math.random() * 7;
+        emit(p.x + Math.cos(a) * r, p.y + 4 + Math.random() * 3, p.z + Math.sin(a) * r, p.vx * 0.9 + (Math.random() - 0.5) * 3, 2 + Math.random() * 2, p.vz * 0.9 + (Math.random() - 0.5) * 3, 1.1, 0.2, 0, PARTY[(Math.random() * 4) | 0], 1, false);
+      }
+    }
+    const streaks = world.theme.day < 0.5 && ctx.quality.level >= 2 && !(trailTick++ & 1);
     for (const c of race.cars) {
       if (c.kind === 'traffic') continue;
       const fx = Math.sin(c.h + (c.yawOff || 0)), fz = Math.cos(c.h + (c.yawOff || 0));
       const near = Math.abs(c.x - race.player.x) + Math.abs(c.z - race.player.z) < 90;
+      if (streaks) {
+        let t = trails.get(c);
+        if (!t) trails.set(c, t = []);
+        if (near && c.speed > 26) { const half = c.stats.body.len / 2; t.push(c.x - fx * half, c.y + 0.65, c.z - fz * half, fz, fx); if (t.length > 40) t.splice(0, 5); }
+        else if (t.length) t.splice(0, 5);
+      }
       if (!near) continue;
       for (const s of [-0.8, 0.8]) {
         const x = c.x - fx * 1.5 - fz * s, z = c.z - fz * 1.5 + fx * s;
@@ -267,25 +285,42 @@ function create(ctx) {
     const want = car.h + wrapAngle(velYaw - car.h) * 0.55;
     cam.yaw = wrapAngle(cam.yaw + wrapAngle(want - cam.yaw) * (1 - Math.exp(-7 * dt)));
     const fx = Math.sin(cam.yaw), fz = Math.cos(cam.yaw);
-    const fov = 1.05 + speed * 0.2 + (car.boosting ? 0.14 : 0);
+    const fast = car.boosting || car.turbo > 0;
+    const fov = 1.05 + speed * 0.2 + (car.boosting ? 0.14 : car.turbo > 0 ? 0.07 : 0);
     cam.fov = damp(cam.fov, fov, 5, dt);
+    cam.pull = damp(cam.pull || 0, fast ? 1 : 0, fast ? 6 : 2.5, dt);       // the car surges away from the camera under boost
     if (camMode === 1) {      // bonnet view
       cam.eye = [x + Math.sin(car.h) * 0.6, y + 1.5, z + Math.cos(car.h) * 0.6];
       cam.look = [x + fx * 14, y + 1.0 - car.pitch * 12, z + fz * 14];
     } else {
-      const back = camMode === 2 ? 10 : 6.6, up = camMode === 2 ? 4.2 : 2.5;
+      const back = (camMode === 2 ? 10 : 6.6) + cam.pull * 1.1, up = camMode === 2 ? 4.2 : 2.5;
       cam.eye = [x - fx * back, y + up + car.pitch * back * 0.6, z - fz * back];
       cam.look = [x + fx * 5, y + 1.1 - car.pitch * 4, z + fz * 5];
     }
+    if (race && !ctx.settings.reducedMotion) showpiece(x, y, z, car, dt);
     cam.roll = ctx.settings.reducedMotion ? 0 : damp(cam.roll, car.steer * speed * 0.035, 4, dt);
-    if (shake > 0 && !ctx.settings.reducedMotion) {
-      cam.eye[0] += (Math.random() - 0.5) * shake * 0.35;
-      cam.eye[1] += (Math.random() - 0.5) * shake * 0.3;
+    // Near top speed the picture trembles a little; a knock shakes it properly.
+    const buzz = shake + (camMode !== 1 ? clamp(speed - 0.82, 0, 0.4) * 0.12 : 0);
+    if (buzz > 0 && !ctx.settings.reducedMotion) {
+      cam.eye[0] += (Math.random() - 0.5) * buzz * 0.35;
+      cam.eye[1] += (Math.random() - 0.5) * buzz * 0.3;
     }
+  }
+  // Two set pieces: a sweep around the grid during the countdown, and a slow circle of the car after the flag.
+  function showpiece(x, y, z, car, dt) {
+    const pre = race.time < 0, post = race.over;
+    cam.show = damp(cam.show || 0, pre && race.time < -0.7 || post ? 1 : 0, post ? 2.2 : 5, dt);
+    if (cam.show < 0.004) { cam.spin = 0; return; }
+    if (post) cam.spin = (cam.spin || 0) + dt * 0.5;
+    const t = clamp((race.time + 3.2) / 2.5, 0, 1), ease = t * t * (3 - 2 * t);
+    const a = car.h + (post ? 2.5 + cam.spin : lerp(2.75, 0.35, ease)), r = post ? 7.4 : lerp(9.5, 7, ease), up = post ? 1.35 : lerp(1.1, 2.3, ease);
+    const eye = [x - Math.sin(a) * r, y + up, z - Math.cos(a) * r], look = [x, y + 0.75, z], k = cam.show * cam.show * (3 - 2 * cam.show);
+    for (let i = 0; i < 3; i++) { cam.eye[i] = lerp(cam.eye[i], eye[i], k); cam.look[i] = lerp(cam.look[i], look[i], k); }
+    cam.fov = lerp(cam.fov, 0.95, k * 0.6);
   }
   function snapCamera() {
     const p = race.player;
-    cam.yaw = p.h;
+    cam.yaw = p.h; cam.show = 1; cam.spin = 0; cam.pull = 0;
     chase(p.x, p.y, p.z, p, 1);
   }
 
@@ -328,7 +363,7 @@ function create(ctx) {
 
   function carScene(list, c, x, y, z, h, brake) {
     const flip = c.airRoll || 0;   // barrel rolls turn about the middle of the car, not its wheels
-    const car = { handle: c.mesh.full, x, y: y + 0.7 * (1 - Math.cos(flip)), z, h, pitch: c.pitch, roll: c.roll + flip, paint: c.paintRgb, brake, ground: y - (c.air || 0) };
+    const car = { handle: c.mesh.full, x, y: y + 0.7 * (1 - Math.cos(flip)) + (c.sus || 0), z, h, pitch: c.pitch + (c.dive || 0), roll: c.roll + flip, paint: c.paintRgb, brake, ground: y - (c.air || 0) };
     list.push(car);
     if (Math.abs(x - cam.eye[0]) + Math.abs(z - cam.eye[2]) < 45) {
       car.near = c.mesh.near;
@@ -367,7 +402,7 @@ function create(ctx) {
       const g = ghost && race.time > 0 && !race.over ? ghostAt(ghost, race.time - race.player.lapStart) : null;
       if (g) cars.push({ handle: target.c.mesh.full, x: g.x, y: g.y, z: g.z, h: g.h, pitch: 0, roll: 0, paint: [0.55, 0.9, 1], brake: 0, part: true, ghost: true });
       for (const s of shown) {
-        if (s.c !== race.player || camMode !== 1) carScene(cars, s.c, s.x, s.y, s.z, s.h, s.c === race.player ? ctx.input.value('brake') : 0);
+        if (s.c !== race.player || camMode !== 1 || cam.show > 0.02) carScene(cars, s.c, s.x, s.y, s.z, s.h, s.c === race.player ? ctx.input.value('brake') : 0);
       }
     } else if (showroom) {
       const s = showroom, a = time * 0.22 + 2.4;
@@ -410,6 +445,10 @@ function create(ctx) {
         }
         for (const q of particles) if (!q.soft) push(q.x, q.y, q.z, q.color[0], q.color[1], q.color[2], q.alpha * (q.life / q.max), q.size, false);
         if (!race) return;
+        for (const t of trails.values()) for (let i = 0; i < t.length; i += 5) {
+          const a = 0.32 * (i + 5) / t.length;
+          for (const side of [-0.55, 0.55]) push(t[i] - t[i + 3] * side, t[i + 1], t[i + 2] + t[i + 4] * side, 1, 0.08, 0.14, a, 0.42, false);
+        }
         for (const pod of race.pods) if (pod.cool <= 0 && Math.abs(pod.x - cam.eye[0]) + Math.abs(pod.z - cam.eye[2]) < 130) push(pod.x, pod.y + 1.35, pod.z, 1, 0.7, 0.2, 0.28, 2.2, false);
         for (const m of race.mines) push(m.x, m.y + 0.5, m.z, 0.7, 0.25, 1, m.arm > 0 ? 0.25 : 0.45 + 0.3 * Math.sin(time * 9), 2, false);
         for (const d of race.drones) if (d.x !== undefined) push(d.x, d.y, d.z, 1, 0.3, 0.2, 0.8, 1.5, false);
