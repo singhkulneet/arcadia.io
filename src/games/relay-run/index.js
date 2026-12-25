@@ -1,5 +1,8 @@
 // Relay Run: a little courier robot carries power cells across a busy spaceport, left to right.
 // Twist: a rechargeable jet hop clears two lanes at once.
+// The port has lost its power, and every cell Pip delivers relights a part of it; dispatch talks him
+// through. Lanes are deck, drone roads, coolant channels with floating pads, rail, and laser gates
+// that sweep one half of the lane and then the other. Data chips lie about for the brave.
 import { clamp, lerp, rng, roundRect, createStage, createFx, createHud, createMenus, gestures, bestWatch, glow, bestLine, record, topScore } from '../arcade-kit/kit.js'
 
 const ROWS = 8, T = 44, VW = 16 * T, H = ROWS * T, LEG = 18
@@ -13,7 +16,12 @@ const ZONES = [
   { name: 'Hydroponics', deck: '#35553f', deck2: '#2f4c39', road: '#20261f', water: '#1d4f8a', lamp: '#9dff8a' },
   { name: 'Reactor ring', deck: '#57384a', deck2: '#4d3142', road: '#241a24', water: '#6a2aa0', lamp: '#ff6fae' },
   { name: 'Ice hangar', deck: '#7d93ab', deck2: '#72889f', road: '#3a485a', water: '#16324f', lamp: '#8fe9ff' },
+  { name: 'Sky bridge', deck: '#5b4a70', deck2: '#514166', road: '#231c33', water: '#b3541e', lamp: '#ffd76a' },
 ]
+// What dispatch says as each leg begins.
+const LINES = ['“Dock nine is dark, Pip. Go.”', '“Good. The greenhouse lamps next.”', '“Reactor ring is cold. Hurry.”', '“Hangar doors are frozen shut.”', '“The bridge lights are yours now.”',
+  '“Half the port is lit. Keep on.”', '“Crops are saved. One more ring.”', '“Reactor is humming again!”', '“Ships can land. Nearly there.”', '“Last cell, Pip. Bring it home.”',
+  '“The whole port is lit. Thank you.”', '“Extra runs? You never stop.”']
 // Courier paint, opened by delivering cells over all runs.
 const PAINT = [['Sunset', '#ff8a4a', 0], ['Lagoon', '#2fd6c4', 5], ['Violet', '#a57bff', 15], ['Crimson', '#ff4f6d', 30], ['Gold', '#ffd34d', 50]]
 const HOPS = { right: [1, 0], left: [-1, 0], up: [0, -1], down: [0, 1] }
@@ -47,6 +55,7 @@ export default {
     let lanes = new Map(), leg = 0, score = 0, cam = 0, camPrev = 0, chase = -8, playing = false, clock = 0
     let beaten = () => false
     let shields = mode.shields, jets = 2, far = 0, legTime = 0, queued = null, dead = 0
+    let auto = false, autoWait = 0, squash = 0, chips = 0, lastHit = ''
     const bot = { x: 1, y: 3, hop: null, face: 1 }
 
     const stage = createStage(ctx, VW, H, { paint: (g, view) => {
@@ -66,7 +75,7 @@ export default {
     function makeLane(x) {
       const r = rng(Math.abs(x * 7919 + 13) + 1); r(); r()
       const i = ((x % LEG) + LEG) % LEG, n = Math.floor(x / LEG), hard = Math.min(1, n / 8)
-      const l = { x, type: 'deck', blocks: [], items: [], pickup: -1 }
+      const l = { x, type: 'deck', blocks: [], items: [], pickup: -1, chip: -1 }
       if (x <= 1) return l
       if (i === 0) { l.type = 'pad'; return l }
       if (i === 1) return l
@@ -75,6 +84,7 @@ export default {
       if (roll < 0.2 || (before !== 'deck' && roll < 0.34)) {
         for (let k = 0; k < 2; k++) if (r() < 0.7) l.blocks.push(Math.floor(r() * ROWS))
         if (r() < 0.45) { const p = Math.floor(r() * ROWS); if (!l.blocks.includes(p)) l.pickup = p }
+        if (r() < 0.35) { const p = Math.floor(r() * ROWS); if (!l.blocks.includes(p) && p !== l.pickup) l.chip = p }
         return l
       }
       const dir = r() < 0.5 ? -1 : 1, span = ROWS + 6
@@ -86,17 +96,34 @@ export default {
         l.type = 'water'; l.v = dir * (0.8 + r() * 0.9 + hard * 0.5) * mode.speed
         const count = 4, len = (r() < 0.5 ? 2.2 : 1.8) * mode.pad
         for (let k = 0; k < count; k++) l.items.push({ at: k * span / count + r() * 0.5, len })
+      } else if (roll >= 0.93 && n >= 1) { // a laser gate, from the second leg on: it burns one side of the lane, rests, then the other
+        l.type = 'laser'; l.period = (3.2 + r() * 1.6) * mode.gap; l.phase = r() * l.period; l.split = 3 + Math.floor(r() * 3)
       } else {
         l.type = 'rail'; l.v = dir * 26; l.period = (3.4 + r() * 3) * mode.gap; l.phase = r() * l.period
       }
       l.span = span
+      if (l.type !== 'water' && r() < 0.4) l.chip = Math.floor(r() * ROWS)
       return l
     }
-    const itemY = (l, it) => ((((it.at + l.v * clock) % l.span) + l.span) % l.span) - 3
-    const railState = l => {
-      const t = (clock + l.phase) % l.period, passing = t > l.period - 0.55
+    const itemY = (l, it, at = clock) => ((((it.at + l.v * at) % l.span) + l.span) % l.span) - 3
+    const railState = (l, at = clock) => {
+      const t = (at + l.phase) % l.period, passing = t > l.period - 0.55
       const k = (t - (l.period - 0.55)) / 0.55
       return { warn: !passing && t > l.period - 0.55 - mode.warn, train: passing ? (l.v > 0 ? lerp(-9, ROWS + 1, k) : lerp(ROWS + 1, -9, k)) : null }
+    }
+    /** Which rows the gate is on at a moment: it charges (a thin line, harmless) for a while before each burn. */
+    const laserState = (l, at = clock) => {
+      const half = l.period / 2, t = (((at + l.phase) % l.period) + l.period) % l.period, side = t < half ? 0 : 1, into = t - side * half
+      const charge = Math.min(half * 0.55, 0.5 + mode.warn * 0.5)
+      return { from: side ? l.split : 0, to: side ? ROWS : l.split, on: into >= charge, k: into / charge }
+    }
+    /** Would the courier be hurt standing in this lane at this row and time? */
+    function unsafe(l, y, at) {
+      if (l.type === 'road') return l.items.some(it => { const iy = itemY(l, it, at); return y + 0.75 > iy + 0.1 && y + 0.25 < iy + it.len - 0.1 })
+      if (l.type === 'rail') { const s = railState(l, at); return s.train !== null && y + 0.8 > s.train && y + 0.2 < s.train + 8 }
+      if (l.type === 'laser') { const s = laserState(l, at); return s.on && y >= s.from && y < s.to }
+      if (l.type === 'water') return !l.items.some(it => { const iy = itemY(l, it, at); return y + 0.5 > iy - 0.2 && y + 0.5 < iy + it.len + 0.2 })
+      return false
     }
 
     function reset() { // back to the last delivery pad
@@ -106,8 +133,8 @@ export default {
     const unlocked = () => PAINT.filter(p => data.delivered >= p[2])
     const paint = () => unlocked().find(p => p[0] === data.paint) || unlocked().pop()
     function begin(n, pts) {
-      leg = n; score = pts; shields = mode.shields; jets = 2; lanes = new Map(); fx.clear(); reset(); beaten = bestWatch(data, ctx); playing = true; ctx.audio.song(SONG)
-      fx.banner(cam * T + VW / 2, H * 0.3, ZONES[n % ZONES.length].name, `Leg ${n + 1}`, ZONES[n % ZONES.length].lamp)
+      leg = n; score = pts; shields = mode.shields; jets = 2; lanes = new Map(); fx.clear(); reset(); beaten = bestWatch(data, ctx); playing = true; chips = 0; ctx.audio.song(SONG)
+      fx.banner(cam * T + VW / 2, H * 0.3, ZONES[n % ZONES.length].name, LINES[Math.min(n, LINES.length - 1)], ZONES[n % ZONES.length].lamp)
     }
 
     function hop(name, jet) {
@@ -128,8 +155,15 @@ export default {
       bot.hop = { fx: bot.x, fy: bot.y, tx: nx, ty: ny, t: 0, time: jet ? 0.3 : 0.12, jet }
     }
     function land() {
-      const h = bot.hop; bot.hop = null; bot.x = h.tx; bot.y = h.ty
+      const h = bot.hop; bot.hop = null; bot.x = h.tx; bot.y = h.ty; squash = 0.14
       const l = laneAt(bot.x)
+      if (l.type !== 'water' && ctx.quality.level > 0) fx.burst((bot.x + 0.5) * T, (bot.y + 0.82) * T, '#c9d3e6', h.jet ? 10 : 4, { speed: h.jet ? 90 : 45, grav: 0, size: 2.4, life: 0.35 })
+      if (l.chip >= 0 && l.chip === Math.round(bot.y) && l.type !== 'water') {
+        const pts = 25 * (ctx.difficulty.level + 1)
+        l.chip = -1; chips++; score += pts; data.chips = (data.chips || 0) + 1
+        fx.word((bot.x + 0.5) * T, bot.y * T, '+' + pts, '#b7ff9a', 13); fx.burst((bot.x + 0.5) * T, (bot.y + 0.5) * T, '#b7ff9a', 8, { speed: 80 })
+        ctx.audio.synth({ type: 'square', from: 880 * 2 ** ((chips % 8) / 12), to: 1320, time: 0.07, volume: 0.1 })
+      }
       if (bot.x > far) { score += (bot.x - far) * 10 * (ctx.difficulty.level + 1); far = bot.x }
       if (l.pickup === Math.round(bot.y)) { l.pickup = -1; jets = Math.min(4, jets + 1); score += 50; ctx.audio.play('coin'); fx.word((bot.x + 0.5) * T, bot.y * T, '+1 jet', '#8fe9ff', 14) }
       if (l.type === 'pad' && bot.x > leg * LEG) deliver()
@@ -142,18 +176,19 @@ export default {
       shields = mode.shields; jets = Math.max(jets, 2); legTime = 0; chase = Math.min(chase, bot.x - 7)
       fx.word((bot.x + 0.5) * T, bot.y * T - 16, `Delivered +${pts}`, '#ffe27a', 20)
       fx.burst((bot.x + 0.5) * T, (bot.y + 0.5) * T, '#ffe27a', 34, { speed: 210 }); ctx.audio.play('win', { volume: 0.6 })
-      fx.banner(cam * T + VW / 2, H * 0.3, ZONES[leg % ZONES.length].name, `Leg ${leg + 1}`, ZONES[leg % ZONES.length].lamp)
+      fx.banner(cam * T + VW / 2, H * 0.3, ZONES[leg % ZONES.length].name, LINES[Math.min(leg, LINES.length - 1)], ZONES[leg % ZONES.length].lamp)
       const won = PAINT.find(p => p[2] === data.delivered)
       if (won) ctx.toast(`${won[0]} paint unlocked`)
       for (const k of lanes.keys()) if (k < cam - 3) lanes.delete(k)
     }
     function hit(kind) {
       if (dead) return
+      lastHit = kind
       fx.shake(0.8); ctx.input.rumble(0.8, 160)
-      fx.burst((bot.x + 0.5) * T, (bot.y + 0.5) * T, kind === 'splash' ? '#6fe0ff' : '#ffb648', 28)
+      fx.burst((bot.x + 0.5) * T, (bot.y + 0.5) * T, kind === 'splash' ? '#6fe0ff' : kind === 'laser' ? '#ff5fa8' : '#ffb648', 28)
       if (shields > 0 && kind !== 'chase') {
         shields--; ctx.audio.play('hit'); fx.word((bot.x + 0.5) * T, bot.y * T, 'Shield used', '#8fe9ff', 15)
-        let x = bot.x; while (laneAt(x).type !== 'deck' && laneAt(x).type !== 'pad') x-- // pushed back to safe deck
+        let x = Math.round(bot.x); while (laneAt(x).type !== 'deck' && laneAt(x).type !== 'pad') x-- // pushed back to safe deck (a hit can come in the middle of a hop)
         bot.x = x; bot.hop = null; queued = null
         bot.y = clamp(Math.round(bot.y), 0, ROWS - 1); while (laneAt(x).blocks.includes(bot.y)) bot.y = (bot.y + 1) % ROWS
         return
@@ -170,7 +205,8 @@ export default {
       playing = false
       const resume = data.diff === ctx.difficulty.id && data.legs > 0
       menus.show({
-        title: 'Relay Run', text: 'Carry the cell to each lit pad. Tap to hop forward, swipe to move other ways. Jet, or press Space, to clear two lanes.', stats: bestLine(data, ctx),
+        title: 'Relay Run', text: 'The port has gone dark. Carry a power cell to each lit pad to bring it back. Tap to hop forward, swipe to move other ways. Jet, or press Space, to clear two lanes.',
+        stats: `${bestLine(data, ctx)}${data.delivered ? ` · ${data.delivered} cells delivered` : ''}`,
         buttons: [
           resume && { label: `Continue from pad ${data.legs}`, primary: true, run: () => begin(data.legs, data.score || 0) },
           { label: 'New run', primary: !resume, run: () => begin(0, 0) },
@@ -200,6 +236,8 @@ export default {
       legTime += dt
       if (beaten(score)) { fx.word((bot.x + 0.5) * T, 60, 'New best!', '#ffe27a', 22); ctx.audio.play('power', { volume: 0.5 }) }
       fingers()
+      squash -= dt
+      if (__DEV__ && auto && !bot.hop && (autoWait -= dt) <= 0) autoHop()
       const sx = ctx.input.axis('x'), sy = ctx.input.axis('y')
       const lean = Math.max(Math.abs(sx), Math.abs(sy)) > 0.55 ? (Math.abs(sx) > Math.abs(sy) ? (sx > 0 ? 'right' : 'left') : (sy > 0 ? 'down' : 'up')) : ''
       for (const n in HOPS) if (ctx.input.pressed(n) || (lean === n && stick !== n)) hop(n, ctx.input.down('jet'))
@@ -216,6 +254,7 @@ export default {
       if (!flying) {
         if (l.type === 'road' && l.items.some(it => { const y = itemY(l, it); return bot.y + 0.75 > y + 0.1 && bot.y + 0.25 < y + it.len - 0.1 })) hit('car')
         else if (l.type === 'rail') { const s = railState(l); if (s.train !== null && bot.y + 0.8 > s.train && bot.y + 0.2 < s.train + 8) hit('train') }
+        else if (l.type === 'laser') { if (unsafe(l, Math.round(bot.y), clock)) hit('laser') }
         else if (l.type === 'water' && !bot.hop) {
           const on = l.items.find(it => { const y = itemY(l, it); return bot.y + 0.5 > y - 0.2 && bot.y + 0.5 < y + it.len + 0.2 })
           if (on) { bot.y += l.v * dt; if (bot.y < -0.6 || bot.y > ROWS - 0.4) hit('splash') } else hit('splash')
@@ -231,15 +270,32 @@ export default {
       }
     }
 
-    function weather(g, zone, c) { // rain on the docks, spores, embers, then snow
+    // A cautious player for the tests: it looks at the lane ahead, waits for a gap, and steps round crates.
+    function autoHop() {
+      autoWait = 0.1
+      const x = Math.round(bot.x), here = laneAt(x), next = laneAt(x + 1)
+      const y = next.type === 'water' ? bot.y : clamp(Math.round(bot.y), 0, ROWS - 1)
+      const clear = (l, row, from, to) => { for (let t = from; t <= to; t += 0.05) if (unsafe(l, row, clock + t)) return false; return true }
+      if (next.type === 'deck' && next.blocks.includes(y)) return hop(y < ROWS / 2 ? 'down' : 'up')
+      // on a hazard it must be able to stand a moment; on a pad it only has to land
+      if (clear(next, y, 0.04, next.type === 'water' ? 0.2 : next.type === 'deck' || next.type === 'pad' ? 0.1 : 0.75)) return hop('right')
+      if (here.type === 'water') { if (bot.y < 1 || bot.y > ROWS - 2) hop('left'); return }
+      if (here.type !== 'deck' && here.type !== 'pad' && !clear(here, Math.round(bot.y), 0, 0.5)) { // not safe to wait here: sidestep, or go back
+        for (const [name, d] of [['up', -1], ['down', 1]]) { const row = Math.round(bot.y) + d; if (row >= 0 && row < ROWS && clear(here, row, 0.05, 0.9)) return hop(name) }
+        hop('left')
+      }
+    }
+
+    function weather(g, zone, c) { // rain on the docks, spores, embers, snow, then wind over the bridge
       const kind = ((zone % ZONES.length) + ZONES.length) % ZONES.length
       const n = Math.round(70 * ctx.quality.particles)
-      const [fall, drift, col] = [[520, -90, 'rgba(180,215,255,.45)'], [-18, 14, 'rgba(190,255,140,.75)'], [-70, 8, 'rgba(255,150,110,.8)'], [55, 22, 'rgba(255,255,255,.85)']][kind]
+      const [fall, drift, col] = [[520, -90, 'rgba(180,215,255,.45)'], [-18, 14, 'rgba(190,255,140,.75)'], [-70, 8, 'rgba(255,150,110,.8)'], [55, 22, 'rgba(255,255,255,.85)'], [6, -420, 'rgba(255,235,200,.3)']][kind]
       g.fillStyle = col
       for (let i = 0; i < (ctx.settings.reducedMotion ? 0 : n); i++) {
         const x = (((i * 137.5 + clock * drift * (0.6 + i % 5 * 0.2) - c * T * 0.3 + Math.sin(clock + i) * 9) % VW) + VW) % VW
         const y = (((i * 89.3 + clock * fall * (0.6 + i % 7 * 0.1)) % H) + H) % H
         if (kind === 0) g.fillRect(x, y, 1.2, Math.min(11, H - y))
+        else if (kind === 4) g.fillRect(x, y, Math.min(18 + i % 4 * 6, VW - x), 1.2)
         else g.fillRect(x, y, 1.5 + i % 3, 1.5 + i % 3)
       }
     }
@@ -283,6 +339,18 @@ export default {
             g.fillStyle = '#8b97ad'; for (let k = 8; k < it.len * T - 10; k += 12) g.fillRect(px + 8, y + k, T - 18, 4)
             g.fillStyle = z.lamp; g.fillRect(px + 5, y + 4, T - 12, 2); g.fillRect(px + 5, y + it.len * T - 6, T - 12, 2)
           }
+        } else if (l.type === 'laser') {
+          g.fillStyle = '#161224'; g.fillRect(px, 0, T + 0.5, H)
+          g.fillStyle = 'rgba(255,255,255,.05)'; for (let y = 0; y < ROWS; y++) g.fillRect(px + 3, y * T + 3, T - 6, T - 6)
+          const s = laserState(l), y0 = s.from * T, y1 = s.to * T, mid = px + T / 2
+          if (s.on) { // the burning half
+            g.fillStyle = 'rgba(255,60,140,.22)'; g.fillRect(px, y0, T, y1 - y0)
+            if (ctx.quality.bloom) for (let y = s.from; y < s.to; y++) glow(g, mid, (y + 0.5) * T, 30, '#ff3c8c', 0.55 + 0.2 * Math.sin(clock * 30 + y))
+            g.fillStyle = '#ff7ab8'; g.fillRect(mid - 4, y0, 8, y1 - y0); g.fillStyle = '#fff'; g.fillRect(mid - 1.5, y0, 3, y1 - y0)
+          } else { // charging: a thin line that thickens and blinks faster as the burn comes
+            g.fillStyle = `rgba(255,120,180,${0.25 + 0.5 * s.k * (Math.sin(clock * (10 + s.k * 30)) > 0 ? 1 : 0.3)})`; g.fillRect(mid - 0.5 - s.k * 1.5, y0, 1 + s.k * 3, y1 - y0)
+          }
+          for (const y of [0, l.split * T, H]) { g.fillStyle = '#3b3550'; roundRect(g, mid - 9, clamp(y - 6, 0, H - 12), 18, 12, 4); g.fill(); g.fillStyle = '#ff7ab8'; g.fillRect(mid - 3, clamp(y - 2, 4, H - 8), 6, 4) }
         } else {
           g.fillStyle = '#12161f'; g.fillRect(px, 0, T + 0.5, H)
           g.fillStyle = '#4b5364'; for (let y = 4; y < H; y += 14) g.fillRect(px + 7, y, T - 14, 5)
@@ -305,6 +373,12 @@ export default {
           const cx = px + T / 2, cy = (l.pickup + 0.5) * T + Math.sin(clock * 4 + x) * 3
           glow(g, cx, cy, 22, '#8fe9ff', 0.8); roundRect(g, cx - 6, cy - 10, 12, 20, 3); g.fillStyle = '#dff8ff'; g.fill(); g.fillStyle = '#2aa9d8'; g.fillRect(cx - 4, cy - 3, 8, 10)
         }
+        if (l.chip >= 0) { // a data chip
+          const cx = px + T / 2, cy = (l.chip + 0.5) * T + Math.sin(clock * 5 + x * 2) * 2, turn = Math.abs(Math.cos(clock * 3 + x))
+          glow(g, cx, cy, 13, '#7dff6a', 0.6)
+          g.fillStyle = '#1d5a2a'; roundRect(g, cx - 6 * turn - 1, cy - 7, 12 * turn + 2, 14, 2); g.fill()
+          g.fillStyle = '#b7ff9a'; roundRect(g, cx - 4.5 * turn, cy - 5, 9 * turn, 10, 1.5); g.fill()
+        }
         if (l.type === 'road') for (const it of l.items) { const y = itemY(l, it); if (y < ROWS && y + it.len > 0) drone(g, px, y * T, it.len, it.hue, l.v) }
       }
       // the courier
@@ -312,7 +386,8 @@ export default {
         const h = bot.hop, k = h ? Math.min(1, h.t / h.time) : 0, lift = h ? Math.sin(k * Math.PI) * (h.jet ? 26 : 9) : Math.sin(clock * 5) * 1
         const x = (bot.x + 0.5) * T, y = (bot.y + 0.5) * T
         g.fillStyle = 'rgba(0,0,0,.45)'; g.beginPath(); g.ellipse(x + 3, y + 14, 14 - lift * 0.2, 6, 0, 0, 7); g.fill()
-        const by = y - lift
+        const by = y - lift, sq = Math.max(0, squash) / 0.14 * 0.22 - (h ? Math.sin(k * Math.PI) * 0.12 : 0) // stretch in the air, squash on landing
+        g.save(); g.translate(x, by + 17); g.scale(1 + sq, 1 - sq); g.translate(-x, -by - 17)
         if (h && h.jet) { glow(g, x - 6, by + 18, 18, '#8fe9ff', 1); glow(g, x + 6, by + 18, 18, '#8fe9ff', 1) }
         g.fillStyle = '#2b3348'; roundRect(g, x - 12, by + 9, 9, 8, 3); g.fill(); roundRect(g, x + 3, by + 9, 9, 8, 3); g.fill()
         roundRect(g, x - 14, by - 7, 28, 20, 8); g.fillStyle = '#f1f4fa'; g.fill()
@@ -324,6 +399,7 @@ export default {
         g.strokeStyle = '#2b3348'; g.lineWidth = 2; g.beginPath(); g.moveTo(x, by - 19); g.lineTo(x, by - 26); g.stroke(); glow(g, x, by - 27, 9, '#ffd76a', 0.9)
         roundRect(g, x - 5, by - 3, 10, 12, 2); g.fillStyle = '#ffd76a'; g.fill()
         if (shields > 0) { g.strokeStyle = 'rgba(143,233,255,.7)'; g.lineWidth = 2; g.beginPath(); g.arc(x, by - 4, 24, 0, 7); g.stroke() }
+        g.restore()
       }
       // trains pass over everything
       for (let x = Math.floor(c) - 1; x <= c + VW / T + 1; x++) {
@@ -355,6 +431,12 @@ export default {
     }
 
     leg = data.legs; reset(); home()
+    // for the tests: a cautious player, and a look at how the port is laid out
+    if (__DEV__) ctx.canvas.dev = {
+      auto(on) { auto = on }, begin(n) { menus.close(); ctx.setControls('play'); begin(n, 0) },
+      lanes(from, to) { const out = []; for (let x = from; x < to; x++) { const l = laneAt(x); out.push({ type: l.type, blocks: l.blocks, chip: l.chip, pickup: l.pickup, pads: l.items.length, split: l.split }) } return out },
+      get: () => ({ leg, score, playing, dead, shields, lastHit, x: bot.x, y: bot.y, chips, delivered: data.delivered }),
+    }
     return {
       update, render,
       resize: v => stage.resize(v), setQuality() {}, destroy() { menus.close() },

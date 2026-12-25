@@ -148,3 +148,30 @@ test('glowtail: a beetle costs a life when bumped, pays when boxed in, and an em
   assert.equal(out.burnt.thorns, 0); assert.equal(out.burnt.beetles, 0); assert.equal(out.burnt.lives, out.lives); assert.ok(out.burnt.score >= 170)
   assert.deepEqual(errors, []); await page.close()
 })
+
+test('relay-run: every leg can be crossed: a pad and safe deck at each end, never two channels in a row, crates and chips apart', async () => {
+  const { page, errors } = await start('relay-run')
+  const lanes = await page.evaluate(() => __shell.session.canvas.dev.lanes(0, 18 * 14))
+  const seen = new Set(lanes.map(l => l.type))
+  for (const type of ['deck', 'pad', 'road', 'water', 'rail', 'laser']) assert.ok(seen.has(type), `no ${type} lane in 14 legs`)
+  lanes.forEach((l, x) => {
+    if (x > 1 && x % 18 === 0) assert.equal(l.type, 'pad', `lane ${x}`)
+    if (x % 18 === 1) assert.equal(l.type, 'deck', `lane ${x}`)
+    if (x < 18) assert.notEqual(l.type, 'laser', 'a laser gate in the first leg')
+    if (l.type === 'water') { assert.notEqual(lanes[x - 1].type, 'water', `lane ${x}`); assert.equal(l.pads, 4); assert.equal(l.chip, -1) }
+    if (l.type === 'laser') assert.ok(l.split >= 3 && l.split <= 5)
+    assert.ok(l.blocks.length <= 2); assert.ok(!l.blocks.includes(l.chip)); assert.ok(!l.blocks.includes(l.pickup))
+  })
+  assert.deepEqual(errors, []); await page.close()
+})
+
+test('relay-run: a cautious player delivers a cell on Fun, and a shield used in the middle of a hop leaves a whole score', async () => {
+  const { page, errors } = await start('relay-run')
+  const out = await page.evaluate(() => {
+    const d = __shell.session.canvas.dev; d.auto(true)
+    for (let n = 0; n < 400 && d.get().playing && d.get().leg < 2; n++) __shell.step(30)
+    return d.get()
+  })
+  assert.ok(out.leg >= 1, 'no cell was delivered'); assert.equal(out.score, Math.round(out.score))
+  assert.deepEqual(errors, []); await page.close()
+})
