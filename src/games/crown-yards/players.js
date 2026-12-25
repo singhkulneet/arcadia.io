@@ -114,6 +114,7 @@ export function makeSquads(scene, level) {
       if (p.arm > 0) { armL = -1.5; elL = -0.05; spread = 0.3 }
       if (p.juke > 0) roll = p.jdir * Math.sin((p.juke / 0.45) * Math.PI) * 0.45
       if (p.state === 'dive') { flat = Math.min(1, p.t / 0.22) * 1.35; armL = armR = -2.8; elL = elR = -0.1; hipL = hipR = 0.2; kneeL = kneeR = 0.2 }
+      if (p.state === 'fall') { flat = Math.min(1, p.t / 0.28) * 1.2; lean = 0.5; armL = -1.6; armR = -0.4; kneeL = 0.9; kneeR = 0.5 }
       if (p.state === 'down') { flat = Math.min(1, 0.4 + p.t / 0.2) * 1.55; armL = -2.2; armR = -0.6; hipL = -0.3; hipR = 0.3; kneeL = 0.9; kneeR = 0.3 }
       if (p.state === 'stumble') { lean = 0.8; armL = -1.8; armR = 0.6; lift -= 0.2; kneeL = 1.2 }
       if (p.holds) { armR = -0.5; elR = -1.9 } // tuck the ball

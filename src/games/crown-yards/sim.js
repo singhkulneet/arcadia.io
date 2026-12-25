@@ -12,6 +12,10 @@ export const SKILL = [
   { cpu: 1.05, react: 0.16, catchD: 1.05, pick: 1.15, mine: 0.98, error: 0.75, read: 1 },
 ]
 
+/** Heavier men win a collision and carry a tackle their way. */
+const MASS = { C: 1.35, LG: 1.35, RG: 1.35, LT: 1.35, RT: 1.35, DT: 1.35, DE: 1.25, TE: 1.12, LB: 1.1, MLB: 1.12, RB: 1.02, QB: 0.98, S: 0.95, CB: 0.9, WR: 0.9, WR1: 0.9, WR2: 0.9, SL: 0.88 }
+const GRAVITY = 10.7 // yards per second squared
+
 function man(team, role, i, x, y) {
   return { team, role, i, x, y, px: x, py: y, vx: 0, vy: 0, face: team ? Math.PI : 0, speed: 7, acc: 22, state: 'set', t: 0, phase: i * 1.3, foe: null, shed: 0, cool: 0 }
 }
@@ -39,7 +43,9 @@ export class Play {
     this.control = null
     this.kind === 'return' ? this.setupReturn() : this.setup()
     const boost = side => (this.user === (side ? 'def' : 'off') ? this.skill.mine : this.user ? this.skill.cpu : 1)
-    for (const p of this.players) p.speed *= boost(p.team) * (0.97 + this.rng() * 0.06)
+    // grip: 1 on a dry field, less in rain and snow, where cuts are slower and the ball is harder to hold
+    this.grip = o.grip || 1
+    for (const p of this.players) { p.speed *= boost(p.team) * (0.97 + this.rng() * 0.06); p.acc *= this.grip; p.mass = MASS[p.role] || 1 }
   }
 
   setup() {
@@ -61,6 +67,7 @@ export class Play {
       let y = k < 2 ? (def.man ? 2.2 : 5.5) : 12
       if (k >= 2 && def.deep === 1) y = k === 2 ? 14 : 6
       if (def.deep === 3) y += k < 2 ? 4 : 6
+      if (def.deep === 4) y = k < 2 ? 7.5 : 14
       const q = man(1, r, this.players.length, k === 3 && def.deep === 1 ? 7 * flip : x, Math.min(108, L + y))
       this.players.push(q)
     })
@@ -84,6 +91,7 @@ export class Play {
     const zones = { 4: [-10, 6], 5: [0, 8], 6: [10, 6], 7: [-18 * flip, 7], 8: [18 * flip, 7], 9: [-10, 18], 10: [10, 18] }
     if (def.deep === 3) Object.assign(zones, { 5: [0, 13], 7: [-17 * flip, 20], 8: [17 * flip, 20], 9: [-4, 24], 10: [8, 14] })
     if (def.deep === 1) zones[9] = [0, 17]
+    if (def.deep === 4) Object.assign(zones, { 7: [-18 * flip, 17], 8: [18 * flip, 17], 9: [-7, 19], 10: [7, 19] })
     if (def.short) Object.assign(zones, { 4: [-9, 4], 5: [0, 5], 6: [9, 4], 7: [-17 * flip, 4], 8: [17 * flip, 4] })
     d.forEach((p, k) => { if (!p.job) p.job = { type: 'zone', x: zones[k][0], y: Math.min(108, L + zones[k][1]) } })
 
@@ -117,6 +125,7 @@ export class Play {
     if (off.type === 'run' && !off.keeper) this.players[1].job = { type: 'handoff', hole: off.hole * flip, wait: off.wait || 0.35, feint: (off.feint || 0) * flip }
     this.players[0].job = { type: 'qb', drop: off.screen ? 8 : 6.8 }
     if (off.keeper) { this.players[0].job.hole = off.hole * flip; this.players[0].speed = 6.5 + offTeam.run * 0.1 }
+    if (off.sneak) { const qb = this.players[0]; qb.y = qb.py = L - 1.7; qb.speed = 5.3 } // under the centre, in a crowd
     this.ball.holder = null
     this.control = this.user === 'off' ? this.players[0] : this.user === 'def' ? this.players[15] : null
   }
@@ -185,7 +194,7 @@ export class Play {
     for (const p of P) {
       p.t += dt; p.cool -= dt
       p.wx = 0; p.wy = 0
-      if (p.state === 'down' || p.state === 'dive' || p.state === 'stumble') continue
+      if (p.state === 'down' || p.state === 'dive' || p.state === 'stumble' || p.state === 'fall') continue
       if (!this.done) this.think(p, holder)
     }
     if (input && this.control && !this.done) this.drive(this.control, input, dt)
@@ -195,8 +204,8 @@ export class Play {
     if (b.flight) this.fly(dt)
     else if (b.holder) {
       const h = b.holder
-      b.x = h.x + Math.sin(h.face) * 0.35; b.y = h.y + Math.cos(h.face) * 0.35; b.z = h.state === 'down' ? 0.2 : 1.15
-    }
+      b.x = h.x + Math.sin(h.face) * 0.35; b.y = h.y + Math.cos(h.face) * 0.35; b.z = h.state === 'down' ? 0.2 : h.state === 'fall' ? 0.75 : 1.15
+    } else if (b.loose) this.bounce(dt)
     if (!this.done) this.judge()
   }
 
@@ -333,18 +342,19 @@ export class Play {
     const holder = this.ball.holder === p
     this.sprinting = !!input.sprint
     const top = p.speed * (input.sprint ? 1.08 : 0.94)
+    // Until the stick is touched the player does their job by themselves. After that, letting go means stop.
     if (mag > 0.12) { const k = Math.min(1, mag) / mag; p.wx = input.mx * k * top; p.wy = input.my * k * top }
-    else if (holder && this.kind === 'scrimmage' && p.i === 0 && !this.thrown && p.y < this.los) {
-      // Left alone, the quarterback drops back on their own.
-      this.steer(p, p.x, this.los - p.job.drop, 4.5, 2)
-    } else if (holder) { if (p.i !== 0) this.carry(p) }
-    else if (this.user === 'def' && !this.ball.flight && !input.manual) return // let the AI job run until the stick moves
+    else if (input.manual) { p.wx = 0; p.wy = 0 }
+    else if (holder && this.kind === 'scrimmage' && p.i === 0 && !this.thrown && p.y < this.los) this.steer(p, p.x, this.los - p.job.drop, 4.5, 2) // the quarterback drops back
+    else if (holder && (p.i !== 0 || this.thrown || this.kind === 'return')) this.carry(p)
     if (input.juke && holder && p.cool <= 0) {
       const dir = Math.abs(input.mx) > 0.2 ? Math.sign(input.mx) : p.x > 0 ? -1 : 1
       p.x = clamp(p.x + dir * 0.9, -HALF_W - 1, HALF_W + 1); p.juke = 0.45; p.jdir = dir; p.cool = 1
       this.emit('juke')
     }
     if (input.arm && holder && p.cool <= 0) { p.arm = 0.55; p.cool = 1; this.emit('juke') }
+    // Going up for a catch: press as the ball arrives.
+    if (input.grab && this.user === 'off' && !holder && this.ball.flight && !this.ball.flight.kick && p.cool <= 0) { p.grab = 0.5; p.jump = 0.5; p.cool = 0.75; this.emit('dive') }
     const jumpBall = this.user === 'def' && !holder && this.ball.flight && !this.ball.flight.kick
     if (input.dive && jumpBall) { if (p.cool <= 0) { p.jump = 0.7; p.cool = 0.9; this.emit('dive') } }
     else if (input.dive && p.cool <= 0) {
@@ -417,6 +427,7 @@ export class Play {
     this.ball.holder = null
     this.ball.flight = { sx: qb.x, sy: qb.y, tx: clamp(aim.x + Math.cos(a) * r, -HALF_W - 3, HALF_W + 3), ty: aim.y + Math.sin(a) * r, t: 0, T, h: bullet ? 0.5 + d * 0.04 : 1.5 + d * 0.16, to: i, bullet }
     this.thrown = true
+    this.target = i; this.air = true
     qb.state = 'throw'; qb.t = 0; qb.face = Math.atan2(aim.x - qb.x, aim.y - qb.y)
     if (this.user === 'off') this.control = w
     this.emit('throw', { deep: d > 22 })
@@ -426,7 +437,7 @@ export class Play {
     const side = qb.x < 0 ? -1 : 1
     this.ball.holder = null
     this.ball.flight = { sx: qb.x, sy: qb.y, tx: side * (HALF_W + 6), ty: this.los + 6, t: 0, T: 0.9, h: 3, to: -1 }
-    this.thrown = true
+    this.thrown = true; this.air = true
     qb.state = 'throw'; qb.t = 0
     this.emit('throw', {})
   }
@@ -442,7 +453,7 @@ export class Play {
     if (!f.kick && !f.tipped && k > 0.2 && k < 0.82 && b.z < 2.7) {
       for (const q of this.players) if (q.team === 1 && q.state === 'run' && !q.foe && Math.hypot(q.x - b.x, q.y - b.y) < 0.8) {
         f.tipped = true
-        if (this.rng() < 0.22 * this.skill.catchD * (this.user === 'def' && q === this.control ? 2 : 1)) { b.flight = null; this.emit('swat'); return this.end('incomplete', { why: 'batted' }) }
+        if (this.rng() < 0.22 * this.skill.catchD * (this.user === 'def' && q === this.control ? 2 : 1)) { this.drop(f, -0.12, 0.25, 3.2); this.tackler = q; this.emit('swat'); return this.end('incomplete', { why: 'batted' }) }
         break
       }
     }
@@ -453,23 +464,26 @@ export class Play {
       if (this.user === 'off') this.control = r
       return
     }
-    b.flight = null
+    this.drop(f, 0.3, 0.3, 2.4)
     if (Math.abs(f.tx) > HALF_W || f.ty > 110) return this.end('incomplete', { why: f.to < 0 ? 'away' : 'out' })
     const near = team => this.players.filter(p => p.team === team && p.state !== 'down' && (team === 1 || TARGETS.includes(p.i)))
       .map(p => ({ p, d: Math.hypot(p.x - f.tx, p.y - f.ty) })).sort((a, b) => a.d - b.d)[0]
     const rec = near(0), def = near(1)
-    const reach = 2.3
+    const grab = this.user === 'off' && rec && rec.p === this.control && rec.p.grab > 0
+    const reach = grab ? 2.9 : 2.3
     const userCatch = this.user === 'off' ? 1.06 : 1
+    const wet = (1 - this.grip) * 0.3
     if (rec && rec.d < reach) {
       const swat = this.user === 'def' && def && def.p === this.control && def.p.jump > 0 && def.d < 2.6
       let chance = 0.97 - Math.max(0, rec.d - 0.7) * 0.28 - Math.max(0, Math.hypot(f.tx - f.sx, f.ty - f.sy) - 18) * 0.011
-      if (def && def.d < 2) chance -= (2 - def.d) * 0.2 * this.skill.catchD * (this.user === 'def' ? 1.15 : 1)
+      if (def && def.d < 2) chance -= (2 - def.d) * 0.2 * this.skill.catchD * (this.user === 'def' ? 1.15 : 1) * (grab ? 0.5 : 1)
+      chance += (grab ? 0.08 : 0) - wet
       if (f.bullet && dist(rec.p, { x: f.sx, y: f.sy }) < 6) chance -= 0.08
       if (swat) chance -= 0.45
       if (swat && def.d < 1.6 && this.rng() < 0.18) return this.pickOff(def.p)
       if (def && def.d < rec.d && def.d < 1.2 && this.rng() < 0.11 * this.skill.pick * (this.user === 'def' && def.p === this.control ? 2 : 1)) return this.pickOff(def.p)
       if (this.rng() < chance * userCatch) {
-        b.holder = rec.p; rec.p.state = 'run'; rec.p.gather = 0.45; rec.p.vx *= 0.5; rec.p.vy *= 0.5
+        b.holder = rec.p; b.loose = null; rec.p.state = 'run'; rec.p.gather = 0.45; rec.p.vx *= 0.5; rec.p.vy *= 0.5
         if (this.user === 'off') this.control = rec.p
         this.emit('catch', { yards: rec.p.y - this.los, contested: def && def.d < 1.6 })
         return
@@ -480,8 +494,28 @@ export class Play {
     this.end('incomplete', { why: 'short' })
   }
 
+  /** The ball comes loose from a flight and bounces: kx, ky scale the throw's speed, vz is the pop upward. */
+  drop(f, kx, ky, vz) {
+    const b = this.ball
+    b.flight = null
+    b.loose = { vx: (f.tx - f.sx) / f.T * kx, vy: (f.ty - f.sy) / f.T * ky, vz }
+  }
+
+  bounce(dt) {
+    const b = this.ball, l = b.loose
+    l.vz -= GRAVITY * dt
+    b.x += l.vx * dt; b.y += l.vy * dt; b.z += l.vz * dt
+    if (b.z < 0.16) {
+      b.z = 0.16
+      l.vz = l.vz < -1.2 ? -l.vz * 0.42 : 0
+      l.vx *= l.vz ? 0.62 : 0.9; l.vy *= l.vz ? 0.62 : 0.9
+      if (!l.vz && Math.hypot(l.vx, l.vy) < 0.3) b.loose = null
+    }
+  }
+
   pickOff(p) {
-    this.ball.holder = p
+    this.ball.holder = p; this.ball.loose = null
+    this.picker = p.i
     this.intercepted = true
     this.thrown = true
     for (const q of this.players) q.foe = null
@@ -525,7 +559,12 @@ export class Play {
     if (p.juke > 0) p.juke -= dt
     if (p.arm > 0) p.arm -= dt
     if (p.jump > 0) p.jump -= dt
-    if (p.state === 'dive') {
+    if (p.grab > 0) p.grab -= dt
+    if (p.state === 'fall') {
+      // Wrapped up and going down: momentum carries the pile a little further.
+      p.vx *= 0.93; p.vy *= 0.93
+      if (p.t > p.hold) p.state = 'down', p.t = 0, p.hold = 99
+    } else if (p.state === 'dive') {
       p.vx *= 0.93; p.vy *= 0.93
       if (p.t > p.hold) p.state = 'down', p.t = 0, p.hold = this.ball.holder === p ? 99 : 0.9
     } else if (p.state === 'stumble' || p.state === 'down') {
@@ -556,9 +595,10 @@ export class Play {
       if (a.team === b.team && (a === this.ball.holder || b === this.ball.holder)) continue
       const dx = b.x - a.x, dy = b.y - a.y, d2 = dx * dx + dy * dy
       if (d2 > 0.64 || d2 < 1e-6) continue
-      const d = Math.sqrt(d2), k = (0.8 - d) / d * 0.5
-      a.x -= dx * k; a.y -= dy * k; b.x += dx * k; b.y += dy * k
+      const d = Math.sqrt(d2), k = (0.8 - d) / d, wa = b.mass / (a.mass + b.mass) // the lighter man gives more ground
+      a.x -= dx * k * wa; a.y -= dy * k * wa; b.x += dx * k * (1 - wa); b.y += dy * k * (1 - wa)
     }
+    for (const p of P) { p.x = clamp(p.x, -HALF_W - 4, HALF_W + 4); p.y = clamp(p.y, -11, 111) } // a shove never puts anyone through the wall
   }
 
   judge() {
@@ -570,7 +610,12 @@ export class Play {
     if (dir === 1 && this.ball.y >= 100) return this.end('td', { team: 0, y: 100 })
     if (dir === -1 && this.ball.y <= 0) return this.end('td', { team: 1, y: 0 })
     if (Math.abs(h.x) > HALF_W) return this.end('out', { y: spot, x: h.x })
-    if (h.state === 'down') return this.end('tackle', { y: spot, x: h.x })
+    if (h.state === 'down') {
+      const t = this.tk || {}
+      if (t.fumble) return this.end('fumble', { y: spot, x: h.x, lost: t.lost })
+      return this.end('tackle', { y: spot, x: h.x, sack: !!t.sack && spot < this.los })
+    }
+    if (h.state === 'fall') return
     for (const q of this.players) {
       if (q.team === h.team || q.state === 'down' || q.state === 'stumble' || q.cool > 0 || q.foe) continue
       const d = dist(q, h), diving = q.state === 'dive'
@@ -583,6 +628,7 @@ export class Play {
       if (diving) miss -= 0.03
       if (h.arm > 0) miss += 0.42
       if (h.i === 0 && h.team === 0 && !this.thrown) miss = 0.08
+      if (this.o.off && this.o.off.sneak && h.i === 0 && h.team === 0 && spot < this.los + 1.2) miss = 0.32 // the pile leans forward
       if (this.user === 'def' && q === this.control) miss -= 0.12
       if (h.state === 'dive') miss = 0
       if (this.rng() < miss) {
@@ -591,20 +637,31 @@ export class Play {
         continue
       }
       const hard = Math.hypot(q.vx - h.vx, q.vy - h.vy) > 10.5
-      h.state = 'down'; h.t = 0; h.hold = 99
-      q.state = 'down'; q.t = 0; q.hold = 99
-      this.emit(hard ? 'bighit' : 'tackle')
+      // The two of them go down together, moving the way the heavier and faster one was going.
+      const mh = h.mass, mq = q.mass * (diving ? 1.15 : 1)
+      const kx = (h.vx * mh + q.vx * mq) / (mh + mq) * 0.8, ky = (h.vy * mh + q.vy * mq) / (mh + mq) * 0.8
+      if (h.state === 'dive') { h.state = 'down'; h.t = 0; h.hold = 99 }
+      else { h.state = 'fall'; h.t = 0; h.hold = hard ? 0.18 : 0.3; h.vx = kx; h.vy = ky }
+      q.state = 'down'; q.t = 0; q.hold = 99; q.vx = kx; q.vy = ky
+      this.tackler = q
+      this.emit(hard ? 'bighit' : 'tackle', { x: h.x, y: h.y })
       const sack = h.i === 0 && h.team === 0 && this.kind === 'scrimmage' && !this.thrown && spot < this.los
-      // Big hits can knock it loose, rarely.
-      if (hard && this.kind === 'scrimmage' && !this.intercepted && this.rng() < 0.035) return this.end('fumble', { y: spot, x: h.x, lost: this.rng() < 0.6 })
-      return this.end('tackle', { y: spot, x: h.x, sack })
+      // Big hits can knock it loose, rarely. A wet ball is harder to hold.
+      this.tk = { sack }
+      if (hard && this.kind === 'scrimmage' && !this.intercepted && this.rng() < 0.035 * (1 + (1 - this.grip) * 5)) { this.tk.fumble = true; this.tk.lost = this.rng() < 0.6 }
+      return
     }
     if (this.time > 25) this.end('tackle', { y: spot, x: h.x })
   }
 
   end(type, info = {}) {
     if (this.done) return
-    this.done = { type, ...info, intercepted: this.intercepted, caught: this.thrown && !!this.ball.holder && this.ball.holder.i !== 0 }
+    const h = this.ball.holder
+    this.done = {
+      type, ...info, intercepted: this.intercepted, caught: this.thrown && !!h && h.i !== 0,
+      // who did what, as indexes into the two line-ups, for the box score and the call of the play
+      carrier: h ? h.i : null, air: !!this.air, target: this.target == null ? null : this.target, tackler: this.tackler ? this.tackler.i : null, picker: this.picker == null ? null : this.picker,
+    }
     if (type === 'incomplete') this.done.y = this.los
     this.emit('whistle', { result: this.done })
   }

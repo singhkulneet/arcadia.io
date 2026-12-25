@@ -47,7 +47,15 @@ export const CSS = `
 .cy-play b { font-size: 12px; line-height: 1.15; }
 .cy-play small { font-size: 10px; color: #a9bbd8; line-height: 1.15; }
 .cy-tag { position: absolute; left: 0; top: 0; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%; background: #10203ccc; border: 2px solid #ffd45c; color: #fff; font: 700 13px/22px B612, sans-serif; text-align: center; will-change: transform; }
+#stage.cy-pass .tzone.left { width: 30%; height: 42%; }
 .cy-tag.hot { background: #ffd45c; color: #16130a; }
+.cy-tag.open { border-color: #5be38a; box-shadow: 0 0 0 3px #5be38a55; }
+.cy-tag.tight { border-color: #ff6a5a; opacity: .8; }
+.cy-play { position: relative; }
+.cy-play.tip { box-shadow: inset 0 0 0 2px #ffd45c; }
+.cy-play em { position: absolute; top: 3px; left: 3px; font: 700 9px/1.2 B612, sans-serif; font-style: normal; background: #ffd45c; color: #16130a; border-radius: 6px; padding: 1px 5px; }
+.cy-star { color: #ffd45c !important; font-weight: 700; }
+.cy-lines { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; font-size: 12px; color: #c4d2ea; }
 .cy-meter { position: absolute; left: 50%; bottom: calc(var(--sb) + 14px); transform: translateX(-50%); width: min(360px, 56%); display: grid; gap: 5px; text-align: center; font-size: 13px; text-shadow: 0 1px 4px #000; }
 .cy-meter > div { height: 16px; border-radius: 9px; background: #0a1020cc; border: 1px solid #ffffff55; position: relative; overflow: hidden; }
 .cy-meter i { position: absolute; top: 0; bottom: 0; width: 6px; margin-left: -3px; background: #ffd45c; left: 50%; }

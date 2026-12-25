@@ -108,19 +108,22 @@ export function seasonScreen({ season, onPlay, onNew, onBack }) {
       game ? h('button.primary', { 'data-first': true, onclick: onPlay }, `Play the ${rival.name}`) : null))
 }
 
-export function finalScreen({ match, title, note, onNext, nextLabel, onExit }) {
+export function finalScreen({ match, title, note, lines = [], star, onNext, nextLabel, onExit }) {
   const line = i => { const t = teamOf(match.teams[i]), st = match.stats[i]; return h('tr' + (i ? '' : '.me'), h('td', badge(t), ` ${t.city} ${t.name}`), h('td', h('b', String(match.score[i]))), h('td', String(st.pass)), h('td', String(st.rush)), h('td', String(st.to))) }
   return screen(h('h2', title), h('p', note),
     h('table.cy-table', h('tr', h('th', 'Club'), h('th', 'Score'), h('th', 'Pass yds'), h('th', 'Run yds'), h('th', 'Lost ball')), line(0), line(1)),
+    star ? h('p.cy-star', star) : null,
+    lines.length ? h('ul.cy-lines', lines.map(t => h('li', t))) : null,
     h('div.cy-actions', h('button', { onclick: onExit }, 'Back to menu'), h('button.primary', { 'data-first': true, onclick: onNext }, nextLabel)))
 }
 
 /** The play picker. side: 'off', 'def' or 'try'. */
-export function playbook({ match, side, flip, tab, canTimeout, onPlay, onTab, onFlip, onKick, onTimeout }) {
+export function playbook({ match, side, flip, tab, tip, canKneel, canTimeout, onPlay, onTab, onFlip, onKick, onTimeout, onKneel }) {
   const fg = fgDistance(match.ball)
   const def = side === 'def', groups = def ? DEF_GROUPS : GROUPS, list = def ? DEFENSES : PLAYS
-  const card = (play, i) => h('button.cy-play' + (def ? '.def' : ''), { 'data-first': i === 0, onclick: () => onPlay(play) },
-    diagram(play, flip, def), h('b', play.name), h('small', play.note))
+  const shown = list.filter(p => p.group === tab), lead = shown.some(p => p.id === tip) ? tip : shown[0].id
+  const card = play => h('button.cy-play' + (def ? '.def' : '') + (play.id === tip ? '.tip' : ''), { 'data-first': play.id === lead, onclick: () => onPlay(play) },
+    play.id === tip ? h('em', 'Coach\'s pick') : null, diagram(play, flip, def), h('b', play.name), h('small', play.note))
   const head = side === 'try' ? 'Extra point: kick it, or run one play for two'
     : `${downName(match)} on ${yardName(match.ball)}`
   const extras = []
@@ -128,12 +131,13 @@ export function playbook({ match, side, flip, tab, canTimeout, onPlay, onTab, on
   else {
     if (fg <= 65) extras.push(h(match.down === 4 ? 'button.primary' : 'button', { onclick: () => onKick('fg') }, `Field goal (${Math.round(fg)} yd)`))
     extras.push(h(match.down === 4 && fg > 50 ? 'button.primary' : 'button', { onclick: () => onKick('punt') }, 'Punt'))
+    if (canKneel) extras.push(h('button', { onclick: onKneel }, 'Kneel'))
   }
   return h('div.cy-book', h('div.cy-bookhead', h('b', head),
     h('span', canTimeout ? h('button', { onclick: onTimeout }, `Timeout (${match.timeouts[0]})`) : null,
       side !== 'def' ? h('button', { onclick: onFlip }, 'Mirror plays') : null, ...extras)),
     h('div.seg.cy-tabs', { role: 'group', 'aria-label': 'Kind of play' }, Object.entries(groups).map(([id, label]) => h('button', { 'aria-pressed': String(id === tab), 'data-tab': id, onclick: () => onTab(id) }, label))),
-    h('div.cy-plays', list.filter(p => p.group === tab).map(card)))
+    h('div.cy-plays', shown.map(card)))
 }
 
 export function hud() {

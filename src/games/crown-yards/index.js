@@ -2,7 +2,8 @@
 import * as THREE from 'three'
 import { createRenderer, applyView } from '../../core/gfx.js'
 import { h } from '../../shell/dom.js'
-import { teamOf, TEAMS, PLAYS, LETTERS, TARGETS } from './data.js'
+import { teamOf, TEAMS, PLAYS, DEFENSES, LETTERS, TARGETS, roster } from './data.js'
+import { callOf } from './calls.js'
 import { Play, SKILL } from './sim.js'
 import * as R from './rules.js'
 import { makeSquads } from './players.js'
@@ -27,13 +28,16 @@ const controls = {
       touch: { left: stick, right: [...LETTERS.map((l, i) => ({ action: 't' + i, label: l, size: 's' })), { action: 'away', label: 'Toss', size: 's' }] } },
     run: { axes: move, actions: { sprint: { ...sprint, pad: ['RT', 'A'] }, juke: { keys: ['Space', 'KeyJ'], pad: ['X'], label: 'Juke' }, arm: { keys: ['KeyE', 'KeyL'], pad: ['Y', 'LB'], label: 'Stiff arm' }, dive: { keys: ['KeyK'], pad: ['B'], label: 'Dive' } },
       touch: { left: stick, right: [{ action: 'juke', label: 'Juke', size: 'l' }, { action: 'sprint', label: 'Sprint' }, { action: 'arm', label: 'Stiff arm' }, { action: 'dive', label: 'Dive' }] } },
-    chase: { axes: move, actions: { sprint: { ...sprint, pad: ['RT', 'A'] } }, touch: { left: stick, right: [{ action: 'sprint', label: 'Sprint', size: 'l' }] } },
+    chase: { axes: move, actions: { grab: { keys: ['Space', 'KeyJ'], pad: ['X', 'A'], label: 'Jump for the catch' }, sprint: { ...sprint, pad: ['RT'] } }, touch: { left: stick, right: [{ action: 'grab', label: 'Catch', size: 'l' }, { action: 'sprint', label: 'Sprint' }] } },
     defend: { axes: move, actions: { sprint: { ...sprint, pad: ['RT', 'A'] }, dive: { keys: ['Space', 'KeyK'], pad: ['X', 'B'], label: 'Tackle, or swat a pass' }, change: { keys: ['KeyQ', 'Tab'], pad: ['Y', 'LB'], label: 'Change defender' } },
       touch: { left: stick, right: [{ action: 'dive', label: 'Tackle', size: 'l' }, { action: 'sprint', label: 'Sprint' }, { action: 'change', label: 'Swap' }] } },
     kick: { touches: true, actions: { kick: { keys: ['Space', 'Enter'], pad: ['A'], label: 'Kick' } }, touch: { right: [{ action: 'kick', label: 'Kick', size: 'l' }] } },
   },
   start: 'menu',
 }
+
+const GRIP = { snow: 0.84, rain: 0.88 }
+const windText = w => !w ? 'No wind' : `Wind ${Math.abs(w)} mph ${w > 0 ? '→' : '←'}`
 
 const fresh = () => ({ stats: { games: 0, wins: 0, points: 0, tds: 0, passYds: 0, rushYds: 0, takeaways: 0, fgs: 0, longFg: 0, margin: 0, titles: 0, shutouts: 0 }, prefs: { team: 'ott', rival: 'fox', len: 120 }, season: null, match: null })
 
@@ -140,7 +144,11 @@ export default {
       match = m
       close()
       ctx.audio.song(null)
-      weather = !m.season ? ['day', 'dusk', 'night', 'snow'][Math.floor(Math.random() * 4)] : m.playoff ? 'night' : ['day', 'day', 'dusk', 'night', 'day', 'dusk', 'snow'][data.season.week % 7]
+      if (!m.weather) {
+        m.weather = !m.season ? ['day', 'dusk', 'night', 'snow'][Math.floor(Math.random() * 4)] : m.playoff ? 'night' : ['day', 'day', 'dusk', 'night', 'day', 'dusk', 'snow'][data.season.week % 7]
+        m.wind = Math.round((Math.random() * 2 - 1) * (m.weather === 'snow' ? 14 : 8))
+      }
+      weather = m.weather
       stadium.setup(teamOf(m.teams[0]), weather)
       hud.banner(`${teamOf(m.teams[1]).name} at ${teamOf(m.teams[0]).name}`, S.weekName && m.season ? `${S.weekName(data.season)}, ${weather === 'snow' ? 'snow on the way' : 'kickoff'}` : 'Kickoff')
       play = null
@@ -187,8 +195,13 @@ export default {
       lineUp(side === 'def' ? offCall : lastOff, { id: 'cover', rush: 0, man: false, deep: 2 }, side === 'def' ? 'def' : 'off', los)
       const canTimeout = !!(match.runoff && match.timeouts[0] && match.phase === 'play' && match.clock > 0)
       const which = side === 'def' ? 'def' : 'off'
+      // The coach's pick is marked and its tab opens first; any play can still be called.
+      const [so, sd] = R.suggest(side === 'try' ? { ...match, down: 1, toGo: 2, ball: 98 } : match)
+      const tip = which === 'def' ? DEFENSES.find(d => d.id === sd) : PLAYS.find(q => q.id === so)
+      if (tip) tabs[which] = tip.group
       const book = () => show(S.playbook({
-        match, side, flip, tab: tabs[which], canTimeout: canTimeout && !!match.runoff,
+        match, side, flip, tab: tabs[which], canTimeout: canTimeout && !!match.runoff, tip: tip && tip.id, canKneel: side === 'off' && R.canKneel(match),
+        onKneel: () => { click(); close(); const out = R.kneel(match); sound.whistle(); settle(out.text, `${roster(match.teams[0]).off[0].name} lets the clock run`, 1.5) },
         onTab: id => { tabs[which] = id; click(); book(); const t = layer.querySelector(`[data-tab="${id}"]`); if (t) t.focus({ preventScroll: true }) },
         onFlip: () => { flip = !flip; click(); book() },
         onTimeout: () => { if (R.callTimeout(match)) { sound.whistle(); keep(); book() } },
@@ -206,7 +219,7 @@ export default {
     function lineUp(off, def, user, los, returning) {
       const t = match.teams, offense = teamOf(t[match.poss]), defense = teamOf(t[1 - match.poss])
       squads.dress(offense, defense, match.poss === 0)
-      play = new Play({ los, off, def, user, toGo: match.toGo, flip: flip && match.poss === 0 || match.poss === 1 && Math.random() < 0.5, level: ctx.difficulty.level, skill, offTeam: offense, defTeam: defense })
+      play = new Play({ los, off, def, user, toGo: match.toGo, flip: flip && match.poss === 0 || match.poss === 1 && Math.random() < 0.5, level: ctx.difficulty.level, skill, offTeam: offense, defTeam: defense, grip: GRIP[weather] })
       stadium.lines(los, match.phase === 'play' ? los + match.toGo : null)
     }
 
@@ -257,7 +270,8 @@ export default {
       const label = { kickoff: 'Kickoff', punt: 'Punt', fg: `Field goal from ${Math.round(R.fgDistance(fromBall))} yards`, pat: 'Extra point' }[kind]
       if (team === 0) {
         meter = drop(meter)
-        const aim = h('i'), power = h('i'), text = h('b', `${label}: tap to set your aim`)
+        const windy = (kind === 'fg' || kind === 'pat') && match.wind ? `. ${windText(match.wind)}` : ''
+        const aim = h('i'), power = h('i'), text = h('b', `${label}: tap to set your aim${windy}`)
         meter = h('div.cy-meter', text, h('div', h('span.zone'), aim), h('div.power', power))
         meter.parts = { aim, power, text, label }
         ctx.ui.append(meter)
@@ -293,7 +307,7 @@ export default {
       hud.banner(''); ctx.setControls('wait')
       const start = { x: 0, y: ball - (kind === 'punt' ? 11 : 6) }
       if (kind === 'fg' || kind === 'pat') {
-        const res = R.fieldGoal(ball, aim * 0.8, power)
+        const res = R.fieldGoal(ball, aim * 0.8, power, Math.random, (match.wind || 0) * (team ? 0.35 : 1)) // the computer's kicker allows for most of the wind
         const reach = res.good || res.carry >= res.distance
         flight = { kind, team, good: res.good, t: 0, T: 2, from: start, to: { x: res.x * 1.15, y: reach ? 112 : start.y + res.carry }, h: reach ? 11 : 6, z: reach ? 4.5 : 0 }
       } else {
@@ -312,7 +326,7 @@ export default {
       match.poss = receiving
       const offense = teamOf(match.teams[receiving]), defense = teamOf(match.teams[1 - receiving])
       squads.dress(offense, defense, receiving === 0)
-      play = new Play({ kind: 'return', los: Math.max(1, to.land), from: to.from, hang: to.hang, x: to.x, user: receiving === 0 ? 'off' : 'def', level: ctx.difficulty.level, skill, offTeam: offense, defTeam: defense })
+      play = new Play({ kind: 'return', los: Math.max(1, to.land), from: to.from, hang: to.hang, x: to.x, user: receiving === 0 ? 'off' : 'def', level: ctx.difficulty.level, skill, offTeam: offense, defTeam: defense, grip: GRIP[weather] })
       stadium.lines(null, null)
       state = 'live'; held = null
       ctx.setControls(receiving === 0 ? 'run' : 'defend')
@@ -353,6 +367,7 @@ export default {
       ctx.setControls('wait')
       hud.hint('')
       for (const t of tags) t.hidden = true
+      const names = [roster(match.teams[match.poss]), roster(match.teams[1 - match.poss])]
       if (p.kind === 'return') out = R.applyReturn(match, r, p.time)
       else if (twoPoint) {
         const good = r.type === 'td' && !r.intercepted && r.team === 0
@@ -370,7 +385,7 @@ export default {
       else if (out.kind === 'first') excite = good ? 0.75 : 0.35
       else if (r.sack) excite = p.o.user === 'def' ? 0.9 : 0.2
       else excite = Math.max(excite, 0.2)
-      const sub = out.kind === 'td' ? teamOf(match.teams[out.team]).city + ' ' + teamOf(match.teams[out.team]).name : ''
+      const sub = twoPoint ? '' : callOf(r, out, p.o.off, names[0], names[1], Math.floor(time * 7), p.kind === 'return')
       hud.banner(out.text, sub)
       timer = out.kind === 'td' ? 3 : 1.9
       twoPoint = false
@@ -392,8 +407,10 @@ export default {
       save()
       sound.horn(); ctx.audio.play(mine > theirs ? 'win' : 'lose'); excite = mine > theirs ? 1 : 0.2
       hud.banner('')
+      const squads = [roster(m.teams[0]), roster(m.teams[1])], star = R.gameBall(m, squads)
       show(S.finalScreen({
-        match: m, note, title: mine > theirs ? `${teamOf(m.teams[0]).name} win!` : mine < theirs ? `${teamOf(m.teams[1]).name} win` : 'A tie',
+        match: m, note, lines: m.box ? [...R.leaders(m.box[0], squads[0]), ...R.leaders(m.box[1], squads[1], false).slice(0, 1)] : [],
+        star: star ? `Game ball: ${star.name}, ${teamOf(m.teams[star.team]).name} ${star.pos}. ${star.text}.` : '', title: mine > theirs ? `${teamOf(m.teams[0]).name} win!` : mine < theirs ? `${teamOf(m.teams[1]).name} win` : 'A tie',
         nextLabel: m.season ? 'Season table' : 'Play again', onExit: () => ctx.exit(),
         onNext: () => m.season ? (match = null, ctx.audio.song(ANTHEM), season()) : begin(R.newMatch({ home: m.teams[0], away: m.teams[1], quarter: m.quarter })),
       }))
@@ -408,11 +425,14 @@ export default {
         for (let i = 0; i < 5; i++) if (ctx.input.pressed('t' + i)) held = { i, t: 0, down: () => ctx.input.down('t' + i) }
         const finger = !held && ctx.input.touches.find(t => t.fresh)
         if (finger) {
-          let best = null, near = 56
+          let best = null, near = 60
           TARGETS.forEach((pi, i) => {
-            const at = screenOf(p.players[pi], 1.3)
-            const d = Math.hypot(at.x - finger.x, at.y - finger.y)
-            if (d < near) { near = d; best = i }
+            // the man himself or the letter over his head
+            for (const high of [1.3, 3]) {
+              const at = screenOf(p.players[pi], high)
+              const d = Math.hypot(at.x - finger.x, Math.max(50, at.y) - finger.y)
+              if (d < near) { near = d; best = i }
+            }
           })
           if (best != null) held = { i: best, t: 0, down: () => !finger.up && ctx.input.touches.includes(finger) }
         }
@@ -430,9 +450,14 @@ export default {
       const dir = camDir()
       let input = null
       if (p.control) {
-        const ax = i.axis('moveX'), ay = i.axis('moveY')
-        input = { mx: ax * dir, my: -ay * dir, sprint: i.down('sprint'), juke: i.pressed('juke'), arm: i.pressed('arm'), dive: i.pressed('dive'), away: i.pressed('away'), manual: p.manual }
-        if (Math.hypot(ax, ay) > 0.12) p.manual = true
+        let ax = i.axis('moveX'), ay = i.axis('moveY')
+        const pushed = Math.hypot(ax, ay) > 0.12
+        // A new man under control starts by doing his job. A thumb still on the stick from the throw doesn't drag the receiver off his route.
+        if (p.control !== p.lastControl) { p.manual = false; p.stickLock = pushed && !!p.ball.flight && p.user === 'off'; p.lastControl = p.control }
+        if (p.stickLock && (!pushed || !p.ball.flight)) p.stickLock = false
+        if (p.stickLock) ax = ay = 0
+        else if (pushed) p.manual = true
+        input = { mx: ax * dir, my: -ay * dir, sprint: i.down('sprint'), juke: i.pressed('juke'), arm: i.pressed('arm'), dive: i.pressed('dive'), away: i.pressed('away'), grab: i.pressed('grab'), manual: p.manual }
         if (i.pressed('change')) { p.switchDefender(); p.manual = false; click() }
         if (p.user === 'off' && offCall && offCall.type === 'pass' && p.kind === 'scrimmage') throwInput(input)
       }
@@ -444,6 +469,7 @@ export default {
         else if (ev.type === 'catch') { sound.catch(); excite = Math.max(excite, ev.kick ? 0.4 : ev.yards > 15 ? 0.8 : 0.45) }
         else if (ev.type === 'interception') { sound.catch(); excite = 1; hud.banner('Picked off!') }
         else if (ev.type === 'tackle') sound.thud(false)
+        else if (ev.type === 'swat') { sound.catch(); excite = Math.max(excite, p.user === 'def' ? 0.7 : 0.3) }
         else if (ev.type === 'bighit') { sound.thud(true); ctx.input.rumble(0.8, 120); shake = 0.35 }
         else if (ev.type === 'broken') { excite = Math.max(excite, 0.6); sound.snap() }
         else if (ev.type === 'juke' || ev.type === 'dive') ctx.audio.play('whoosh', { volume: 0.4, rate: 1.6 })
@@ -463,6 +489,9 @@ export default {
       return offCall.type === 'pass' && !p.thrown && holder === p.players[0] && holder.y < p.los + 0.3 ? 'pass' : 'run'
     }
     function use(name) { if (ctx.input.set !== controls.sets[name]) ctx.setControls(name) }
+    // While the quarterback is looking, the stick keeps to its corner so that a tap on a receiver on the left is a throw, not a steer.
+    const stage = ctx.ui.parentElement
+    const narrow = () => { if (stage) stage.classList.toggle('cy-pass', ctx.input.set === controls.sets.pass) }
 
     /** Buttons that keep their place but change their name with the moment, so a thumb on the stick isn't lost. */
     function relabel() {
@@ -580,6 +609,8 @@ export default {
             const x = Math.max(16, Math.min(view.w - 16, at.x)), y = Math.max(50, at.y)
             el.style.transform = `translate(${x}px, ${y}px)`
             el.classList.toggle('hot', !!held && held.i === i)
+            const gap = p.live ? p.openness(p.players[TARGETS[i]]) : 3
+            el.classList.toggle('open', gap > 4.2); el.classList.toggle('tight', gap < 2.3)
           })
         }
         if (flight) {
@@ -590,7 +621,7 @@ export default {
         }
         arrow.visible = state === 'kick' && kick.team === 0
         if (arrow.visible) { arrow.position.set(0, 0.3, -(kick.ball - 6)); arrow.rotation.y = -kick.aim * 0.3 }
-        relabel()
+        relabel(); narrow()
         hud.update(state === 'over' || state === 'menu' ? null : match)
         stadium.update(dt, look.z, excite, time)
         renderer.render(scene, camera)
@@ -600,9 +631,12 @@ export default {
       pause() { sound.quiet() },
       // For the quality gate: "play" only while there is something to press.
       gate: { phase: () => state === 'over' ? 'over' : state === 'presnap' || state === 'live' || state === 'kick' && kick.team === 0 ? 'play' : 'menu' },
+      // For tests: the live state, to read and to set up a situation.
+      peek: () => ({ state, match, play, kick, offCall, defCall }),
       pauseItems: () => match && state !== 'over' ? [{ label: 'Leave this game (progress is kept)', run() { title() } }] : [],
       destroy() {
         close()
+        if (stage) stage.classList.remove('cy-pass')
         sound.destroy()
         squads.dispose(); stadium.dispose()
         football.geometry.dispose(); football.material.dispose(); ring.geometry.dispose(); ring.material.dispose(); target.material.dispose(); arrow.geometry.dispose(); arrow.material.dispose()
