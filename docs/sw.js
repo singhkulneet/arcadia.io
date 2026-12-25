@@ -1,6 +1,6 @@
 // Keeps the whole app on the device. The page is one file, so an update is all or nothing:
 // a new version downloads in the background and is used the next time the app opens.
-const CACHE = 'arcadia-98c85b2d4d7a'
+const CACHE = 'arcadia-ceab1b5217f4'
 const FILES = ["./","./icon-180.png","./icon-192.png","./icon-512.png","./manifest.webmanifest"]
 
 self.addEventListener('install', e => {
