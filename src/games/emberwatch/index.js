@@ -201,6 +201,7 @@ export default {
       const final = watch, ended = won && map === MAPS[MAPS.length - 1]
       const result = () => show(s => {
         el('h1', '', s, ended ? 'SUNRISE' : won ? 'THE HEARTH HOLDS' : 'THE FIRE IS OUT')
+        if (ended) el('p', '', s, 'All nine hearths are alight and the Long Night is over. The fires still want watching: every map can be held again on Hard and Brutal, or for as long as you can stand in endless waves.')
         el('p', '', s, won ? `${map.name} held through ${final.cleared} waves with ${final.warmth} of ${final.maxWarmth} warmth left.` : `The Rime broke through on wave ${final.wave} of ${final.endless ? 'the endless night' : final.total}. ${tipFor(final)}`)
         if (won) el('p', '', s, `<b style="font-size:30px;color:#ffd27a">${starText(stars)}</b>`)
         const top = [...final.towers].sort((a, b) => b.kills - a.kills)[0]
