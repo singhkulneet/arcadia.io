@@ -36,7 +36,7 @@ export function createHud(root) {
   }
 
   return {
-    setTrack(track) { setTrack(track); msgT = 0; text('msg', ''); radioT = 0; n.radio.className = 'na-radio'; },
+    setTrack(track) { setTrack(track); msgT = 0; text('msg', ''); radioT = 0; n.radio.className = 'na-radio'; last.low = false; n.pos.style.color = ''; },
     radio(name, line, color) {
       radioT = 2.8; text('radioName', name); text('radioText', line);
       n.radio.style.setProperty('--c', '#' + color.toString(16).padStart(6, '0'));
@@ -67,6 +67,8 @@ export function createHud(root) {
       text('lap', race.type === 'knockout' ? `Last place out in ${Math.max(0, Math.ceil(race.knockIn))}s` : race.type === 'pursuit' ? `Escape ${Math.max(0, Math.ceil((race.laps * race.track.length - p.prog) / 100) / 10).toFixed(1)} km` : `Lap ${Math.min(laps, Math.max(1, Math.floor(p.prog / race.track.length) + 1))}/${laps}`);
       if (race.type === 'drift') text('pos', `${race.drift.score.toLocaleString('en')} / ${race.target.toLocaleString('en')}`);
       else if (race.type === 'pursuit') text('pos', 'HEAT ' + '★'.repeat(race.heat) + '☆'.repeat(Math.max(0, race.heatMax - race.heat)));
+      else if (race.type === 'trap') text('pos', `${race.trapScore.toLocaleString('en')} / ${race.target.toLocaleString('en')}`);
+      else if (race.type === 'dash') { text('pos', race.clock.toFixed(1) + ' s'); const low = race.clock < 6 && race.time > 0; if (last.low !== low) { last.low = low; n.pos.style.color = low ? '#ff5a5a' : ''; } }
       else if (race.type === 'trial') text('pos', race.ghostTime ? 'Ghost ' + fmtTime(race.ghostTime) : 'Set a lap');
       else text('pos', `${position(race)} / ${race.rivals.length + 1}`);
       const integ = race.type === 'pursuit';

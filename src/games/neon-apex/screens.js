@@ -6,7 +6,7 @@ import { GHOST_MAX } from './ghost.js';
 
 const ordinal = n => n + (['st', 'nd', 'rd'][n - 1] || 'th');
 const targetOf = (e, d) => Math.round(((e.target || 0) * d.mix(DIFFICULTIES).targetScale) / 100) * 100;
-const TYPE = { trial: 'Time trial', circuit: 'Circuit race', duel: 'Boss duel', drift: 'Drift challenge', pursuit: 'Police escape', knockout: 'Knockout' };
+const TYPE = { trial: 'Time trial', circuit: 'Circuit race', duel: 'Boss duel', drift: 'Drift challenge', pursuit: 'Police escape', knockout: 'Knockout', trap: 'Speed trap', dash: 'Checkpoint dash' };
 const trackName = id => TRACKS.find(t => t.id === id).name;
 const css = n => '#' + n.toString(16).padStart(6, '0');
 
@@ -87,7 +87,8 @@ export function settle(save, event, result, difficulty) {
 
 // app: { ui, save(), commit(), start(event), exit(), preview(carId), click(name), difficulty }
 export function createScreens(app) {
-  let box = null, quickItems = true;
+  let box = null, quickItems = true, quickMode = 0;
+  const MODES = [['circuit', 'Circuit', 'Five rivals, two laps'], ['trap', 'Speed trap', 'Total speed through four cameras'], ['dash', 'Checkpoint dash', 'Beat the clock through traffic']];
 
   function clear() { if (box) box.remove(); box = null; }
 
@@ -195,7 +196,7 @@ export function createScreens(app) {
       next >= 0 && { label: 'Race next: ' + EVENTS[next].name, sub: `${TYPE[EVENTS[next].type]} · ${trackName(EVENTS[next].track)}`, cls: 'go', run: () => brief(EVENTS[next], hub) },
       { grid: [
         { label: 'Career', sub: `${Object.keys(s.done).length} of ${EVENTS.length} events won`, run: career },
-        { label: 'Quick race', sub: 'Any track, five rivals', run: quick },
+        { label: 'Quick race', sub: 'Race, speed trap or dash', run: quick },
         { label: 'Cups', sub: 'Three races, one table', run: cups },
         { label: 'Time trial', sub: 'Race your own ghost', run: trials },
         { label: 'Garage', sub: ownedStats(s).name, run: () => garage(s.car) },
@@ -243,6 +244,8 @@ export function createScreens(app) {
       : e.type === 'drift' ? `Bank ${targetOf(e, app.difficulty).toLocaleString('en')} drift points in ${e.laps} lap. Hold Drift while turning. Hitting a wall loses the current chain.`
       : e.type === 'pursuit' ? 'Get clear of the police. The longer it runs the more they send: more cars, then roadblocks, then spike strips. Every roadblock has a gap. Ram them while boosting to wreck them.'
       : e.type === 'duel' ? `One on one, ${e.laps} laps. Win it.`
+      : e.type === 'trap' ? `Four speed cameras a lap, ${e.laps} laps. Your speed through each is added up: reach ${targetOf(e, app.difficulty).toLocaleString('en')} km/h in total. Save your nitro for the cameras.`
+      : e.type === 'dash' ? `${e.laps} laps against the clock. Every checkpoint adds time. Run out and it is over, so mind the traffic.`
       : `${e.laps} laps. ${app.difficulty.id === 'fun' ? 'Finish in the top three.' : 'Only first place counts.'}`;
     show([
       `<h1>${e.name}</h1><p>${TYPE[e.type]} · ${trackName(e.track)}</p>`,
@@ -266,14 +269,16 @@ export function createScreens(app) {
   }
 
   function quick() {
-    const s = app.save();
+    const s = app.save(), [type, label, what] = MODES[quickMode];
+    const done = Object.keys(s.done).length, level = done >= 14 ? 3 : done >= 8 ? 2 : done >= 4 ? 1 : 0;
     show(['<h1>QUICK RACE</h1>',
-      { label: 'Items: ' + (quickItems ? 'On' : 'Off'), key: 'items', sub: quickItems ? 'Pickups on the road' : 'Pure racing', run: () => { quickItems = !quickItems; quick(); } },
-      ...TRACKS.map(t => {
-      const done = Object.keys(s.done).length, level = done >= 8 ? 2 : done >= 4 ? 1 : 0;
-      return { label: t.name, sub: s.best[t.id] ? 'Best lap ' + fmtTime(s.best[t.id]) : 'No lap time yet',
-        run: () => app.start({ id: 'q-' + t.id, quick: true, items: quickItems, type: 'circuit', track: t.id, laps: 2, level, cash: 1500 + level * 1000, name: t.name }) };
-    })], hub);
+      { row: [
+        { label: 'Mode: ' + label, key: 'mode', sub: what, run: () => { quickMode = (quickMode + 1) % MODES.length; quick(); } },
+        type === 'circuit' && { label: 'Items: ' + (quickItems ? 'On' : 'Off'), key: 'items', sub: quickItems ? 'Pickups on the road' : 'Pure racing', run: () => { quickItems = !quickItems; quick(); } }
+      ] },
+      ...TRACKS.map(t => ({ label: t.name, sub: s.best[t.id] ? 'Best lap ' + fmtTime(s.best[t.id]) : 'No lap time yet',
+        run: () => app.start({ id: `q-${type}-${t.id}`, quick: true, items: quickItems, type, track: t.id, laps: 2, level, cash: 1500 + level * 1000, target: [1900, 2200, 2500, 2800][level], name: type === 'circuit' ? t.name : `${label}: ${t.name}` }) }))
+    ], hub);
   }
 
   function garage(id) {
@@ -315,12 +320,12 @@ export function createScreens(app) {
     const title = event.type === 'trial' ? 'TIME TRIAL' : result.win ? (result.reason === 'Escaped' ? 'ESCAPED' : 'YOU WIN') : result.reason === 'Busted' ? 'BUSTED' : 'NOT THIS TIME';
     show([
       `<h1>${title}</h1><p>${event.name}</p>`,
-      `<p>${event.type === 'trial' ? `Three laps ${fmtTime(result.time)} · best lap ${fmtTime(result.bestLap)}` : event.type === 'drift' ? `Drift score ${result.score.toLocaleString('en')} of ${targetOf(event, app.difficulty).toLocaleString('en')}` : event.type === 'pursuit' ? `Time ${fmtTime(result.time)}` : event.type === 'knockout' ? `Lasted ${fmtTime(result.time)}` : `Place ${result.place} · Time ${fmtTime(result.time)}`}</p>`,
+      `<p>${event.type === 'trial' ? `Three laps ${fmtTime(result.time)} · best lap ${fmtTime(result.bestLap)}` : event.type === 'drift' ? `Drift score ${result.score.toLocaleString('en')} of ${targetOf(event, app.difficulty).toLocaleString('en')}` : event.type === 'trap' ? `Total ${result.score.toLocaleString('en')} of ${targetOf(event, app.difficulty).toLocaleString('en')} km/h` : event.type === 'dash' ? (result.win ? `Home with ${result.clock.toFixed(1)} s to spare` : 'The clock ran out') : event.type === 'pursuit' ? `Time ${fmtTime(result.time)}` : event.type === 'knockout' ? `Lasted ${fmtTime(result.time)}` : `Place ${result.place} · Time ${fmtTime(result.time)}`}</p>`,
       result.table && result.table.length > 1 && event.type !== 'knockout' && `<p class="na-order">${result.table.map((r, i) => `<span class="${r.name === 'You' ? 'me' : ''}">${i + 1} ${r.name.split(' ').pop()}${i ? (r.gap !== null ? ` +${r.gap.toFixed(1)}s` : ` +${r.behind} m`) : ''}</span>`).join(' ')}</p>`,
       result.style > 0 && `<p>Style ${result.style.toLocaleString('en')}${result.takedowns ? ` · ${result.takedowns} takedown${result.takedowns > 1 ? 's' : ''}` : ''}</p>`,
       `<p class="na-cash">+$${pay.toLocaleString('en')}${result.rep ? ` · +${result.rep} rep` : ''}${result.grudge ? ` · grudge settled with ${result.grudge}` : ''}${result.rank ? ` · NEW RANK: ${result.rank.toUpperCase()}` : ''}</p>`,
       result.win && !event.quick && next && { label: 'Next: ' + next.name, cls: 'go', run: () => brief(next, hub) },
-      result.win && !event.quick && !next && `<h2>The Apex is yours. ${CITY} knows your name.</h2>`,
+      result.win && !event.quick && !next && `<h2>The Apex is yours, and ${CITY} stays open. Every crew in town owes you a race.</h2>`,
       { label: result.win ? 'Race again' : 'Retry', cls: result.win ? '' : 'go', run: retry },
       { label: 'Garage', run: () => garage(app.save().car) },
       { label: 'Home', run: hub }

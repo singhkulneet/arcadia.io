@@ -1,6 +1,6 @@
 // WebGL2 renderer: wet-road reflections, bloom, glow sprites, rain and particles.
 import { M4, hex, clamp } from './core.js';
-import { SETTINGS } from './data.js';
+import { settingOf } from './data.js';
 import { STRIDE } from './mesh.js';
 
 const VS = `#version 300 es
@@ -555,7 +555,7 @@ export function createView(canvas) {
 }
 
 export function themeOf(def) {
-  const s = SETTINGS[def.setting] || SETTINGS.rain;
+  const s = settingOf(def);
   const len = Math.hypot(...s.sunDir);
   return { top: hex(s.sky[0]), fog: hex(s.fog), accent: hex(s.accent), sun: hex(s.sunCol), amb: hex(s.amb), sunDir: s.sunDir.map(v => v / len),
     day: s.day, scape: s.scape, wet: s.wet, rain: s.rain, snow: s.snow, fogK: s.fogK, cut: s.cut, bloom: s.bloom, half: def.width };

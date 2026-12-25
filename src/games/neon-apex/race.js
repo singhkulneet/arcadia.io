@@ -143,7 +143,9 @@ export function makeRace(event, diffId, playerStats, opts) {
   const tiers = [['kestrel', 'kestrel', 'mako'], ['mako', 'lumen', 'kestrel'], ['lumen', 'vanta', 'mako'], ['vanta', 'vanta', 'lumen']][event.level];
   for (let k = 0; k < rivalCount; k++) {
     const boss = event.type === 'duel';
-    const id = boss ? crew.car : tiers[k % tiers.length];
+    // A named field can include the crew bosses, in their own cars and colours.
+    const guest = !boss && CREWS.find(c => c.boss === names[k]);
+    const id = boss ? crew.car : guest ? guest.car : tiers[k % tiers.length];
     const me = (!boss && ROSTER[names[k]]) || {};
     const stats = carStats(id, { engine: Math.min(3, event.level), tyres: Math.min(3, event.level), nitro: event.level });
     stats.speed *= me.straight || 1; stats.turn *= me.corner || 1;
@@ -154,7 +156,7 @@ export function makeRace(event, diffId, playerStats, opts) {
     const g = grid(k);
     const car = makeCar(track, stats, g.s, g.lat, {
       name: boss ? crew.boss : names[k], kind: 'rival',
-      paint: boss ? crew.color : me.paint ?? PAINTS[(k + 1) % PAINTS.length], glow: crew.color,
+      paint: boss ? crew.color : guest ? guest.color : me.paint ?? PAINTS[(k + 1) % PAINTS.length], glow: guest ? guest.color : crew.color,
       laneBias: (rand() - 0.5) * 3, pace: boss ? (diff.id === 'fun' ? 0.975 : 1.03) : 0.975 + (rivalCount - k) * 0.012 + rand() * (me.steady ? 0.004 : 0.02), mass: me.aggro ? 1.12 : 1,
       keen: me.keen ?? rand(), me, errIn: 6 + rand() * 20, wide: 0, grudge: !boss && names[k] === opts.nemesis
     });
@@ -179,7 +181,7 @@ export function makeRace(event, diffId, playerStats, opts) {
     race.heatMax = Math.min(5, diff.heatMax + (event.level || 0));
   }
   // Civilian traffic keeps to its lane; skimming past it refills nitro.
-  const trafficCount = { pursuit: 14, duel: 9, circuit: diff.id === 'fun' ? 5 : 8 }[event.type] || 0;
+  const trafficCount = { pursuit: 14, duel: 9, trap: 7, dash: 12, circuit: diff.id === 'fun' ? 5 : 8 }[event.type] || 0;
   const civ = { speed: 30, accel: 8, turn: 1.6, grip: 9, nitro: 1, body: { len: 4.3, wid: 1.9, roof: 1.55, nose: 0.85, tail: 1.05, spoiler: 0, cab: -0.2 } };
   for (let k = 0; k < trafficCount; k++) {
     const s = 160 + (k / trafficCount) * (track.length - 220) + rand() * 30;
@@ -192,7 +194,65 @@ export function makeRace(event, diffId, playerStats, opts) {
   race.items = (event.type === 'circuit' || event.type === 'knockout') && event.items !== false;
   race.pods = race.items ? placePods(track, race.features) : [];
   race.mines = []; race.drones = []; race.pulses = [];
+  if (event.type === 'trap' || event.type === 'dash') placeGates(race, playerStats);
   return race;
+}
+
+// Speed cameras sit on the four straightest stretches; checkpoints are spread evenly round the lap.
+function placeGates(race, stats) {
+  const { track, event, diff } = race, n = track.count;
+  let at = [];
+  if (event.type === 'trap') {
+    const order = [];
+    for (let i = 20; i < n - 20; i += 4) { let worst = 0; for (let k = -25; k <= 4; k++) worst = Math.max(worst, Math.abs(track.pts[(i + k + n) % n].k)); order.push({ s: track.pts[i].s, worst }); }
+    order.sort((a, b) => a.worst - b.worst);
+    for (const c of order) { if (at.length < 4 && !at.some(s => Math.min(Math.abs(s - c.s), track.length - Math.abs(s - c.s)) < track.length / 7)) at.push(c.s); }
+  } else for (let k = 0; k < 5; k++) at.push(track.length * (k + 0.6) / 5);
+  at.sort((a, b) => a - b);
+  race.gates = at.map(s => { const a = track.at(s, -track.half + 0.5), b = track.at(s, track.half - 0.5); return { s, ax: a.x, az: a.z, bx: b.x, bz: b.z, y: a.y }; });
+  race.gate = 0;                 // how many gates the player has been through
+  race.trapScore = 0;
+  // The clock allows a pace that the cars of this level can hold, more generously on the gentle settings.
+  const [id, up] = REF[event.level || 0];
+  race.pace = paceOf(track, carStats(id, up)) * 0.96 / diff.clock;
+  race.clock = 8 + gateProg(race, 0) / race.pace;
+}
+// The lap speed a steady driver holds in a car typical of each event level, allowing for braking into bends
+// and pulling out of them. Twisty courses come out slower, so the checkpoint clock suits every course.
+const REF = [['kestrel', {}], ['mako', { engine: 1, tyres: 1 }], ['lumen', { engine: 2, tyres: 2 }], ['vanta', { engine: 2, tyres: 2 }]];
+export function paceOf(track, stats) {
+  const n = track.count, v = new Float32Array(n);
+  for (let i = 0; i < n; i++) v[i] = Math.min(stats.speed, (stats.turn * 0.8) / (Math.abs(track.pts[i].k) + 1e-5));
+  for (let pass = 0; pass < 2; pass++) for (let i = n - 1; i >= 0; i--) { const next = v[(i + 1) % n]; v[i] = Math.min(v[i], Math.sqrt(next * next + 2 * 24 * track.ds)); }
+  for (let pass = 0; pass < 2; pass++) for (let i = 0; i < n; i++) { const prev = v[(i + n - 1) % n]; v[i] = Math.min(v[i], Math.sqrt(prev * prev + 2 * stats.accel * 0.45 * track.ds)); }
+  let time = 0;
+  for (let i = 0; i < n; i++) time += track.ds / v[i];
+  return track.length / time;
+}
+// How far the player must have driven to reach gate number k, counting on through the laps.
+function gateProg(race, k) {
+  const n = race.gates.length;
+  return Math.floor(k / n) * race.track.length + race.gates[k % n].s;
+}
+function stepGates(race, dt) {
+  const p = race.player, total = Math.ceil(race.laps) * race.gates.length;
+  if (race.type === 'dash') {
+    race.clock -= dt;
+    if (race.clock <= 0) { race.clock = 0; endRace(race, false, 'Out of time'); return; }
+  }
+  while (race.gate < total && p.prog >= gateProg(race, race.gate)) {
+    race.gate++;
+    if (race.type === 'trap') {
+      const kmh = Math.round(Math.abs(p.speed) * 3.6);
+      race.trapScore += kmh; addStyle(race, kmh > 250 ? 150 : 50);
+      race.events.push({ type: 'camera', kmh });
+    } else {
+      const next = race.gate < total ? gateProg(race, race.gate) : race.laps * race.track.length;
+      const more = (next - gateProg(race, race.gate - 1)) / race.pace;
+      race.clock += more;
+      race.events.push({ type: 'gate', more });
+    }
+  }
 }
 
 // Three kinds of ramp on the straighter stretches, and boost pads between them.
@@ -491,7 +551,7 @@ function endRace(race, win, reason) {
   // The same order with gaps to the winner, for the results screen.
   const field = [race.player, ...race.rivals].sort((a, b) => (a.time - b.time) || (b.prog - a.prog));
   const table = field.map(c => ({ name: c.name, gap: c.finished ? c.time - field[0].time : null, behind: Math.max(0, Math.round(field[0].prog - c.prog)) }));
-  race.result = { win, reason, order, table, place: position(race), time: race.time, score: Math.round(race.drift.score + race.drift.chain * race.drift.mult), bestLap: race.bestLap, style: race.style, takedowns: race.takedowns };
+  race.result = { win, reason, order, table, place: position(race), time: race.time, score: race.type === 'trap' ? race.trapScore : Math.round(race.drift.score + race.drift.chain * race.drift.mult), clock: race.clock, bestLap: race.bestLap, style: race.style, takedowns: race.takedowns };
   race.events.push({ type: win ? 'win' : 'lose', reason });
 }
 
@@ -618,7 +678,9 @@ export function stepRace(race, input, dt) {
       if (dr.hold <= 0 && dr.chain > 0) { const pts = Math.round(dr.chain * dr.mult); dr.score += pts; dr.chain = 0; dr.mult = 1; race.events.push({ type: 'bank', pts }); }
     }
 
-    if (race.type === 'knockout') knockout(race, dt);
+    if (race.gates) stepGates(race, dt);
+    if (race.over) { /* the clock ran out */ }
+    else if (race.type === 'knockout') knockout(race, dt);
     else if (race.type === 'pursuit') {
       stepHeat(race, dt);
       for (const b of race.blocks) b.ramCool = Math.max(0, (b.ramCool || 0) - dt);
@@ -628,6 +690,8 @@ export function stepRace(race, input, dt) {
       else if (p.finished) endRace(race, true, 'Escaped');
     } else if (p.finished) {
       if (race.type === 'trial') endRace(race, true, 'Time trial');
+      else if (race.type === 'trap') endRace(race, race.trapScore >= race.target, 'Run complete');
+      else if (race.type === 'dash') endRace(race, true, 'In time');
       else if (race.type === 'drift') {
         race.drift.score += Math.round(race.drift.chain * race.drift.mult); race.drift.chain = 0; race.drift.mult = 1;
         endRace(race, race.drift.score >= race.target, 'Run complete');

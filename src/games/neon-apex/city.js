@@ -1,7 +1,7 @@
 // Builds Vesper Harbor around a track: road, barriers, towers, signs, lamps. Reusable city code.
 import { Mesh, MAT } from './mesh.js';
 import { rng, hex } from './core.js';
-import { SETTINGS } from './data.js';
+import { settingOf } from './data.js';
 import { palm, pine, leafy, boulder, cactus, mesa, windmill, prism } from './scenery.js';
 
 const CHUNK = 40;
@@ -26,7 +26,7 @@ export function buildCity(track, opts = {}) {
   const tunnel = findTunnel(track, features);
   const inTunnel = (i, pad = 0) => !!tunnel && i >= tunnel.from - pad && i <= tunnel.to + pad;
   const def = track.def, rand = rng(def.seed * 7919);
-  const kind = def.setting || 'rain', set = SETTINGS[kind], night = !set.day, urban = kind === 'rain' || kind === 'sunset' || kind === 'day';
+  const kind = def.setting || 'rain', set = settingOf(def), night = !set.day, urban = kind === 'rain' || kind === 'sunset' || kind === 'day';
   const srgb = v => [((v >> 16) & 255) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255];
   const groundCol = srgb(set.ground), roadCol = srgb(set.road);
   // Barrier faces and caps.

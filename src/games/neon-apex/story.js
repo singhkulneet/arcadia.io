@@ -5,7 +5,9 @@ export const PEOPLE = {
   ines: { name: 'Ines Calder', role: 'your aunt and mechanic', color: 0xff5a8a },
   riptide: { name: 'Marisol "Riptide" Vey', role: 'Tide Runners', color: 0x00e5ff },
   halo: { name: 'Deacon "Halo" Obi', role: 'Copper Saints', color: 0xffaa00 },
-  fang: { name: 'Juno "Fang" Kade', role: 'Glass Vipers', color: 0x39ff14 }
+  fang: { name: 'Juno "Fang" Kade', role: 'Glass Vipers', color: 0x39ff14 },
+  ashby: { name: 'Captain Lorne Ashby', role: 'Harbor Patrol', color: 0x4a7bff },
+  wray: { name: 'Cassius "Null" Wray', role: 'Meridian Port Holdings', color: 0xf2f6ff }
 };
 
 // Short scenes, each shown once: 'pre-<event>' before its briefing, 'win-<event>' after winning it.
@@ -91,6 +93,36 @@ export const SCENES = {
     ['fang', 'I turned in on him. I never closed that road, and I never knew who did. Ask the Patrol who signed the order.'],
     ['ines', 'The Apex is yours, and the garage stays open.'],
     ['ines', 'Kid, he would have hated how you took that corner. And he would have told everyone in the harbor about it.']
+  ],
+  'pre-h1': [
+    ['ines', 'I pulled the Patrol log for that night. The order to close the Pass road was signed by a Captain Lorne Ashby, eleven minutes before the crash.'],
+    ['ines', 'Before, kid. And the same week Meridian Port Holdings made its first offer on this garage. They have wanted the street crews gone for nine years.'],
+    ['ines', 'Ashby\'s cameras log every plate on the causeway. Go and give them something to log. I want him to know that we know.']
+  ],
+  'pre-h2': [
+    ['halo', 'I kept the flag crew\'s book from that night. Times, cars, and the Patrol truck that was parked at the bend before anybody had crashed.'],
+    ['halo', 'A reporter is waiting across the Arcade. The Patrol is closing the district street by street. Get the book through before the last one shuts.']
+  ],
+  'pre-h3': [
+    ['ashby', 'This is Captain Ashby. You are carrying stolen records and driving an unregistered car. Pull over. I will not ask a second time.'],
+    ['riptide', 'Tide Runners are on the causeway, rookie. We cannot stop them, but we can get in the way. Run.'],
+    ['ines', 'He is sending everything he has. Whatever happens out there, do not stop.']
+  ],
+  'pre-h4': [
+    ['fang', 'The story ran this morning. Ashby is suspended and Meridian says it has never heard of him.'],
+    ['halo', 'So tonight the three crews race the Arcade together, with the one who made it possible. No money on it.'],
+    ['riptide', 'No money. But I am still going to beat you.']
+  ],
+  'pre-h5': [
+    ['wray', 'Cassius Wray. Meridian holds the note on your garage, and they have made it simple: one race, the note against your title.'],
+    ['wray', 'They chose the road. Frostline Pass. I am told it means something to you. It means nothing to me, and that is why they hired me.'],
+    ['ines', 'He has never lost a race he was paid for. Then again, he has never raced anybody who was not.']
+  ],
+  'win-h5': [
+    ['wray', 'I had the line into the last bend, and you went where there was no road. I do not know how to drive against that.'],
+    ['wray', 'The note is yours. For what it is worth, that was the first race in years I would have run for nothing.'],
+    ['ines', 'Paid in full. Nobody owns this garage but us.'],
+    ['ines', 'There is a kid outside asking how you take the last bend at the Pass. Go and tell them. That is how this is supposed to work.']
   ]
 };
 
@@ -104,7 +136,8 @@ export const RADIO = {
   },
   'Marisol "Riptide" Vey': { passedYou: ['Tide\'s in.'], youPassed: ['Borrow it. I want it back.'], hit: ['Scratch the paint, pay the price.'], final: ['One lap. Show me.'] },
   'Deacon "Halo" Obi': { passedYou: ['Quiet lines, rookie.'], youPassed: ['Good. Very good.'], hit: ['Loud. Too loud.'], final: ['Last lap. Breathe.'] },
-  'Juno "Fang" Kade': { passedYou: ['Move.'], youPassed: ['No. Not again.'], hit: ['That all you have?'], final: ['This ends now.'] }
+  'Juno "Fang" Kade': { passedYou: ['Move.'], youPassed: ['No. Not again.'], hit: ['That all you have?'], final: ['This ends now.'] },
+  'Cassius "Null" Wray': { passedYou: ['As expected.'], youPassed: ['Interesting.'], hit: ['Noted.'], final: ['Final lap. Nothing personal.'] }
 };
 
 // A regular's own words, by driving style. Anything missing falls back to RADIO.any.

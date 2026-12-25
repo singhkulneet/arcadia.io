@@ -313,3 +313,93 @@ test('a careful driver can escape every chase on Hard, and Brutal is possible', 
     assert.ok(brutal >= 2, `${e.id} on Brutal: ${brutal} of 10`);
   }
 });
+
+// ---- Speed traps, checkpoint dashes and the last chapter ----
+import { CREWS } from '../src/games/neon-apex/data.js';
+import progress from '../src/games/neon-apex/progress.js';
+
+test('speed traps: four cameras a lap away from tight bends, and the total is what the cameras saw', () => {
+  for (const t of TRACKS) {
+    let seen = 0, n = 0;
+    const event = { id: 'trap-' + t.id, type: 'trap', track: t.id, laps: 2, level: 0, target: 1000, quick: true };
+    const car = carStats('kestrel'), race = makeRace(event, 'fun', car, { paint: 0, glow: 0, seed: 1 });
+    assert.equal(race.gates.length, 4, t.id);
+    for (const g of race.gates) assert.ok(Math.abs(race.track.pts[Math.floor(g.s / race.track.ds) % race.track.count].k) < 0.012, `${t.id}: a camera in a tight bend`);
+    assert.equal(race.rivals.length, 0);
+    for (let k = 0; k < 60 * 300 && !race.over; k++) {
+      const p = race.player, tr = race.track, ti = tr.pts[(p.idx + Math.round((10 + p.speed * 0.3) / tr.ds)) % tr.count];
+      let top = 99;
+      for (let j = 0; j < 30; j++) { const q = tr.pts[(p.idx + j) % tr.count], v = (car.turn * 0.8) / (Math.abs(q.k) + 1e-5); top = Math.min(top, Math.sqrt(v * v + 48 * j * tr.ds)); }
+      stepRace(race, { steer: clamp(-wrapAngle(Math.atan2(ti.x - p.x, ti.z - p.z) - p.h) * 2.8, -1, 1), throttle: 1, brake: p.speed > top + 3 ? 0.8 : 0, drift: false, nitro: false }, 1 / 60);
+      for (const e of race.events) if (e.type === 'camera') { seen += e.kmh; n++; }
+      race.events.length = 0;
+    }
+    assert.ok(race.over && race.result.win, t.id);
+    assert.equal(n, 8, t.id);
+    assert.equal(race.result.score, seen);
+    assert.ok(seen > 1300 && seen < 2100, `${t.id}: the first car totals ${seen}`);
+  }
+});
+
+test('checkpoint dash: a beginner in a car of the right class gets home on Fun on every course, and a parked car does not', () => {
+  const cars = [['kestrel', {}], ['mako', { engine: 1, tyres: 1 }], ['lumen', { engine: 2, tyres: 2 }], ['vanta', { engine: 2, tyres: 2 }]];
+  for (const t of TRACKS) for (let level = 0; level < 4; level++) {
+    const event = { id: `dash-${t.id}-${level}`, type: 'dash', track: t.id, laps: 2, level, quick: true }, car = carStats(...cars[level]), rand = rng(level + 5);
+    const race = makeRace(event, 'fun', car, { paint: 0, glow: 0, seed: 2 });
+    assert.equal(race.gates.length, 5);
+    let wobble = 0, bonuses = 0;
+    for (let n = 0; n < 60 * 300 && !race.over; n++) {
+      const p = race.player, tr = race.track;
+      if (n % 30 === 0) wobble = (rand() - 0.5) * 0.5;
+      const ti = tr.pts[(p.idx + Math.round((10 + p.speed * 0.3) / tr.ds)) % tr.count];
+      let top = 199;
+      for (let j = 0; j < 30; j++) { const q = tr.pts[(p.idx + j) % tr.count], v = (car.turn * 0.8) / (Math.abs(q.k) + 1e-5); top = Math.min(top, Math.sqrt(v * v + 48 * j * tr.ds)); }
+      stepRace(race, { steer: clamp(-wrapAngle(Math.atan2(ti.x - p.x, ti.z - p.z) - p.h) * 2.8 + wobble, -1, 1), throttle: 1, brake: p.speed > top + 3 ? 0.8 : 0, drift: false, nitro: false }, 1 / 60);
+      for (const e of race.events) if (e.type === 'gate') bonuses++;
+      race.events.length = 0;
+    }
+    assert.ok(race.over && race.result.win, `${t.id} level ${level}: ${race.result && race.result.reason}`);
+    assert.equal(bonuses, 10, t.id);
+    assert.ok(race.result.clock > 5 && race.result.clock < 47, `${t.id} level ${level}: ${race.result.clock.toFixed(1)} s left`);
+  }
+  const race = makeRace({ id: 'dash-idle', type: 'dash', track: 'dock', laps: 2, level: 0, quick: true }, 'fun', carStats('kestrel'), { paint: 0, glow: 0, seed: 2 });
+  for (let n = 0; n < 60 * 60 && !race.over; n++) stepRace(race, { steer: 0, throttle: 0, brake: 1, drift: false, nitro: false }, 1 / 60);
+  assert.equal(race.result.reason, 'Out of time');
+  assert.equal(race.result.win, false);
+});
+
+test('the career holds together: crews, event types, the guest field and the star count', () => {
+  const types = ['circuit', 'duel', 'drift', 'pursuit', 'knockout', 'trap', 'dash'];
+  for (const e of EVENTS) {
+    assert.ok(CREWS.some(c => c.id === e.crew), e.id);
+    assert.ok(types.includes(e.type), e.id);
+    assert.ok(TRACKS.some(t => t.id === e.track), e.id);
+  }
+  assert.equal(new Set(EVENTS.map(e => e.id)).size, EVENTS.length);
+  assert.equal(progress.stars.max, EVENTS.length * 3);
+  for (const c of CREWS) assert.ok(CARS.some(x => x.id === c.car) && EVENTS.some(e => e.crew === c.id && e.type === 'duel'), c.id);
+  const guests = EVENTS.find(e => e.field);
+  const race = makeRace(guests, 'fun', carStats('vanta'), { paint: 0, glow: 0, seed: 1 });
+  assert.deepEqual(race.rivals.map(r => r.name), guests.field);
+  for (const c of CREWS.slice(0, 3)) { const r = race.rivals.find(r => r.name === c.boss); assert.equal(r.paint, c.color); assert.equal(r.stats.id, c.car); }
+});
+
+test('the last chapter can be won on Fun in a strong car', () => {
+  for (const e of EVENTS.filter(e => e.crew === 'port' && e.type !== 'pursuit')) {
+    let wins = 0;
+    for (let seed = 1; seed <= 4; seed++) {
+      const car = carStats('vanta', { engine: 3, tyres: 3, nitro: 3 }), race = makeRace(e, 'fun', car, { paint: 0, glow: 0, seed });
+      for (let n = 0; n < 60 * 400 && !race.over; n++) {
+        const p = race.player, tr = race.track, ti = tr.pts[(p.idx + Math.round((10 + p.speed * 0.3) / tr.ds)) % tr.count];
+        let top = 199;
+        for (let j = 0; j < 30; j++) { const q = tr.pts[(p.idx + j) % tr.count], v = (car.turn * 0.82) / (Math.abs(q.k) + 1e-5); top = Math.min(top, Math.sqrt(v * v + 48 * j * tr.ds)); }
+        const bend = Math.abs(tr.pts[(p.idx + 5) % tr.count].k);
+        stepRace(race, { steer: clamp(-wrapAngle(Math.atan2(ti.x + ti.rx * ti.line - p.x, ti.z + ti.rz * ti.line - p.z) - p.h) * 2.8, -1, 1), throttle: p.speed > top ? 0 : 1, brake: p.speed > top + 3 ? 0.8 : 0,
+          drift: bend > 0.006 && p.speed > 20, nitro: Math.abs(ti.k) < 0.0025 && p.nitro > 0.3, item: !!p.item && n % 120 === 0 }, 1 / 60);
+        race.events.length = 0;
+      }
+      if (race.over && race.result.win) wins++;
+    }
+    assert.ok(wins >= 3, `${e.id}: won ${wins} of 4`);
+  }
+});

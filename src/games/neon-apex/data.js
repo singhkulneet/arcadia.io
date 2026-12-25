@@ -10,7 +10,9 @@ export const CARS = [
   { id: 'lumen', name: 'Sorei Lumen GT', blurb: 'Surgical corners and a long nitro burn.', price: 18000,
     speed: 75, accel: 24, turn: 2.05, grip: 9.6, nitro: 1.25, body: { len: 4.4, wid: 2.0, roof: 1.18, nose: 0.6, tail: 0.88, spoiler: 0.3, cab: -0.15 } },
   { id: 'vanta', name: 'Obsidian Vanta', blurb: 'The fastest thing in the harbor.', price: 36000,
-    speed: 84, accel: 28, turn: 1.95, grip: 9.0, nitro: 1.2, body: { len: 4.6, wid: 2.12, roof: 1.08, nose: 0.52, tail: 0.86, spoiler: 0.34, cab: 0.1 } }
+    speed: 84, accel: 28, turn: 1.95, grip: 9.0, nitro: 1.2, body: { len: 4.6, wid: 2.12, roof: 1.08, nose: 0.52, tail: 0.86, spoiler: 0.34, cab: 0.1 } },
+  { id: 'specter', name: 'Meridian Specter', blurb: 'Built for a works team that never raced it. Nothing here is faster.', price: 60000,
+    speed: 89, accel: 30, turn: 2.02, grip: 9.5, nitro: 1.3, body: { len: 4.75, wid: 2.16, roof: 1.02, nose: 0.48, tail: 0.8, spoiler: 0.24, cab: 0.22 } }
 ];
 
 export const PAINTS = [0x12d6ff, 0xff2a6d, 0xffd319, 0x8cff3a, 0x9b4dff, 0xff7a18, 0xe8eef5, 0x1a1d27];
@@ -46,6 +48,9 @@ export const SETTINGS = {
             wet: 0, rain: 0, snow: 0, day: 1, scape: 2, fogK: 0.95, cut: 0.92, bloom: 0.35 }
 };
 
+// A course can adjust its setting with `look`, for instance the same city on a clear night.
+export const settingOf = def => Object.assign({}, SETTINGS[def.setting] || SETTINGS.rain, def.look);
+
 // Each track: radii around a loop (metres) and matching heights. Star-shaped, so it never crosses itself.
 export const TRACKS = [
   { id: 'dock', name: 'Dockside Loop', setting: 'rain', seed: 11, width: 11,
@@ -65,7 +70,15 @@ export const TRACKS = [
     neon: [0xf4f8ff, 0xd8323c, 0x2a6ad8], tall: 1.3 },
   { id: 'fern', name: 'Fernwood Run', setting: 'forest', seed: 91, width: 11.5,
     r: [320, 340, 280, 240, 300, 360, 300, 230, 270, 350, 310, 260], h: [2, 5, 10, 7, 2, 0, 4, 12, 9, 3, 0, 0],
-    neon: [0xf6f4ea, 0xd8402c, 0xffc436], tall: 0.6 }
+    neon: [0xf6f4ea, 0xd8402c, 0xffc436], tall: 0.6 },
+  { id: 'arcade', name: 'Neon Arcade', setting: 'rain', seed: 107, width: 10.5,
+    look: { rain: 0, wet: 0.32, sky: [0x04051a, 0x2a1a66], fog: 0x1c1446, accent: 0xff4fb0, fogK: 1.25, bloom: 0.95 },
+    r: [250, 205, 265, 190, 255, 200, 275, 215, 240, 190, 265, 210], h: [0, 0, 2, 5, 3, 0, 0, 0, 3, 6, 3, 0],
+    neon: [0xff4fb0, 0x8a5cff, 0x2ee6ff], tall: 1.4 },
+  { id: 'marsh', name: 'Saltmarsh Causeway', setting: 'day', seed: 131, width: 12,
+    look: { sky: [0x33408a, 0xffc4ae], fog: 0xe6b9b4, accent: 0xff9ab0, sunCol: 0xffcfae, sunDir: [0.62, 0.3, -0.5], amb: 0x8f8498, ground: 0x3f8088, fogK: 1.2, bloom: 0.5, cut: 0.88 },
+    r: [470, 480, 440, 370, 410, 480, 450, 350, 390, 470], h: [0, 0, 2, 5, 3, 0, 0, 3, 4, 1],
+    neon: [0xfff0e6, 0xff7a6a, 0x4ab8c8], tall: 0.5 }
 ];
 
 export const ITEMS = {
@@ -82,7 +95,9 @@ export const CREWS = [
   { id: 'saints', name: 'Copper Saints', color: 0xffaa00, boss: 'Deacon "Halo" Obi', car: 'lumen',
     intro: 'You drive loud. The Saints like quiet, clean lines. Show me one.' },
   { id: 'viper', name: 'Glass Vipers', color: 0x39ff14, boss: 'Juno "Fang" Kade', car: 'vanta',
-    intro: 'Nobody has taken the Apex from me. Nobody gets close enough to try.' }
+    intro: 'Nobody has taken the Apex from me. Nobody gets close enough to try.' },
+  { id: 'port', name: 'Meridian Port Holdings', color: 0xf2f6ff, boss: 'Cassius "Null" Wray', car: 'specter',
+    intro: 'This is not personal. It is a contract. I am paid to finish in front of you, and I always have.' }
 ];
 export const DRIVERS = ['Pax', 'Nilo', 'Sable', 'Bram', 'Kiko', 'Orla', 'Tavi', 'Wren', 'Dex', 'Yara'];
 
@@ -103,7 +118,8 @@ export const ROSTER = {
   Yara:  { style: 'Metronome', paint: 0x8cff3a, bio: 'Same lap, every lap, to the tenth. Beat the lap and you beat her.', keen: 0.5, steady: 1, corner: 1.02, straight: 1.004 }
 };
 
-// type: circuit | duel | drift | pursuit | knockout. level scales rival cars.
+// type: circuit | duel | drift | pursuit | knockout | trap (speed cameras) | dash (checkpoints against the clock).
+// level scales rival cars. field names the drivers, for races where it matters who turns up.
 export const EVENTS = [
   { id: 't1', crew: 'tide', type: 'circuit', track: 'fern', laps: 2, level: 0, cash: 2500, name: 'Opening Run', ease: 0.95 },
   { id: 't2', crew: 'tide', type: 'drift', track: 'glass', laps: 1, level: 0, cash: 2500, target: 9000, name: 'Wet Paint' },
@@ -119,16 +135,22 @@ export const EVENTS = [
   { id: 'v2', crew: 'viper', type: 'circuit', track: 'fern', laps: 3, level: 2, cash: 8500, name: 'Furnace' },
   { id: 'k3', crew: 'viper', type: 'knockout', track: 'skyline', laps: 99, level: 2, cash: 12000, name: 'Cold Blood' },
   { id: 'v3', crew: 'viper', type: 'circuit', track: 'skyline', laps: 2, level: 2, cash: 10000, name: 'Above the Clouds' },
-  { id: 'v4', crew: 'viper', type: 'duel', track: 'skyline', laps: 3, level: 3, cash: 25000, name: 'Boss: Fang' }
+  { id: 'v4', crew: 'viper', type: 'duel', track: 'skyline', laps: 3, level: 3, cash: 25000, name: 'Boss: Fang' },
+  { id: 'h1', crew: 'port', type: 'trap', track: 'marsh', laps: 2, level: 3, cash: 12000, target: 2800, name: 'Paper Trail' },
+  { id: 'h2', crew: 'port', type: 'dash', track: 'arcade', laps: 2, level: 3, cash: 13000, name: 'Evidence Run' },
+  { id: 'h3', crew: 'port', type: 'pursuit', track: 'marsh', laps: 2, level: 3, cash: 15000, name: 'Closing the Harbor' },
+  { id: 'h4', crew: 'port', type: 'circuit', track: 'arcade', laps: 3, level: 3, cash: 16000, name: 'Old Scores',
+    field: ['Marisol "Riptide" Vey', 'Deacon "Halo" Obi', 'Juno "Fang" Kade', 'Sable', 'Bram'] },
+  { id: 'h5', crew: 'port', type: 'duel', track: 'skyline', laps: 3, level: 3, cash: 40000, name: 'Boss: Null' }
 ];
 
 // items: how often rivals turn a pickup on you (seconds of hesitation).
-// heat: seconds for a police chase to climb one level, up to heatMax (plus the event's level). gap: metres left open in a roadblock.
+// heat: seconds for a police chase to climb one level, up to heatMax (plus the event's level). gap: metres left open in a roadblock. clock: how generous the checkpoint timer is.
 export const DIFFICULTY = {
   fun:    { id: 'fun',    name: 'Fun',    skill: 0.97, rubberAhead: 0.10, rubberBehind: 0.2, assist: 0.7, wall: 0.15, cash: 1.0, nitroRegen: 0.04, aiNitro: true, block: 0, cops: 2, copSpeed: 0.95, ram: 0.045,
-              rivalPower: 1.015, targetScale: 0.8, knockout: 23, hesitate: 3.5, heat: 18, heatMax: 3, gap: 9.5 },
-  hard:   { id: 'hard',   name: 'Hard',   skill: 1.03, rubberAhead: 0.035, rubberBehind: 0.22, assist: 0.3, wall: 0.55, cash: 1.5, nitroRegen: 0.015, aiNitro: true, block: 0.5, cops: 3, copSpeed: 1.05, ram: 0.09, rivalPower: 1.022, targetScale: 1, knockout: 21, hesitate: 1.8, heat: 14, heatMax: 4, gap: 8 },
-  brutal: { id: 'brutal', name: 'Brutal', skill: 1.12, rubberAhead: 0.0,  rubberBehind: 0.21, assist: 0.0, wall: 1.0, cash: 2.2, nitroRegen: 0.0, aiNitro: true, block: 1.0, cops: 4, copSpeed: 1.10, ram: 0.15, rivalPower: 1.06, targetScale: 1, knockout: 19, hesitate: 0.7, heat: 12, heatMax: 5, gap: 7 }
+              rivalPower: 1.015, targetScale: 0.8, knockout: 23, hesitate: 3.5, heat: 18, heatMax: 3, gap: 9.5, clock: 1.16 },
+  hard:   { id: 'hard',   name: 'Hard',   skill: 1.03, rubberAhead: 0.035, rubberBehind: 0.22, assist: 0.3, wall: 0.55, cash: 1.5, nitroRegen: 0.015, aiNitro: true, block: 0.5, cops: 3, copSpeed: 1.05, ram: 0.09, rivalPower: 1.022, targetScale: 1, knockout: 21, hesitate: 1.8, heat: 14, heatMax: 4, gap: 8, clock: 0.97 },
+  brutal: { id: 'brutal', name: 'Brutal', skill: 1.12, rubberAhead: 0.0,  rubberBehind: 0.21, assist: 0.0, wall: 1.0, cash: 2.2, nitroRegen: 0.0, aiNitro: true, block: 1.0, cops: 4, copSpeed: 1.10, ram: 0.15, rivalPower: 1.06, targetScale: 1, knockout: 19, hesitate: 0.7, heat: 12, heatMax: 5, gap: 7, clock: 0.9 }
 };
 
 export const DIFFICULTIES = [DIFFICULTY.fun, DIFFICULTY.hard, DIFFICULTY.brutal];

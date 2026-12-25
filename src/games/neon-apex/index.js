@@ -244,6 +244,8 @@ function create(ctx) {
       else if (e.type === 'spiked') { hud.message('TYRES HIT', 1.2); ctx.audio.play('explode', { volume: 0.7 }); ctx.input.rumble(0.9, 260); shake = 1; flash = 0.8; }
       else if (e.type === 'heat') { hud.message(`HEAT ${e.level}`, 1.3); ctx.audio.play('power', { volume: 0.5 }); ines('heat', '', true); }
       else if (e.type === 'rejoin') hud.message('POLICE AHEAD', 1.2);
+      else if (e.type === 'camera') { hud.message(`${e.kmh} KM/H`, 0.9); ctx.audio.play(e.kmh > 250 ? 'power' : 'coin', { volume: 0.7 }); flash = Math.max(flash, 0.35); }
+      else if (e.type === 'gate') { hud.message(`+${e.more.toFixed(1)} s`, 0.8); ctx.audio.play('coin'); }
       else if (e.type === 'win') { hud.message('FINISH!', 2.2); ctx.audio.play('win'); sound.quiet(); confetti = 1.6; }
       else if (e.type === 'lose') { hud.message(String(e.reason).toUpperCase(), 2.2); ctx.audio.play('lose'); sound.quiet(); }
     }
@@ -501,6 +503,13 @@ function create(ctx) {
           for (const side of [-0.55, 0.55]) push(t[i] - t[i + 3] * side, t[i + 1], t[i + 2] + t[i + 4] * side, 1, 0.08, 0.14, a, 0.42, false);
         }
         for (const pod of race.pods) if (pod.cool <= 0 && Math.abs(pod.x - cam.eye[0]) + Math.abs(pod.z - cam.eye[2]) < 130) push(pod.x, pod.y + 1.35, pod.z, 1, 0.7, 0.2, 0.28, 2.2, false);
+        // Speed cameras and checkpoints: a pair of light posts, the next one brighter.
+        if (race.gates) race.gates.forEach((g, k) => {
+          if (Math.abs(g.ax - cam.eye[0]) + Math.abs(g.az - cam.eye[2]) > 420) return;
+          const next = k === race.gate % race.gates.length, trap = race.type === 'trap';
+          for (let i = 0; i < 6; i++) for (const [x, z] of [[g.ax, g.az], [g.bx, g.bz]]) push(x, g.y + 0.6 + i * 0.9, z, trap ? 0.35 : 0.3, trap ? 0.7 : 1, trap ? 1 : 0.45, next ? 0.95 : 0.3, next ? 1.2 : 0.8, false);
+          if (next) for (let i = 1; i < 8; i++) push(g.ax + (g.bx - g.ax) * i / 8, g.y + 5.6, g.az + (g.bz - g.az) * i / 8, trap ? 0.35 : 0.3, trap ? 0.7 : 1, trap ? 1 : 0.45, 0.6, 0.6, false);
+        });
         if (race.spikes) for (const k of race.spikes) for (let i = 0; i <= 14; i++) {
           const f = i / 14, on = (i + Math.floor(time * 6)) % 2;
           push(k.ax + (k.bx - k.ax) * f, k.y + 0.25, k.az + (k.bz - k.az) * f, 1, on ? 0.15 : 0.6, 0.1, on ? 0.95 : 0.5, on ? 1.1 : 0.7, false);
