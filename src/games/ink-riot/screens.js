@@ -101,7 +101,7 @@ export class Screens {
 
   help(players) {
     const dev = this.ctx.input.device
-    const extra = ' Flick a direction twice to dash. Fill the purple bar by fighting, then Burst.'
+    const extra = ' Flick a direction twice to dash. Hold down to guard, and guard at the last moment to parry. Down and Hit in the air is a dive. Fill the purple bar by fighting, then Burst.'
     if (dev === 'touch') return (players === 2 ? 'Each player takes one half of the screen: stick to move, Hit, Jump, and Throw.' : 'Stick to move and aim. Hit, Jump twice for a double jump, and Throw your weapon (a flying kick with empty hands).') + extra
     if (dev === 'pad') return 'Stick to move and aim, A jumps, X hits, B throws, LB bursts.' + extra
     return (players === 2 ? 'Player 1: A D move, W jump, F hit, G throw, H burst. Player 2: arrows, comma hits, full stop throws, slash bursts.' : 'A D or arrows move, W or Space jumps, J hits, K throws or kicks, L bursts. Hold up or down to aim.') + extra

@@ -36,6 +36,8 @@ export function think(world, f, dt) {
     decide(world, f, b)
   }
   i.x = b.mx; i.y = b.my
+  // Guard: stand still and hold down for a moment.
+  if (b.guardFor > 0) { b.guardFor -= dt; if (f.grounded) { i.x = 0; i.y = 1; return } }
   if (b.jumpNow) { b.jumpNow = false; press(b, i, 0.22) }
   if (b.attackNow) { i.attack = !f.prev.attack }
   if (b.throwNow) { b.throwNow = false; i.throw = true }
@@ -90,6 +92,9 @@ function decide(world, f, b) {
     }
   }
   const dx = gx - f.x, dy = gy - f.y, ax = Math.abs(dx)
+  // Sees a blow coming and covers up. Better fighters do it more, and so more often in time.
+  const ta = target.attack
+  if (!fetching && !f.boss && f.grounded && ta && ta.t < ta.wind + 0.06 && ax < 150 && Math.abs(dy) < 70 && rng() < s.dodge * 0.55) { b.guardFor = 0.32; return }
   const reach = f.weapon === 'fists' ? 44 * f.size : (w.len + 34) * f.size
   const ranged = !fetching && (w.kind === 'shot' || w.kind === 'boomerang' || w.kind === 'bomb')
   if (f.boss && f.grounded && ax < 240 && Math.abs(dy) < 90 && rng() < s.aggro * 0.07) b.jumpNow = true

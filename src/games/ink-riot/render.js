@@ -344,8 +344,23 @@ export class Renderer {
         this.burst(e.x, e.y, 46, e.color, 800); this.splat(e.x, e.y, e.color, 26); this.text(e.x, e.y - 90, 'INK BURST!', e.color, 46)
         if (!still) { this.shake = 18; this.flash = 0.14 }
         break
+      case 'guard': this.spark({ kind: 'ring', x: e.x, y: e.y, vx: 0, vy: 0, g: 0, life: 0.16, r: 30, color: '#ffffff' }); this.burst(e.x, e.y, 4, '#ffffff', 200, 'line'); break
+      case 'parry':
+        this.spark({ kind: 'star', x: e.x, y: e.y, vx: 0, vy: 0, g: 0, life: 0.18, r: 54, color: '#fff6c8' }); this.spark({ kind: 'ring', x: e.x, y: e.y, vx: 0, vy: 0, g: 0, life: 0.3, r: 80, color: e.color })
+        this.burst(e.x, e.y, 10, '#fff6c8', 380, 'line'); this.text(e.x, e.y - 50, 'Parry!', '#fff6c8', 30)
+        if (!still) this.flash = 0.06
+        break
+      case 'guardbreak': this.burst(e.x, e.y, 14, '#ffffff', 320, 'scrap'); this.text(e.x, e.y - 50, 'Guard broken!', '#ff6b5e', 26); break
+      case 'crunch':
+        this.burst(e.x, e.y, 14, e.color, 380); this.burst(e.x, e.y, 8, 'rgba(255,255,255,.6)', 220, 'smoke', { g: -40, drag: 3 })
+        this.spark({ kind: 'star', x: e.x, y: e.y, vx: 0, vy: 0, g: 0, life: 0.16, r: 50, color: '#ffffff' }); this.splat(e.x, e.y, e.color, 14)
+        this.text(e.x, e.y - 40, 'Crunch! ' + Math.max(1, Math.round(e.dmg)), '#ffd23f', 26)
+        if (!still) this.shake = Math.max(this.shake, 12)
+        break
+      case 'bowl': this.text(e.x, e.y - 60, 'Strike!', '#8ee6ff', 28); this.spark({ kind: 'ring', x: e.x, y: e.y, vx: 0, vy: 0, g: 0, life: 0.25, r: 60, color: '#8ee6ff' }); break
+      case 'dive': this.spark({ kind: 'ring', x: e.x, y: e.y, vx: 0, vy: 0, g: 0, life: 0.22, r: 40, color: e.color }); break
       case 'slam':
-        this.spark({ kind: 'ring', x: e.x, y: e.y, vx: 0, vy: 0, g: 0, life: 0.35, r: 175, color: '#ffffff' })
+        this.spark({ kind: 'ring', x: e.x, y: e.y, vx: 0, vy: 0, g: 0, life: 0.35, r: (e.r || 165) + 10, color: '#ffffff' })
         this.burst(e.x, e.y, 22, 'rgba(255,255,255,.55)', 380, 'smoke', { g: -40, drag: 3 }); if (!still) this.shake = 14
         break
       case 'dash': for (let i = 0; i < 9; i++) this.spark({ kind: 'line', x: e.x - e.dir * this.rng() * 30, y: e.y + (this.rng() - 0.5) * 66, vx: -e.dir * (420 + this.rng() * 500), vy: 0, g: 0, life: 0.22, r: 3, color: e.color }); break
@@ -558,7 +573,7 @@ export class Renderer {
 
     // Swing trail.
     const a = f.attack
-    if (a && a.name !== 'kick' && WEAPONS[a.name].kind === 'melee' && a.t >= a.wind && a.t < a.wind + a.active + 0.07) {
+    if (a && a.name !== 'kick' && a.name !== 'dive' && WEAPONS[a.name].kind === 'melee' && a.t >= a.wind && a.t < a.wind + a.active + 0.07) {
       const w = WEAPONS[a.name], sh = P[NECK]
       const k = clamp((a.t - a.wind) / a.active, 0, 1), from = w.from + a.angle * 0.8, to = lerp(w.from, w.to, k) + a.angle * 0.8
       if (w.len) {
@@ -571,6 +586,7 @@ export class Renderer {
     }
     if (a && a.name === 'kick' && a.t >= a.wind && a.t < a.wind + a.active) for (let i = 0; i < 3; i++) line(g, [P[HIP].x - f.facing * (20 + i * 8), P[HIP].y - 14 + i * 13, P[HIP].x - f.facing * (58 + i * 10), P[HIP].y - 12 + i * 13], 'rgba(255,255,255,.45)', 3)
 
+    if (a && a.name === 'dive' && a.t >= a.wind) for (let i = -1; i <= 1; i++) line(g, [P[HIP].x + i * 11 * s, P[HIP].y - 30 * s, P[HIP].x + i * 14 * s, P[HIP].y - (90 + (i ? 0 : 30)) * s], rgba(f.color, 0.5), 4)
     const limbs = [[NECK, EL, HL], [HIP, KL, FL], [NECK, HIP], [HIP, KR, FR], [NECK, ER, HR]]
     const path = (l, ox, oy) => { g.beginPath(); g.moveTo(P[l[0]].x + ox, P[l[0]].y + oy); for (let k = 1; k < l.length; k++) g.lineTo(P[l[k]].x + ox, P[l[k]].y + oy); g.stroke() }
     const O = '#14101f'
@@ -611,6 +627,7 @@ export class Renderer {
     }
     if (!f.dead) {
       const x = P[HIP].x, y = P[HIP].y - 12 * s
+      if (f.guard > 0) { const gx = x + f.facing * 20 * s; g.strokeStyle = f.guard < 0.2 ? '#fff6c8' : 'rgba(255,255,255,.6)'; g.lineWidth = f.guard < 0.2 ? 5 : 3.5; g.beginPath(); g.arc(gx - f.facing * 14 * s, y - 10 * s, 36 * s, f.facing > 0 ? -1.1 : Math.PI - 1.1, f.facing > 0 ? 1.1 : Math.PI + 1.1); g.stroke() }
       if (f.shield > 0) { g.strokeStyle = `rgba(120,205,255,${0.4 + 0.25 * Math.sin(this.t * 7)})`; g.lineWidth = 4; g.beginPath(); g.arc(x, y, 50 * s, 0, TAU); g.stroke(); g.fillStyle = 'rgba(92,200,255,.1)'; g.fill() }
       if (f.haste > 0 && Math.abs(f.vx) > 100) for (let i = 0; i < 3; i++) line(g, [x - Math.sign(f.vx) * 22, y - 18 + i * 20, x - Math.sign(f.vx) * (50 + i * 8), y - 18 + i * 20], 'rgba(255,210,63,.6)', 3)
       if (f.human && f.meter >= 100) { g.strokeStyle = f.color; g.lineWidth = 3; g.setLineDash([10, 12]); g.lineDashOffset = -this.t * 50; g.beginPath(); g.ellipse(x, f.y + 1, 30 * s, 8 * s, 0, 0, TAU); g.stroke(); g.setLineDash([]) }

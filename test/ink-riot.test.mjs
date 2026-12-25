@@ -1,7 +1,7 @@
 // Ink Riot's fights run without a screen, so physics, reach, balance and the new moves are checked headless.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { World, makeRng } from '../src/games/ink-riot/sim.js'
+import { World, makeRng, PARRY } from '../src/games/ink-riot/sim.js'
 import { makeBrain, think, SKILL } from '../src/games/ink-riot/ai.js'
 import { ARENAS, ARENA_IDS, TOUR, RULES, WEAPONS, PERKS } from '../src/games/ink-riot/data.js'
 
@@ -128,4 +128,76 @@ test('every bottle does its job, and a shield takes the blow first', () => {
   const before = me.hp
   w.damage(me, 20, 100, -50, foe, me.x, me.y - 40)
   assert.equal(me.hp, before)
+})
+
+test('guard: holding down takes most of a blow, a late guard parries, and a guard wears out', () => {
+  let { w, me, foe } = stand()
+  hold(w, me, { y: 1 }, 30)
+  assert.ok(me.guard > PARRY)
+  w.damage(me, 10, 300, -100, foe, me.x, me.y - 40)
+  assert.ok(me.hp > 97 && me.hp < 100 && me.down <= 0, `a guarded blow chips: ${me.hp}`)
+  for (let n = 0; n < 6; n++) { me.invuln = 0; w.damage(me, 10, 300, -100, foe, me.x, me.y - 40) }
+  assert.ok(me.down > 0, 'enough blows break the guard')
+  ;({ w, me, foe } = stand())
+  hold(w, me, {}, 30); hold(w, me, { y: 1 }, 3)
+  foe.attack = { name: 'fists', t: 0.1, wind: 0.07, active: 0.09, rec: 0.13, angle: 0, hit: new Set() }
+  w.damage(me, 10, -300, -100, foe, me.x, me.y - 40)
+  assert.equal(me.hp, 100); assert.equal(foe.attack, null); assert.ok(foe.cool > 0.5 && me.meter > 0, 'a parry opens the attacker up')
+  assert.equal(w.events.filter(e => e.type === 'parry').length, 1)
+  // Blasts and the special go straight through.
+  hold(w, me, {}, 30); hold(w, me, { y: 1 }, 30)
+  w.explode(me.x + 30, me.y - 40, WEAPONS.eraser, foe, 1)
+  assert.ok(me.hp < 80)
+})
+
+test('dive: down and Hit in the air comes straight down and bounces whoever stands near', () => {
+  const { w, me, foe } = stand()
+  me.x = 560; hold(w, me, {}, 20)
+  hold(w, me, { jump: true }, 12); hold(w, me, {}, 6)
+  assert.ok(!me.grounded)
+  hold(w, me, { y: 1, attack: true }, 2)
+  assert.equal(me.attack.name, 'dive')
+  hold(w, me, { y: 1 }, 40)
+  assert.ok(me.grounded && !me.attack, 'landed and recovered')
+  assert.equal(w.events.filter(e => e.type === 'slam').length, 1)
+  assert.ok(foe.hp < foe.maxHp, 'the shockwave reached the fighter 100 away')
+})
+
+test('ragdolls: a body thrown into a wall is hurt once, and one thrown into a crowd knocks it over', () => {
+  // Blueprint has a tall block on each side: throw someone at it.
+  const w = new World('blueprint', { seed: 5 })
+  const me = w.addFighter({ x: 700, y: 640, team: 0, color: '#fff', human: true, invuln: 0 })
+  const foe = w.addFighter({ x: 1000, y: 760, team: 1, color: '#f00', invuln: 0, hp: 300 })
+  w.plats.forEach(p => { p.move = null })
+  foe.grounded = false
+  w.damage(foe, 30, 1500, -60, me, foe.x, foe.y - 40)
+  const hp = foe.hp
+  for (let n = 0; n < 40; n++) w.step(DT)
+  const crunch = w.events.filter(e => e.type === 'crunch')
+  assert.equal(crunch.length, 1, 'one crash')
+  assert.ok(foe.hp < hp && foe.hp > hp - 16)
+
+  const { w: w2, me: a, foe: b } = stand()
+  const c = w2.addFighter({ x: 750, y: 700, team: 1, color: '#f00', invuln: 0 }), mate = w2.addFighter({ x: 715, y: 700, team: 0, color: '#fff', human: true, invuln: 0 })
+  w2.damage(b, 26, 950, -200, a, b.x, b.y - 40)
+  for (let n = 0; n < 30; n++) w2.step(DT)
+  assert.ok(c.hp < c.maxHp && c.down > 0, 'the other foe was bowled over')
+  assert.equal(mate.hp, mate.maxHp, 'a friend of the thrower is left alone')
+})
+
+test('new moves stay rare enough: crashes and strikes are highlights, not the whole fight', () => {
+  let hits = 0, crunch = 0, bowl = 0
+  for (let seed = 1; seed <= 8; seed++) {
+    const w = new World(ARENA_IDS[seed % ARENA_IDS.length], { seed, drops: 4 })
+    for (let k = 0; k < 4; k++) { const f = w.addFighter({ ...spawn(w, k), team: k % 2, color: '#fff', hp: 300 }); f.ai = makeBrain(SKILL[1], w.rng) }
+    for (let n = 0; n < 60 * 40; n++) {
+      for (const f of w.fighters) think(w, f, DT)
+      w.step(DT)
+      for (const e of w.events) { if (e.type === 'hit') hits++; if (e.type === 'crunch') crunch++; if (e.type === 'bowl') bowl++ }
+      w.events.length = 0
+    }
+  }
+  console.log(`    hits ${hits}, crashes ${crunch}, strikes ${bowl}`)
+  assert.ok(crunch > 0 && crunch < hits * 0.2, `crashes ${crunch} of ${hits} hits`)
+  assert.ok(bowl < hits * 0.2, `strikes ${bowl} of ${hits} hits`)
 })

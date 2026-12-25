@@ -284,6 +284,12 @@ export default {
           if (!match.humans.some(f => f.id === e.f)) { match.kills = (match.kills || 0) + 1; save.kos++ }
           break
         case 'burst': a.play('explode', { pan, rate: 1.3 }); a.synth({ type: 'sine', from: 140, to: 900, time: 0.35, volume: 0.3, pan }); match.stop = 0.12; ctx.input.rumble(1, 260); break
+        case 'guard': a.synth({ type: 'triangle', from: 520, to: 260, time: 0.07, noise: 0.4, volume: 0.2, pan }); break
+        case 'parry': a.synth({ type: 'triangle', from: 1500, to: 2400, time: 0.16, volume: 0.28, pan }); a.synth({ type: 'square', from: 900, to: 300, time: 0.05, noise: 0.6, volume: 0.14, pan }); match.stop = Math.max(match.stop, 0.07); ctx.input.rumble(0.6, 80); break
+        case 'guardbreak': a.synth({ type: 'square', from: 400, to: 70, time: 0.2, noise: 0.9, volume: 0.28, pan }); break
+        case 'crunch': a.play('bighit', { pan, volume: 0.7, rate: 0.6 }); a.play('land', { pan, volume: 0.6, rate: 0.7 }); match.stop = Math.max(match.stop, 0.05); break
+        case 'bowl': a.play('hit', { pan, volume: 0.6, rate: 1.4 }); break
+        case 'dive': a.play('whoosh', { pan, volume: 0.5, rate: 0.7 }); break
         case 'slam': a.play('explode', { pan, volume: 0.5, rate: 0.6 }); ctx.input.rumble(0.8, 160); break
         case 'dash': a.play('whoosh', { pan, volume: 0.45, rate: 1.7 }); break
         case 'perk': a.play('power', { pan, volume: 0.6 }); break
