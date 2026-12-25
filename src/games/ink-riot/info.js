@@ -21,7 +21,7 @@ export default {
   id: 'ink-riot',
   title: 'Ink Riot',
   kind: 'Stick-figure brawler',
-  text: 'Ragdoll ink fighters swing rulers, fire paper planes and set off ink bursts. A 15-page tour, survival, or two players.',
+  text: 'Ragdoll ink fighters guard, parry, swing rulers and set off ink bursts. A 21-page story with seven bosses, survival, or two players.',
   category: 'fighting',
   players: { max: 2, on: 'both' },
   orientation: 'landscape',

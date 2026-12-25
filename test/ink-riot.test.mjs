@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { World, makeRng, PARRY, BOSS_TELL } from '../src/games/ink-riot/sim.js'
 import { makeBrain, think, SKILL } from '../src/games/ink-riot/ai.js'
-import { ARENAS, ARENA_IDS, TOUR, RULES, WEAPONS, PERKS, SMUDGELING } from '../src/games/ink-riot/data.js'
+import { ARENAS, ARENA_IDS, TOUR, RULES, WEAPONS, PERKS, HELPERS } from '../src/games/ink-riot/data.js'
 
 const DT = 1 / 60
 const run = (w, seconds, stop) => {
@@ -27,21 +27,23 @@ function page(index, level, seed, person) {
     f.power = rules.foePower; f.speedScale = rules.foeSpeed; f.rest = rules.foeRest; f.ai = makeBrain(SKILL[level], w.rng)
     if (s.boss && WEAPONS[s.weapon].ammo) f.ammo = 99
   })
+  if (p.ally) { const at = spawn(w, 2), f = w.addFighter({ x: at.x + 50, y: at.y - 200, team: 0, color: '#b0f', weapon: p.ally.weapon, hp: p.ally.hp, size: p.ally.size }); f.power = 0.55; f.ai = makeBrain(SKILL[1], w.rng) }
   const drive = person(w, me)
   let n = 0
-  while (n < 120 * 60 && !me.dead && w.fighters.some(f => !f.human && !f.dead)) {
+  while (n < 120 * 60 && !me.dead && w.fighters.some(f => f.team === 1 && !f.dead)) {
     drive(n)
     for (const f of w.fighters) if (f.ai && f !== me) think(w, f, DT)
     w.step(DT)
     // The game adds the Smudge King's helpers when the fight asks for them; so does this.
     for (const e of w.events) if (e.type === 'summon') for (let k = 0; k < e.n; k++) {
-      const f = w.addFighter({ x: Math.max(80, Math.min(1520, e.x + (k ? 150 : -150))), y: -40 - k * 60, team: e.team, color: '#f0f', hp: Math.round(SMUDGELING.hp * rules.foeHp), size: SMUDGELING.size, invuln: 0.6 })
+      const h = HELPERS[e.kind || 'smudge']
+      const f = w.addFighter({ x: Math.max(80, Math.min(1520, e.x + (k ? 150 : -150))), y: -40 - k * 60, team: e.team, color: '#f0f', weapon: h.weapon, hp: Math.round(h.hp * rules.foeHp), size: h.size, invuln: 0.6 })
       f.power = rules.foePower; f.speedScale = rules.foeSpeed; f.rest = rules.foeRest; f.ai = makeBrain(SKILL[level], w.rng)
     }
     w.events.length = 0; n++
     for (const f of w.fighters) assert.ok(Number.isFinite(f.x + f.y + f.pts[0].x + f.pts[10].y), 'a body stays on the page or falls off it')
   }
-  return { won: !me.dead && !w.fighters.some(f => !f.human && !f.dead), seconds: n / 60 }
+  return { won: !me.dead && !w.fighters.some(f => f.team === 1 && !f.dead), seconds: n / 60 }
 }
 
 const computer = skill => (w, me) => { me.ai = makeBrain(SKILL[skill], w.rng); return () => think(w, me, DT) }
@@ -50,7 +52,7 @@ const clumsy = (w, me) => {
   const rng = makeRng(me.id * 7919 + w.opts.seed)
   let x = 0
   return n => {
-    if (n % 20 === 0) { const t = w.fighters.find(f => !f.human && !f.dead); x = t && rng() < 0.7 ? Math.sign(t.x - me.x) : Math.floor(rng() * 3) - 1 }
+    if (n % 20 === 0) { const t = w.fighters.find(f => f.team === 1 && !f.dead); x = t && rng() < 0.7 ? Math.sign(t.x - me.x) : Math.floor(rng() * 3) - 1 }
     me.input.x = x
     me.input.attack = n % 14 < 2
     me.input.jump = n % 90 < 8 && rng() < 0.8
@@ -246,4 +248,108 @@ test('bosses: every signature move is announced first, lands on the page, and ca
   b.hp = 150
   for (let n = 0; n < 30; n++) w.step(DT)
   assert.equal(w.events.filter(e => e.type === 'summon').length, 1)
+})
+
+const solo = (arena, x, y, extra = {}) => { const w = new World(arena, { seed: 9 }); const me = w.addFighter({ x, y, team: 0, color: '#fff', human: true, invuln: 0, ...extra }); return { w, me } }
+const until = (w, type, frames = 1200) => { for (let n = 0; n < frames; n++) { w.step(DT); if (w.events.some(e => e.type === type)) return n; w.events.length = 0 } return -1 }
+
+test('Print Works: belts carry what stands on them, and the press warns before it hurts', () => {
+  let { w, me } = solo('press', 800, 720)
+  const item = w.spawnItem('ruler', 700, 700)
+  for (let n = 0; n < 60; n++) w.step(DT)
+  assert.ok(me.x > 900 && me.grounded && me.y === 720, `carried to ${me.x}`)
+  assert.ok(item.x > 760 && item.rest, `the ruler rode along to ${item.x}`)
+  for (let n = 0; n < 200; n++) w.step(DT)
+  assert.ok(me.grounded && me.y === 700 && me.x > 1070, 'stepped up onto the floor at the end of the belt')
+  // Someone held under the press is hit; someone beside it is not.
+  ;({ w, me } = solo('press', 800, 720, { hp: 300 }))
+  const side = w.addFighter({ x: 1300, y: 700, team: 1, color: '#f00', invuln: 0 })
+  w.plats.forEach(p => { p.belt = 0 })
+  const warned = until(w, 'presswarn'); w.events.length = 0
+  const stamped = until(w, 'stamp')
+  assert.ok(warned > 0 && stamped > 75, `warning lasted ${stamped} frames`)
+  for (let n = 0; n < 30; n++) w.step(DT)
+  assert.ok(me.hp < 300 && me.hp > 240 && side.hp === 100)
+})
+
+test('Blank Page: a strike-through hits whoever stands on its line and misses a well-timed jump; ledges rub out and return', () => {
+  let { w, me } = solo('blank', 600, 720)
+  const up = w.addFighter({ x: 800, y: 540, team: 0, color: '#fff', invuln: 0 }), spared = w.addFighter({ x: 1000, y: 720, team: 1, color: '#f00', invuln: 0 })
+  w.strikeIn = 1e9
+  w.strike(720, 1, 1)
+  for (let n = 0; n < 90; n++) w.step(DT)
+  assert.ok(me.hp < 100, 'hit on the line'); assert.equal(up.hp, 100, 'the ledge above is safe'); assert.equal(spared.hp, 100, 'the side that called it is spared')
+  ;({ w, me } = solo('blank', 600, 720))
+  w.strikeIn = 1e9; w.strike(720, -1, 1)
+  for (let n = 0; n < 100; n++) { me.input.jump = n >= 50 && n < 75; w.step(DT) }
+  assert.equal(me.hp, 100, 'jumped it')
+  const ledge = w.plats.find(p => p.blink)
+  let gone = false, back = false
+  for (let n = 0; n < 60 * 30; n++) { w.step(DT); if (ledge.gone) gone = true; else if (gone) back = true }
+  assert.ok(gone && back)
+})
+
+test('new weapons: glue slows, rubber bands come back off a wall, the highlighter goes through a crowd but not a wall', () => {
+  let { w, me, foe } = stand()
+  w.give(me, 'glue'); hold(w, me, {}, 30); hold(w, me, { attack: true }, 2); hold(w, me, {}, 20)
+  assert.ok(foe.slow > 2 && foe.hp < 100)
+  const far = v => { foe.x = 870; foe.y = 700; foe.vx = 0; for (let n = 0; n < 60; n++) { foe.input.x = v; w.step(DT) } return foe.x }
+  assert.ok(far(1) - 870 < 190, 'glued feet are slow')
+  ;({ w, me, foe } = stand())
+  const other = w.addFighter({ x: 640, y: 700, team: 1, color: '#f00', invuln: 0 }); foe.x = 620
+  w.give(me, 'marker'); me.x = 500; hold(w, me, {}, 20); hold(w, me, { attack: true }, 2); hold(w, me, {}, 40)
+  assert.ok(foe.hp < 100 && other.hp < 100, 'one beam, both hit'); assert.equal(me.ammo, 2)
+  // Blueprint: shoot along the gap at the tall block on the right.
+  w = new World('blueprint', { seed: 2 }); w.plats.forEach(p => { p.move = null })
+  me = w.addFighter({ x: 800, y: 800, team: 0, color: '#fff', human: true, invuln: 0 })
+  const behind = w.addFighter({ x: 1300, y: 660, team: 1, color: '#f00', invuln: 0 })
+  w.give(me, 'bands'); for (let n = 0; n < 30; n++) w.step(DT)
+  w.events.length = 0
+  me.input.attack = true; w.step(DT); me.input.attack = false
+  let bounced = false, x0 = null, cameBack = false
+  for (let n = 0; n < 60; n++) { w.step(DT); const s = w.shots[0]; if (w.events.some(e => e.type === 'clink')) bounced = true; if (s && bounced && s.vx < 0) cameBack = true }
+  assert.ok(bounced && cameBack, 'the band bounced back')
+  w.give(me, 'marker'); me.input.attack = true; w.step(DT); me.input.attack = false
+  for (let n = 0; n < 40; n++) w.step(DT)
+  const beam = w.events.find(e => e.type === 'beam')
+  assert.ok(beam && beam.x2 < 1160 && behind.hp === 100, 'the wall stopped the beam')
+})
+
+test('Fair Copy and the Editor: copies stay few, the Editor uses every trick, and the story covers every page', async () => {
+  const w = new World('press', { seed: 4 })
+  const me = w.addFighter({ x: 300, y: 700, team: 0, color: '#fff', human: true, invuln: 0, hp: 5000 })
+  const b = w.addFighter({ x: 1300, y: 700, team: 1, color: '#f00', hp: 400, size: 1.15, boss: 'Fair Copy', move: 'copy' })
+  let most = 0
+  for (let n = 0; n < 60 * 60; n++) {
+    w.step(DT)
+    for (const e of w.events) if (e.type === 'summon') for (let k = 0; k < e.n; k++) w.addFighter({ x: e.x + (k ? 150 : -150), y: 600, team: 1, color: '#f0f', hp: 5000 })
+    w.events.length = 0
+    most = Math.max(most, w.fighters.filter(f => f.team === 1 && !f.dead && f !== b).length)
+  }
+  assert.equal(most, 2, 'never more than two copies')
+
+  const w2 = new World('blank', { seed: 6 })
+  const you = w2.addFighter({ x: 500, y: 720, team: 0, color: '#fff', human: true, hp: 1e6 })
+  const ed = w2.addFighter({ x: 1000, y: 720, team: 1, color: '#f00', hp: 1e6, size: 1.9, boss: 'The Editor', move: 'edit', weapon: 'redpen' })
+  ed.ai = makeBrain(SKILL[1], w2.rng)
+  const seen = new Set()
+  for (let n = 0; n < 60 * 240 && seen.size < 6; n++) {
+    // Stands on a ledge now and then, so there is something to erase.
+    if (n % 1800 === 900) { you.x = 800; you.y = 540; you.vy = 0 }
+    think(w2, ed, DT); w2.step(DT)
+    for (const e of w2.events) if (e.type === 'tell') seen.add(e.move)
+    w2.events.length = 0
+    if (ed.dead || w2.outside(ed.x, ed.y)) { ed.dead = false; ed.x = 1000; ed.y = 720; ed.vx = ed.vy = 0 }
+    if (you.dead || you.y > 900) { you.dead = false; you.x = 500; you.y = 720; you.vy = 0; you.down = 0; w2.pose(you, 1) }
+  }
+  assert.deepEqual([...seen].sort(), ['barrage', 'charge', 'erase', 'storm', 'strike', 'vanish'])
+
+  const { STORY, CAST, ENDING } = await import('../src/games/ink-riot/story.js')
+  assert.equal(STORY.length, TOUR.length)
+  for (const [i, p] of STORY.entries()) {
+    assert.ok(p.intro.length >= 1 && p.intro.length <= 3, `page ${i + 1} has one to three lines`)
+    for (const [who, line] of p.intro) { assert.ok(CAST[who], `page ${i + 1}: ${who}`); assert.ok(line.length <= 125, `page ${i + 1}: "${line}" is ${line.length} long`) }
+    if (TOUR[i].boss) assert.ok(p.outro, `boss page ${i + 1} says what happens next`)
+  }
+  assert.ok(ENDING.length >= 2)
 })

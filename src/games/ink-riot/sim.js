@@ -3,7 +3,9 @@ import { WEAPONS, DROP_TABLE, ARENAS, PERKS } from './data.js'
 
 const GRAV = 2200
 // How long each boss move is announced before anything can hurt.
-export const BOSS_TELL = { barrage: 0.7, charge: 0.75, quake: 0.55, vanish: 0.6, storm: 0.75 }
+export const BOSS_TELL = { barrage: 0.7, charge: 0.75, quake: 0.55, vanish: 0.6, storm: 0.75, copy: 0.7, strike: 0.6, erase: 0.6 }
+// The Editor works through everything the others do, and two tricks of his own.
+const EDIT = ['strike', 'charge', 'barrage', 'vanish', 'erase', 'storm']
 export const PARRY = 0.2 // seconds after raising a guard in which a blow is turned aside
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v
 const lerp = (a, b, t) => a + (b - a) * t
@@ -33,7 +35,10 @@ export class World {
     this.shots = []
     this.nextId = 1
     this.dropIn = opts.drops ? 2.5 : Infinity
-    this.plats = this.arena.platforms.map(p => ({ ...p, bx: p.x, by: p.y, dx: 0, dy: 0, shake: 0, gone: 0, fall: 0 }))
+    this.plats = this.arena.platforms.map(p => ({ ...p, bx: p.x, by: p.y, dx: 0, dy: 0, shake: 0, gone: 0, fall: 0, belt: p.belt || 0, blinkT: p.blink ? p.blink[1] : 0 }))
+    this.press = { next: 6, warn: 0, t: -1, x: 800, w: 210, top: 430, y: 430, floor: 720, hit: new Set() }
+    this.strikes = []    // red lines across the page: { y, warn, on, team, hit }
+    this.strikeIn = 7
     this.sweeper = { next: 11, x: 0, dir: 1, y: 0, on: false, warn: 0 }
     this.ball = { a: 0.9, x: 800, y: 0, px: 800, py: 0, ax: 800, ay: -220, len: 500 }
     this.wind = 0
@@ -122,6 +127,7 @@ export class World {
         p.x = p.bx + p.move.x * k; p.y = p.by + p.move.y * k
       }
       p.dx = p.x - ox; p.dy = p.y - oy
+      if (p.blink && p.shake <= 0 && (p.blinkT -= dt) <= 0) { p.blinkT = p.blink[0]; p.shake = 1.3; this.emit('crack', { x: p.x + p.w / 2, y: p.y }) }
       if (p.shake > 0 && (p.shake -= dt) <= 0) { p.gone = 5; p.fall = 40; this.emit('crumble', { x: p.x + p.w / 2, y: p.y, w: p.w }) }
     }
   }
@@ -173,11 +179,51 @@ export class World {
         if (floor || b.y > a.h + 100) { if (floor) this.emit('thud', { x: b.x, y: floor.y }); this.books.splice(n, 1) }
       }
     }
+    if (a.hazard === 'press') {
+      // A stamping press over the middle belt: a red lamp, then it comes down.
+      const s = this.press
+      if (s.t >= 0) {
+        const before = s.t
+        s.t += dt
+        s.y = lerp(s.top, s.floor, s.t < 0.12 ? s.t / 0.12 : s.t < 0.6 ? 1 : Math.max(0, 1 - (s.t - 0.6) / 0.7))
+        if (before < 0.12 && s.t >= 0.12) this.emit('stamp', { x: s.x, y: s.floor })
+        if (s.t < 0.6) for (const f of this.fighters) if (!f.dead && !s.hit.has(f.id) && Math.abs(f.x - s.x) < s.w / 2 + 10 * f.size && f.y > s.top && f.y - 76 * f.size < s.y) {
+          s.hit.add(f.id)
+          this.damage(f, 34, (f.x < s.x ? -1 : 1) * 560, -240, null, f.x, f.y - 60 * f.size, true)
+        }
+        if (s.t >= 1.3) { s.t = -1; s.y = s.top; s.next = 7 + this.rng() * 4 }
+      } else if (s.warn > 0) { if ((s.warn -= dt) <= 0) { s.t = 0; s.hit.clear() } }
+      else if ((s.next -= dt) <= 0) { s.warn = 1.4; this.emit('presswarn', { x: s.x, y: s.top }) }
+    }
+    if (a.hazard === 'strike' && (this.strikeIn -= dt) <= 0) {
+      this.strikeIn = 6 + this.rng() * 4
+      const live = this.fighters.filter(f => !f.dead)
+      const who = live[Math.floor(this.rng() * live.length)], g = who && this.groundBelow(who.x, who.y - 30, 500)
+      if (g) this.strike(g.y, -1)
+    }
+    for (let n = this.strikes.length - 1; n >= 0; n--) {
+      const s = this.strikes[n]
+      if (s.warn > 0) { if ((s.warn -= dt) <= 0) { s.on = 0.3; this.emit('strike', { y: s.y - 40 }) } continue }
+      // The line runs at chest height of whoever stands on that level. Being in the air above it is safe.
+      const line = s.y - 40
+      for (const f of this.fighters) if (!f.dead && f.team !== s.team && !s.hit.has(f.id) && f.y > line + 2 && f.y - 78 * f.size < line && f.y < s.y + 60) {
+        s.hit.add(f.id)
+        this.damage(f, 22, (f.x < 800 ? 1 : -1) * 120, -520, null, f.x, line, true)
+      }
+      if ((s.on -= dt) <= 0) this.strikes.splice(n, 1)
+    }
     if (a.wind) {
       const g = this.gust
       if (g.left > 0) { g.left -= dt; this.wind = g.dir * a.wind * Math.sin(Math.PI * clamp(1 - g.left / 2.6, 0, 1)) }
       else { this.wind = 0; if ((g.next -= dt) <= 0) { g.left = 2.6; g.next = 6 + this.rng() * 5; g.dir = this.rng() < 0.5 ? 1 : -1; this.emit('gust', { dir: g.dir }) } }
     }
+  }
+
+  /** A strike-through across the whole page at one level, after a warning. team: who it spares. */
+  strike(y, team, warn = 1.3) {
+    if (this.strikes.some(s => Math.abs(s.y - y) < 30)) return
+    this.strikes.push({ y, warn, on: 0, team, hit: new Set() })
+    this.emit('strikewarn', { y: y - 40 })
   }
 
   // ---------------- bottles
@@ -194,7 +240,7 @@ export class World {
         k.y += 150 * dt
         for (const p of this.plats) if (!p.gone && !p.bounce && k.x > p.x && k.x < p.x + p.w && old <= p.y && k.y >= p.y) { k.y = p.y; k.rest = p; break }
       } else if (k.rest.gone) k.rest = null
-      else { k.x += k.rest.dx; k.y += k.rest.dy }
+      else { k.x += k.rest.dx + k.rest.belt * dt; k.y += k.rest.dy; if (k.x < k.rest.x || k.x > k.rest.x + k.rest.w) k.rest = null }
       let taker = null
       for (const f of this.fighters) if (!f.dead && f.down <= 0 && (f.human || (this.opts.perksForAll && !f.boss)) && Math.abs(f.x - k.x) < 34 && k.y > f.y - 86 && k.y < f.y + 20) { taker = f; break }
       if (taker) this.takePerk(taker, k)
@@ -241,7 +287,7 @@ export class World {
     const i = f.input, was = f.prev
     const jumpP = i.jump && !was.jump, attackP = i.attack && !was.attack, throwP = i.throw && !was.throw
     f.prev = { ...i }
-    f.haste = Math.max(0, f.haste - dt); f.dashCool = Math.max(0, f.dashCool - dt)
+    f.haste = Math.max(0, f.haste - dt); f.dashCool = Math.max(0, f.dashCool - dt); f.slow = Math.max(0, (f.slow || 0) - dt)
     if (i.burst && !was.burst && f.human && !f.dead && f.meter >= 100) this.burst(f)
     f.invuln = Math.max(0, f.invuln - dt); f.flash = Math.max(0, f.flash - dt); f.hurt = Math.max(0, f.hurt - dt)
     f.stagger = Math.max(0, f.stagger - 22 * dt); f.cool = Math.max(0, f.cool - dt); f.squash = Math.max(0, f.squash - dt * 5)
@@ -262,12 +308,14 @@ export class World {
         if (g) f.y = g.y
         f.vx *= 0.3; f.vy = 0; f.attack = null; f.stagger = 0; f.invuln = Math.max(f.invuln, 0.35)
         f.flung = null; f.splat = false
+        // A boss gets up angry: whoever is still standing over it is thrown back.
+        if (f.boss && !f.human && f.touching) this.slam(f, f.x, f.y, 150)
       }
       return
     }
 
     const big = f.size > 1.2
-    const speed = (big ? 265 : 340) * (f.weapon === 'hammer' ? 0.88 : 1) * (f.speedScale || 1) * (f.haste > 0 ? 1.32 : 1)
+    const speed = (big ? 265 : 340) * (f.weapon === 'hammer' ? 0.88 : 1) * (f.speedScale || 1) * (f.haste > 0 ? 1.32 : 1) * (f.slow > 0 ? 0.5 : 1)
     let move = clamp(i.x, -1, 1)
     if (Math.abs(move) < 0.2) move = 0
     const acting = f.attack && f.attack.name !== 'kick' && f.attack.name !== 'dive'
@@ -358,14 +406,18 @@ export class World {
     if (!f.raged && f.hp < f.maxHp * 0.4) { f.raged = true; this.emit('enrage', { x: f.x, y: f.y - 100 * f.size, f: f.id, name: f.boss }) }
     if (!sp.name) {
       // Half way down, the Smudge King calls for help, once.
-      if (f.move === 'vanish' && !f.summoned && f.hp < f.maxHp * 0.5) { f.summoned = true; this.emit('summon', { x: f.x, y: f.y, team: f.team, by: f.id, n: 2 }) }
+      if ((f.move === 'vanish' || f.move === 'edit') && !f.summoned && f.hp < f.maxHp * 0.5) { f.summoned = true; this.emit('summon', { x: f.x, y: f.y, team: f.team, by: f.id, n: 2, kind: f.move === 'edit' ? 'red' : 'smudge' }) }
       if ((sp.next -= dt) > 0 || !target) return
       const ground = this.groundBelow(target.x, target.y - 30, 400)
-      const ok = f.grounded && !f.attack && (f.move === 'storm' ? near < 620 : f.move === 'barrage' ? near < 900 : !!ground && !ground.crumble)
-      if (!ok) { sp.next = 0.4; return }
-      sp.name = f.move; sp.t = 0; sp.step = 0; sp.dir = Math.sign(target.x - f.x) || f.facing; sp.hit = new Set(); sp.tx = target.x; sp.ground = ground
+      let name = f.move
+      if (name === 'copy' && this.fighters.filter(o => !o.dead && o.team === f.team && o !== f).length >= 2) name = 'charge'
+      if (name === 'edit') { name = EDIT[(f.cycle = (f.cycle || 0) + 1) % EDIT.length]; if (name === 'erase' && !(ground && ground.thin && !ground.gone && ground.shake <= 0)) name = 'strike' }
+      const steady = !!ground && !ground.crumble && !ground.blink
+      const ok = f.grounded && !f.attack && (name === 'storm' ? near < 620 : name === 'barrage' ? near < 900 : name === 'copy' || name === 'erase' ? true : name === 'strike' ? !!ground : steady)
+      if (!ok) { sp.next = 0.4; if (f.move === 'edit') f.cycle-- ; return }
+      sp.name = name; sp.t = 0; sp.step = 0; sp.dir = Math.sign(target.x - f.x) || f.facing; sp.hit = new Set(); sp.tx = target.x; sp.ground = ground
       f.facing = sp.dir
-      this.emit('tell', { x: f.x, y: f.y - 96 * f.size, f: f.id, move: f.move })
+      this.emit('tell', { x: f.x, y: f.y - 96 * f.size, f: f.id, move: name })
       return
     }
     // Committed: the move plays out whatever the computer wanted to press.
@@ -374,7 +426,7 @@ export class World {
     f.cool = Math.max(f.cool, 0.12)
     sp.t += dt
     const tell = BOSS_TELL[sp.name], t = sp.t - tell
-    const done = rest => { sp.name = ''; sp.next = (4.2 + (f.rest ?? 0.5) * 3) * (f.hp < f.maxHp * 0.4 ? 0.65 : 1); f.cool = rest }
+    const done = rest => { sp.name = ''; sp.next = (4.2 + (f.rest ?? 0.5) * 3) * (f.hp < f.maxHp * 0.4 ? 0.65 : 1) * (f.move === 'edit' ? 0.6 : 1); f.cool = rest }
     if (t < 0) { if (sp.name !== 'quake' && target) f.facing = sp.dir = Math.sign(target.x - f.x) || sp.dir; return }
     if (sp.name === 'barrage') {
       // A fan of staples, low to high.
@@ -422,6 +474,18 @@ export class World {
         this.startAttack(f, blank())
         if (f.attack) f.cool = 0.7
       }
+    } else if (sp.name === 'copy') {
+      this.emit('summon', { x: f.x, y: f.y, team: f.team, by: f.id, n: 2, kind: 'copy' })
+      done(0.6)
+    } else if (sp.name === 'strike') {
+      // A red line through the level you stand on. A second one follows when he is furious.
+      this.strike(sp.ground.y, f.team, 0.9)
+      if (f.raged) { const other = this.plats.filter(p => !p.gone && Math.abs(p.y - sp.ground.y) > 60); if (other.length) this.strike(other[Math.floor(this.rng() * other.length)].y, f.team, 1.5) }
+      done(0.5)
+    } else if (sp.name === 'erase') {
+      const g = sp.ground
+      if (g && !g.gone && g.shake <= 0) { g.shake = 1; this.emit('crack', { x: g.x + g.w / 2, y: g.y }) }
+      done(0.5)
     } else if (sp.name === 'storm') {
       // Spins and drags everyone in, then lets go of a ring of paper.
       if (t < 1.1) {
@@ -438,7 +502,7 @@ export class World {
     }
   }
 
-  jump(f, v) { f.vy = -v * (f.size > 1.2 ? 1.08 : 1); f.grounded = false; f.coyote = 0; f.buffer = 0; f.jumping = true; f.on = null; f.squash = 0.6 }
+  jump(f, v) { f.vy = -v * (f.size > 1.2 ? 1.08 : 1) * (f.slow > 0 ? 0.8 : 1); f.grounded = false; f.coyote = 0; f.buffer = 0; f.jumping = true; f.on = null; f.squash = 0.6 }
 
   outside(x, y) { return y > this.arena.h + 190 || x < -260 || x > this.arena.w + 260 }
 
@@ -456,14 +520,14 @@ export class World {
 
   move(f, dt) {
     const hw = 13 * f.size, ht = 76 * f.size * (1 - f.duck * 0.3)
-    if (f.grounded && f.on) { f.x += f.on.dx; f.y += f.on.dy }
+    if (f.grounded && f.on) { f.x += f.on.dx + f.on.belt * dt; f.y += f.on.dy }
     f.wall = 0
     let nx = f.x + f.vx * dt
     for (const p of this.plats) {
       if (p.thin || p.gone || f.y <= p.y + 2 || f.y - ht >= p.y + p.h) continue
       if (nx + hw > p.x && nx - hw < p.x + p.w) {
         // A ledge just above the feet is stepped onto rather than blocking.
-        if (f.y - p.y < 22 && f.vy >= -50) { f.y = p.y; continue }
+        if (f.y - p.y < 22 && f.vy >= -50) { f.y = p.y; nx = f.x < p.x + p.w / 2 ? Math.max(nx, p.x - hw * 0.7 + 2) : Math.min(nx, p.x + p.w + hw * 0.7 - 2); continue } // far enough onto it to stand there
         if (f.x < p.x + p.w / 2) { nx = p.x - hw; if (!f.grounded) f.wall = 1 } else { nx = p.x + p.w + hw; if (!f.grounded) f.wall = -1 }
         f.vx = 0
       }
@@ -526,7 +590,7 @@ export class World {
 
   startAttack(f, i) {
     const w = WEAPONS[f.weapon]
-    if ((w.kind === 'shot' || w.kind === 'boomerang') && f.ammo <= 0) { this.throwOrKick(f, i); return }
+    if ((w.kind === 'shot' || w.kind === 'beam' || w.kind === 'boomerang') && f.ammo <= 0) { this.throwOrKick(f, i); return }
     if (w.kind === 'bomb' || w.kind === 'boomerang') { this.throwOrKick(f, i); return }
     if (f.weapon === 'fists' && !f.grounded && i.y > 0.55) {
       // Down and Hit in the air: a dive that lands as a shockwave.
@@ -539,7 +603,7 @@ export class World {
     let angle = 0
     if (i.y < -0.55) angle = -1.15
     else if (i.y > 0.55 && !f.grounded) angle = 1.15
-    else if (w.kind === 'shot') angle = this.aimAngle(f, 800, 0.8) ?? 0
+    else if (w.kind === 'shot' || w.kind === 'beam') angle = this.aimAngle(f, 800, 0.8) ?? 0
     else angle = clamp(this.aimAngle(f, 130, 1.1) ?? 0, -0.8, 0.8)
     const k = f.size > 1.2 ? 1.5 : 1
     const quick = f.haste > 0 ? 0.72 : 1
@@ -567,10 +631,26 @@ export class World {
         a.fired = true
         const sh = this.shoulder(f), ang = a.angle + (w.spread ? (this.rng() - 0.5) * w.spread * 2 : 0)
         const dx = Math.cos(ang) * f.facing, dy = Math.sin(ang), reach = (30 + w.len) * f.size
-        this.shots.push({ x: sh.x + dx * reach, y: sh.y + dy * reach, px: sh.x, py: sh.y, vx: dx * w.speed, vy: dy * w.speed, g: w.gravity, dmg: w.dmg, kb: w.kb, team: f.team, owner: f, life: w.life || 1.1, homing: w.homing || 0, weapon: a.name })
+        this.shots.push({ x: sh.x + dx * reach, y: sh.y + dy * reach, px: sh.x, py: sh.y, vx: dx * w.speed, vy: dy * w.speed, g: w.gravity, dmg: w.dmg, kb: w.kb, team: f.team, owner: f, life: w.life || 1.1, homing: w.homing || 0, weapon: a.name, slow: w.slow || 0, bounce: w.bounce || 0 })
         f.ammo--
         f.vx -= dx * 40
         this.emit('shot', { x: sh.x + dx * reach, y: sh.y + dy * reach, weapon: a.name, dx, dy })
+      }
+    } else if (w.kind === 'beam') {
+      // Charges for a moment, then one straight line through everyone in the way. Walls stop it.
+      if (a.t >= a.wind && !a.fired) {
+        a.fired = true
+        const sh = this.shoulder(f), dx = Math.cos(a.angle) * f.facing, dy = Math.sin(a.angle)
+        let len = 40
+        for (; len < w.range; len += 16) { const x = sh.x + dx * len, y = sh.y + dy * len; if (this.plats.some(p => !p.thin && !p.gone && x > p.x && x < p.x + p.w && y > p.y && y < p.y + p.h)) break }
+        const x2 = sh.x + dx * len, y2 = sh.y + dy * len
+        for (const o of this.fighters) {
+          if (o === f || o.dead || (o.team === f.team && !this.opts.friendlyFire)) continue
+          const hit = this.bodyHit(o, sh.x, sh.y, x2, y2, 8)
+          if (hit) this.damage(o, w.dmg, dx * w.kb, dy * w.kb - w.kb * 0.3, f, hit.x, hit.y, true)
+        }
+        f.ammo--; f.vx -= dx * 120
+        this.emit('beam', { x: sh.x + dx * 40 * f.size, y: sh.y + dy * 40 * f.size, x2, y2, color: w.color })
       }
     } else if (active) {
       if (!a.sounded) { a.sounded = true; this.emit('swing', { x: f.x, y: f.y - 50, heavy: !!w.heavy }) }
@@ -748,7 +828,7 @@ export class World {
           if (!it.hitReset && it.back < 0) { it.hitReset = true; it.hit.clear() }
         } else if (it.back < 0) delete it.back
       }
-      if (it.stuck) { it.x += it.stuck.dx; it.y += it.stuck.dy; if (it.stuck.gone) { it.stuck = null; it.rest = false } }
+      if (it.stuck) { const on = it.stuck; it.x += on.dx + on.belt * dt; it.y += on.dy; if (on.gone || it.x < on.x || it.x > on.x + on.w) { it.stuck = null; it.rest = false } }
       if (!it.rest) {
         const ox = it.x, oy = it.y
         const g = it.back !== undefined ? 0 : it.chute && it.vy > 170 ? 0 : GRAV * (w.sticks && it.hot ? 0.35 : 0.75)
@@ -817,9 +897,18 @@ export class World {
       for (const o of this.fighters) {
         if (o.dead || (o.team === s.team && !this.opts.friendlyFire) || o === s.owner) continue
         const hit = this.bodyHit(o, s.px, s.py, s.x, s.y, 3)
-        if (hit) { this.damage(o, s.dmg, Math.sign(s.vx) * s.kb, -s.kb * 0.35, s.owner, hit.x, hit.y); gone = true; break }
+        if (hit) { const hp = o.hp; this.damage(o, s.dmg, Math.sign(s.vx) * s.kb, -s.kb * 0.35, s.owner, hit.x, hit.y); if (s.slow && o.hp < hp && !o.dead) { o.slow = s.slow; this.emit('glued', { x: o.x, y: o.y, f: o.id }) } gone = true; break }
       }
-      if (!gone) for (const p of this.plats) if (!p.thin && !p.gone && s.x > p.x && s.x < p.x + p.w && s.y > p.y && s.y < p.y + p.h) { gone = true; this.emit('splat', { x: s.x, y: s.y, weapon: s.weapon }); break }
+      if (!gone) for (const p of this.plats) if (!p.thin && !p.gone && s.x > p.x && s.x < p.x + p.w && s.y > p.y && s.y < p.y + p.h) {
+        if (s.bounce > 0) {
+          // Rubber: comes back off whichever face it met.
+          s.bounce--
+          if (s.py <= p.y || s.py >= p.y + p.h) s.vy = -s.vy * 0.9; else s.vx = -s.vx
+          s.x = s.px; s.y = s.py
+          this.emit('clink', { x: s.x, y: s.y })
+        } else { gone = true; this.emit('splat', { x: s.x, y: s.y, weapon: s.weapon }) }
+        break
+      }
       if (gone) this.shots.splice(n, 1)
     }
   }
@@ -865,7 +954,7 @@ export class World {
     if (!f.grounded) { handL = [sh[0] - d * 24, sh[1] - 2]; handR = [sh[0] + d * 24, sh[1] + 2] }
     const w = WEAPONS[f.weapon]
     if (f.weapon === 'fists') { if (!run && f.grounded) { handL = [sh[0] + d * 14, sh[1] + 2 + breathe]; handR = [sh[0] + d * 21, sh[1] + 6 + breathe] } }
-    else if (w.kind === 'shot') handR = [sh[0] + d * 26, sh[1] + 4]
+    else if (w.kind === 'shot' || w.kind === 'beam') handR = [sh[0] + d * 26, sh[1] + 4]
     else if (w.heavy) handR = [sh[0] - d * 4, sh[1] - 16]
     else handR = [sh[0] + d * 20, sh[1] + 8 + breathe]
 
@@ -900,7 +989,7 @@ export class World {
         else if (f.combo === 1) { handL = h; handR = at(a.angle + 0.5, 12) }
         else { handR = h; handL = at(a.angle + 0.5, 12) }
       } else if (aw.kind === 'thrust') { handR = at(a.angle, winding ? 6 : 34); handL = at(a.angle + 0.35, winding ? 4 : 16) }
-      else if (aw.kind === 'shot') { handR = at(a.angle - (a.fired ? 0.12 : 0), a.fired && a.t < a.wind + 0.07 ? 24 : 30); handL = at(a.angle + 0.25, 16) }
+      else if (aw.kind === 'shot' || aw.kind === 'beam') { handR = at(a.angle - (a.fired ? 0.12 : 0), a.fired && a.t < a.wind + 0.07 ? 24 : 30); handL = at(a.angle + 0.25, 16) }
       else if (aw.kind === 'melee') {
         const ang = winding ? aw.from : lerp(aw.from, aw.to, k)
         handR = at(ang + a.angle * 0.8, 30)
@@ -963,7 +1052,7 @@ export class World {
           const up = p.y - (q.y - r), left = p.x - (q.x - r), right = q.x + q.w + r - p.x, under = q.y + q.h + r - p.y
           if (above || (up <= left && up <= right && up <= under)) {
             p.y = q.y - r; f.touching = true
-            p.px = p.x - (p.x - p.px) * 0.7 + 0 - q.dx; if (p.py > p.y) p.py = p.y + (p.py - p.y) * 0.25
+            p.px = p.x - (p.x - p.px) * 0.7 - q.dx - q.belt * dt * 0.3; if (p.py > p.y) p.py = p.y + (p.py - p.y) * 0.25
           } else if (left <= right && left <= under) { p.x = q.x - r; p.px = p.x + (p.px - p.x) * -0.3; f.bumped = true }
           else if (right <= under) { p.x = q.x + q.w + r; p.px = p.x + (p.px - p.x) * -0.3; f.bumped = true }
           else { p.y = q.y + q.h + r; p.py = p.y; f.bumped = true }

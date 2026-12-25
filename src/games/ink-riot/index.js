@@ -5,7 +5,7 @@ import { Renderer } from './render.js'
 import { Screens } from './screens.js'
 import { SONGS } from './music.js'
 import { STORY } from './story.js'
-import { TOUR, ARENAS, ARENA_IDS, INKS, HATS, FOE_INKS, WEAPONS, RULES, SMUDGELING } from './data.js'
+import { TOUR, ARENAS, ARENA_IDS, INKS, HATS, FOE_INKS, WEAPONS, RULES, HELPERS } from './data.js'
 
 const solo = {
   actions: {
@@ -92,11 +92,17 @@ export default {
       const boss = !!spec.boss
       const f = world.addFighter({
         x, y, team, weapon: spec.weapon, hp: Math.round(spec.hp * rules.foeHp), size: spec.size, boss: spec.boss, move: spec.move, invuln: spec.invuln,
-        color: spec.ink || FOE_INKS[i % FOE_INKS.length], hat: boss ? (spec.boss === 'The Shredder' ? 7 : spec.boss === 'The Smudge King' ? 6 : spec.boss === 'The Headmaster' ? 5 : 2) : spec.hat || 0,
+        color: spec.ink || FOE_INKS[i % FOE_INKS.length], hat: boss ? (spec.boss === 'Fair Copy' ? save.hat : spec.boss === 'The Shredder' || spec.boss === 'The Editor' ? 7 : spec.boss === 'The Smudge King' ? 6 : spec.boss === 'The Headmaster' ? 5 : 2) : spec.hat || 0,
       })
       f.power = rules.foePower; f.speedScale = rules.foeSpeed; f.rest = rules.foeRest
       f.ai = makeBrain(skill, world.rng)
       if (boss) f.ammo = WEAPONS[spec.weapon].ammo ? 99 : 0
+      return f
+    }
+    /** A computer fighter on the players' side. */
+    function addAlly(spec, where) {
+      const f = world.addFighter({ x: where[0], y: where[1], team: 0, weapon: spec.weapon, hp: spec.hp, size: spec.size, color: spec.ink, hat: spec.hat, name: spec.name })
+      f.power = 0.55; f.ai = makeBrain(SKILL[1], world.rng); f.ally = true
       return f
     }
 
@@ -126,6 +132,7 @@ export default {
       begin({ mode: 'tour', page: i, humanCount: save.players, label: `Page ${i + 1}: ${page.name}` })
       newWorld(page.arena, { drops: i === 0 ? 9 : 7, perks: i === 0 ? 14 : 10 })
       for (let n = 0; n < match.humanCount; n++) addHuman(n, 0)
+      if (page.ally) { const [x, y] = spawnAt(match.humanCount === 1 ? 2 : 0); addAlly(page.ally, [x + 50, y - 200]) }
       page.foes.forEach((spec, k) => { const [x, y] = spawnAt(k + match.humanCount + (match.humanCount === 1 && k === 0 ? 0 : 0)); addFoe(spec, 1, [x + (k > 2 ? 60 : 0), y - (k > 2 ? 220 : 0)], k) })
       ready()
       screens.banner(page.boss ? page.foes[0].boss + '!' : 'Fight!', page.boss ? '#ff6b5e' : '#ffd23f', page.boss ? 1.6 : 1)
@@ -163,7 +170,7 @@ export default {
       const rng = world.rng
       const boss = n % 5 === 0
       const count = boss ? 1 + Math.min(2, Math.floor(n / 10)) : Math.min(5, 1 + Math.floor((n + (level > 0 ? 1 : 0)) / 2))
-      const pool = ['fists', 'fists', 'ruler', 'pencil', 'stapler', 'umbrella', 'square', 'hammer', 'plane', 'pen', 'eraser'].slice(0, Math.min(11, 2 + n))
+      const pool = ['fists', 'fists', 'ruler', 'pencil', 'stapler', 'umbrella', 'square', 'glue', 'hammer', 'plane', 'bands', 'pen', 'marker', 'eraser'].slice(0, Math.min(14, 2 + n))
       // Fallen bodies and last wave's computer fighters leave the page.
       world.fighters = world.fighters.filter(f => f.human)
       for (const f of match.humans) {
@@ -210,7 +217,7 @@ export default {
         return
       }
       const humansUp = match.humans.some(f => !f.dead)
-      const foesUp = alive.some(f => !f.human)
+      const foesUp = alive.some(f => f.team !== 0)
       if (!humansUp) { match.done = 2.2; match.lost = true; slowmo(); screens.banner(match.humanCount === 2 ? 'You both got smudged' : 'Smudged!', '#ff6b5e', 2) }
       else if (!foesUp) {
         if (match.mode === 'tour') { match.done = 2.2; slowmo(); screens.banner('Page cleared!', '#8ee64b', 2); ctx.audio.play('win') }
@@ -281,10 +288,16 @@ export default {
       const quiet = !match || match.over ? 0 : 1
       if (!quiet) return
       switch (e.type) {
-        case 'summon': for (let k = 0; k < e.n; k++) addFoe({ ...SMUDGELING, invuln: 0.6 }, e.team, [Math.max(80, Math.min(1520, e.x + (k ? 150 : -150))), -40 - k * 60], k + 3); a.synth({ type: 'sawtooth', from: 90, to: 320, time: 0.5, volume: 0.22, filter: 900 }); screens.banner('Smudgelings!', '#b48cff', 1.2); break
+        case 'summon': for (let k = 0; k < e.n; k++) addFoe({ ...HELPERS[e.kind || 'smudge'], invuln: 0.6 }, e.team, [Math.max(80, Math.min(1520, e.x + (k ? 150 : -150))), -40 - k * 60], k + 3); a.synth({ type: 'sawtooth', from: 90, to: 320, time: 0.5, volume: 0.22, filter: 900 }); screens.banner({ copy: 'Copies!', red: 'Red ink!' }[e.kind] || 'Smudgelings!', e.kind === 'red' ? '#ff6b5e' : e.kind === 'copy' ? '#f4f7ff' : '#b48cff', 1.2); break
         case 'tell': a.synth({ type: 'square', from: 300, to: 620, time: 0.28, volume: 0.2, filter: 1800, pan }); a.play('countdown', { pan, volume: 0.35, rate: 1.4 }); break
         case 'enrage': a.synth({ type: 'sawtooth', from: 110, to: 60, time: 0.7, volume: 0.3, filter: 700 }); screens.banner(`${e.name} is furious!`, '#ff6b5e', 1.3); break
         case 'poof': a.synth({ type: 'sine', from: 700, to: 180, time: 0.2, noise: 0.8, volume: 0.2, pan }); break
+        case 'presswarn': a.play('countdown', { volume: 0.5, rate: 0.8 }); break
+        case 'stamp': a.play('explode', { pan, volume: 0.8, rate: 0.5 }); ctx.input.rumble(0.9, 200); break
+        case 'strikewarn': a.synth({ type: 'sawtooth', from: 880, to: 880, time: 0.3, volume: 0.12, filter: 2400 }); break
+        case 'strike': a.synth({ type: 'sawtooth', from: 1400, to: 200, time: 0.3, volume: 0.25, filter: 3000, noise: 0.3 }); break
+        case 'beam': a.synth({ type: 'sawtooth', from: 1800, to: 500, time: 0.25, volume: 0.22, filter: 3600, pan }); match.stop = Math.max(match.stop, 0.04); break
+        case 'glued': a.synth({ type: 'sine', from: 300, to: 120, time: 0.18, volume: 0.2, pan }); break
         case 'gale': a.play('whoosh', { pan, volume: 0.8, rate: 0.5 }); break
         case 'hit': {
           a.play(e.big ? 'bighit' : 'hit', { pan, volume: e.big ? 0.8 : 0.55, rate: 0.85 + Math.random() * 0.35 })
@@ -296,7 +309,7 @@ export default {
           lastKo = { x: e.x, y: e.y }
           a.synth({ type: 'sawtooth', from: 420, to: 60, time: 0.3, volume: 0.22, filter: 1400, pan })
           a.play('bighit', { pan, rate: 0.7 }); match.stop = 0.1; ctx.input.rumble(1, 200)
-          if (!match.humans.some(f => f.id === e.f)) { match.kills = (match.kills || 0) + 1; save.kos++ }
+          if (!match.humans.some(f => f.id === e.f) && (match.mode === 'brawl' || e.team !== 0)) { match.kills = (match.kills || 0) + 1; save.kos++ }
           break
         case 'burst': a.play('explode', { pan, rate: 1.3 }); a.synth({ type: 'sine', from: 140, to: 900, time: 0.35, volume: 0.3, pan }); match.stop = 0.12; ctx.input.rumble(1, 260); break
         case 'guard': a.synth({ type: 'triangle', from: 520, to: 260, time: 0.07, noise: 0.4, volume: 0.2, pan }); break

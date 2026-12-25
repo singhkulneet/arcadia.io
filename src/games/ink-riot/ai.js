@@ -43,6 +43,15 @@ export function think(world, f, dt) {
   if (b.throwNow) { b.throwNow = false; i.throw = true }
   if (WEAPONS[f.weapon].auto && b.attackNow) i.attack = true
 
+  // What the page itself is about to do: a press coming down, a red line, a belt running off an edge.
+  if (f.grounded && !(f.sp && f.sp.name)) {
+    const pr = world.press
+    if (world.arena.hazard === 'press' && (pr.warn > 0 || (pr.t >= 0 && pr.t < 0.6)) && Math.abs(f.x - pr.x) < pr.w / 2 + 40 && f.y > pr.top && b.heed !== false) i.x = f.x < pr.x ? -1 : 1
+    for (const k of world.strikes) if (k.team !== f.team && k.warn > 0 && k.warn < 0.22 && Math.abs(k.y - f.y) < 50) { if (b.line !== k) { b.line = k; b.hop = rng() < 0.3 + s.dodge } if (b.hop) press(b, i, 0.3) }
+    if (f.on && f.on.belt && !i.x && !world.groundBelow(f.x + Math.sign(f.on.belt) * 70, f.y - 30, 330)) i.x = -Math.sign(f.on.belt)
+  }
+  if ((b.heedIn = (b.heedIn || 0) - dt) <= 0) { b.heedIn = 2; b.heed = rng() < 0.45 + s.dodge }
+
   // Don't stroll off the edge.
   if (f.grounded && i.x && !(f.attack && f.attack.name === 'kick')) {
     const ahead = f.x + Math.sign(i.x) * 48
@@ -82,7 +91,7 @@ function decide(world, f, b) {
 
   let gx = target.x, gy = target.y
   const w = WEAPONS[f.weapon]
-  const spent = (w.kind === 'shot' || w.kind === 'boomerang') && f.ammo <= 0
+  const spent = (w.kind === 'shot' || w.kind === 'beam' || w.kind === 'boomerang') && f.ammo <= 0
   if (spent) { b.throwNow = true; return }
   let fetching = false
   if (f.weapon === 'fists' && f.size <= 1.2 && rng() < s.pickup) {
@@ -96,7 +105,7 @@ function decide(world, f, b) {
   const ta = target.attack
   if (!fetching && !f.boss && f.grounded && ta && ta.t < ta.wind + 0.06 && ax < 150 && Math.abs(dy) < 70 && rng() < s.dodge * 0.55) { b.guardFor = 0.32; return }
   const reach = f.weapon === 'fists' ? 44 * f.size : (w.len + 34) * f.size
-  const ranged = !fetching && (w.kind === 'shot' || w.kind === 'boomerang' || w.kind === 'bomb')
+  const ranged = !fetching && (w.kind === 'shot' || w.kind === 'beam' || w.kind === 'boomerang' || w.kind === 'bomb')
   if (f.boss && f.grounded && ax < 240 && Math.abs(dy) < 90 && rng() < s.aggro * 0.07) b.jumpNow = true
 
   if (ranged) {

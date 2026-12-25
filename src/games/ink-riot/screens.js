@@ -22,7 +22,9 @@ const CSS = `
 .ik .ik-card b { font-size:clamp(19px, 3.4vmin, 26px); } .ik .ik-card span { font-size:12px; opacity:.8; font-weight:500; }
 .ik-pages { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px; width:min(640px, 100% - 104px); }
 @media (max-width:520px) { .ik-pages { width:100%; } }
-@media (min-width:720px) { .ik-pages { grid-template-columns:repeat(5, minmax(0, 1fr)); width:min(880px, 100%); } }
+/* Wide screens: one column for each world, its boss at the bottom. */
+@media (min-width:720px) { .ik-pages { grid-template-columns:repeat(7, minmax(0, 1fr)); grid-template-rows:repeat(3, auto); grid-auto-flow:column; gap:6px; width:min(1040px, 100% - 112px); } .ik .ik-page { padding:5px 7px; font-size:12px; } }
+.ik .ik-page b { overflow-wrap:anywhere; }
 .ik .ik-page { display:grid; gap:2px; text-align:left; padding:6px 10px; font-size:13px; line-height:1.2; min-width:0; } .ik .ik-page i { font-style:normal; color:#ffd23f; letter-spacing:2px; font-size:13px; }
 .ik .ik-page.boss { border-color:#ff6b5e99; }
 .ik-say { display:flex; gap:14px; align-items:center; width:min(620px, 100%); box-sizing:border-box; background:rgba(24,20,44,.94); border:2px solid #f6f3ea55; border-radius:16px; padding:12px 16px; text-align:left; animation:ik-in .18s ease-out; }
