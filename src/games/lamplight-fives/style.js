@@ -53,6 +53,12 @@ export const CSS = `
 .lf-pick div{min-width:0}.lf-pick b{display:block;font-size:17px}.lf-pick small{display:block;font-size:12px;opacity:.8}
 .lf-bar{display:inline-block;width:70px;height:7px;background:rgba(255,255,255,.14);border-radius:4px;overflow:hidden;vertical-align:middle;margin-left:6px}
 .lf-bar i{display:block;height:100%;background:#ffc94d}
+.lf-ledger{font-size:13px;line-height:1.3;margin:2px 0;padding:6px 9px;background:rgba(255,201,77,.1);border-left:3px solid #ffc94d;border-radius:0 8px 8px 0}
+.lf-ledger b{display:block;font-size:11px;color:#ffc94d;text-transform:uppercase;letter-spacing:.05em}
+.lf-goal{font-size:13px;margin:2px 0;color:#c7f03a}
+.lf-small{font-size:12px;opacity:.8}
+.lf-form i{display:inline-block;width:20px;height:20px;line-height:20px;margin-right:3px;border-radius:5px;text-align:center;font-style:normal;font-size:12px;font-weight:800;background:#56607a}
+.lf-form i[data-r=W]{background:#2f9c56}.lf-form i[data-r=L]{background:#b5483f}
 .lf-table{border-collapse:collapse;font-size:13px;width:100%;max-width:560px}
 .lf-table th,.lf-table td{padding:3px 7px;text-align:right;white-space:nowrap}
 .lf-table th{font-size:11px;color:#a9bcff;font-weight:700}

@@ -9,6 +9,7 @@ import { TEAMS, squad, seeded } from '../src/games/lamplight-fives/data.js'
 import { makeBot } from '../src/games/lamplight-fives/bot.js'
 import { newSeason, nextGame, finishGame, schedule, standings, newCup, cupNext, cupFinish, WEEKS } from '../src/games/lamplight-fives/season.js'
 import progress from '../src/games/lamplight-fives/progress.js'
+import { ensure, preview, report, review, chapter, rivalOf, met, OBJECTIVES } from '../src/games/lamplight-fives/story.js'
 
 const { L, W } = PITCH
 const team = i => ({ ...TEAMS[i], squad: squad(TEAMS[i].id) })
@@ -280,6 +281,40 @@ test('a league season and a cup play through to a winner', () => {
     let n = 0
     for (; n < 9 && cupNext(c); n++) { assert.ok(cupNext(c).includes('goats')); cupFinish(c, [mine, theirs]) }
     assert.equal(n, rounds); assert.ok(c.winner); assert.equal(c.winner === 'goats', mine > theirs)
+  }
+})
+
+test('every league night has a story: a voice, a target, a headline, and a verdict at the end', () => {
+  for (const [n, club] of TEAMS.entries()) {
+    assert.equal(rivalOf(rivalOf(club.id)), club.id, 'rivals come in pairs')
+    const s = newSeason(club.id, 50 + n), r = seeded(n + 1), seen = new Set()
+    let derbies = 0, points = 0
+    for (let w = 0; w < WEEKS; w++) {
+      const pv = preview(s), game = nextGame(s)
+      assert.ok(pv.from && pv.text.length > 20 && pv.text.length < 230, `week ${w + 1}: ${pv.text}`)
+      assert.ok(!/undefined|NaN|\[object/.test(pv.text + pv.goalText), pv.text)
+      assert.ok(OBJECTIVES[pv.goal]); seen.add(pv.goal)
+      if (pv.derby) { derbies++; assert.ok(pv.goal === 'derby' || pv.goal === 'decider') }
+      const mine = Math.floor(r() * 5), theirs = Math.floor(r() * 4), opp = game[0] === club.id ? game[1] : game[0]
+      assert.equal(pv.opp, opp)
+      finishGame(s, [mine, theirs])
+      const facts = { mine, theirs, opp, goal: pv.goal, played: w % 4 !== 3, tackles: 7, special: 1, assists: 2, scorers: Array(mine).fill('Eastlake') }
+      const rep = report(s, facts)
+      assert.ok(rep.head.length > 10 && !/undefined|NaN/.test(rep.head), rep.head)
+      assert.equal(rep.done, facts.played && met(pv.goal, facts)); assert.equal(rep.bonus, rep.done ? OBJECTIVES[pv.goal].reward : 0)
+      points += rep.bonus
+    }
+    assert.equal(derbies, 1, 'one derby a season')
+    assert.equal(preview(s), null)
+    const v = review(s)
+    assert.ok(v.place >= 1 && v.place <= 12 && v.text.length > 20); assert.equal(v.bonus, points)
+    assert.equal(s.story.form.length, 5); assert.ok(s.story.log.length === WEEKS)
+    const c = chapter(s); assert.equal(c.club, club.id); assert.equal(c.champion, s.champion === club.id)
+    // The board asks for more after a good year, and an old save without a story still opens.
+    const next = newSeason(club.id, 9); ensure(next, { place: v.place })
+    assert.ok(next.story.target >= 1 && next.story.target <= 9)
+    const old = newSeason(club.id, 3); delete old.story
+    assert.ok(preview(old).text)
   }
 })
 

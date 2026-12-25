@@ -32,7 +32,7 @@ export function makeBot(skill, random = Math.random) {
       out.x = (tx - p.x) / len + wx * 0.6; out.z = (tz - p.z) / len + wz * 0.6
       out.sprint = len > 4
       const theirs = b.owner && b.owner.team !== p.team
-      if (theirs && !skill && !process.env.NOPRESS) out.skill = random() < 0.3
+      if (theirs && !skill) out.skill = random() < 0.3
       if (theirs && (tackleIn -= dt) <= 0) {
         if (skill ? len < 1.4 : len < 2.5) { out.shoot = true; tackleIn = skill ? 0.9 : 1 + random() * 2 }
         else if (len > 9 && random() < 0.5) { tap = 0.05; tackleIn = 1 } else tackleIn = 0.2

@@ -2,6 +2,7 @@
 import { el, button } from './dom.js'
 import { TEAMS, teamById, fullName, squad, teamRating, overall, RATINGS, RATING_NAMES, ROLE_NAMES, BOOST_STEP, BOOST_MAX } from './data.js'
 import { standings, nextGame, cupNext, ROUNDS, WEEKS } from './season.js'
+import { targetText, place } from './story.js'
 import { crest } from './ground.js'
 import { clockText } from './hud.js'
 
@@ -96,14 +97,15 @@ export function createScreens(root, api) {
       const left = el('div.lf-col', el('h2', `Lamplight League, season ${season.year}`))
       if (game) {
         const opp = teamById(game[0] === season.team ? game[1] : game[0]), home = game[0] === season.team
-        left.append(el('p', `Week ${season.week + 1} of ${WEEKS}: ${home ? 'at home to' : 'away at'} ${fullName(opp)} (rated ${teamRating(opp.id)})`),
-          btn('Play match', h.play, 'go'), lengthRow(half, h.length), el('div.lf-row', btn('Skip (simulate)', h.sim), btn('Squad', h.squad), btn('Back', h.back)))
+        left.append(el('p', `Week ${season.week + 1} of ${WEEKS}: ${home ? 'at home to' : 'away at'} ${fullName(opp)} (rated ${teamRating(opp.id)})`))
+        if (h.tale) left.append(el('p.lf-ledger', el('b', h.tale.from), h.tale.text), el('p.lf-goal', `Tonight's target: ${h.tale.goalText.toLowerCase()}. Worth ${h.tale.reward} extra training point${h.tale.reward > 1 ? 's' : ''}.`))
+        left.append(btn('Play match', h.play, 'go'), lengthRow(half, h.length), el('div.lf-row', btn('Skip', h.sim), btn('Squad', h.squad), btn('Story', h.story), btn('Back', h.back)))
       } else {
         const won = season.champion === season.team
         left.append(el('p.lf-note', won ? `${fullName(mine)} are champions of the Lamplight League!` : `${fullName(teamById(season.champion))} win the league. You finished ${rows.findIndex(r => r.id === season.team) + 1}.`),
-          btn('Next season', h.another, 'go'), el('div.lf-row', btn('Change club', h.quit), btn('Back', h.back)))
+          h.verdict && el('p.lf-ledger', el('b', 'Odalys Brack, club chair'), h.verdict.text + (h.verdict.top ? ` Top scorer: ${h.verdict.top.name}, ${h.verdict.top.goals}.` : '')),
+          btn('Next season', h.another, 'go'), el('div.lf-row', btn('Story', h.story), btn('Change club', h.quit), btn('Back', h.back)))
       }
-      if (season.last && season.last.length) left.append(el('p', 'Last week: ' + season.last.map(([a, b, x, y]) => `${teamById(a).abbr} ${x}–${y} ${teamById(b).abbr}`).join(', ')))
       const grid = el('div.lf-row', left, table); grid.style.alignItems = 'flex-start'; left.style.flex = '1 1 240px'; left.style.maxWidth = '330px'; table.style.flex = '1 1 300px'
       return show(el('div.lf-screen', grid))
     },
@@ -145,13 +147,32 @@ export function createScreens(root, api) {
       return show(s, head.querySelector('button.go'))
     },
 
-    halftime(sim, h) {
-      return show(el('div.lf-screen', el('div.lf-row', el('h2', 'Half time'), btn('Continue', h.next, 'go'), btn('Finish later', h.quit)), scoreLine(sim), scorers(sim), statsGrid(sim)))
+    halftime(sim, target, h) {
+      return show(el('div.lf-screen', el('div.lf-row', el('h2', 'Half time'), btn('Continue', h.next, 'go'), btn('Finish later', h.quit)), scoreLine(sim), scorers(sim), target && el('p.lf-goal', target), statsGrid(sim)))
     },
 
     result(sim, note, done) {
       const [a, b] = sim.score
       return show(el('div.lf-screen', el('div.lf-row', el('h2', a > b ? 'You win!' : a < b ? 'Beaten' : 'A draw'), btn('Continue', done, 'go')), scoreLine(sim), scorers(sim), note && el('p.lf-note', note), statsGrid(sim)))
+    },
+
+    /** The season so far: what the board wants, the rival, form, scorers and the Ledger's back pages. */
+    story(season, history, back) {
+      const st = season.story, club = teamById(season.team), rival = teamById(st.rival)
+      const head = el('div.lf-row.tight', el('h2', `${club.name}: the story so far`), btn('Back', back, 'go'))
+      const form = el('span.lf-form', st.form.map(r => { const i = el('i', r); i.dataset.r = r; return i }))
+      const top = Object.entries(st.scorers).sort((a, b) => b[1] - a[1]).slice(0, 4)
+      const left = el('div.lf-col',
+        el('p', el('b', 'The board: '), `${targetText(st.target)}. You are ${place(standings(season).findIndex(r => r.id === season.team) + 1)}.`),
+        el('p', el('b', 'The rival: '), `${fullName(rival)}. ${st.derby === 'W' ? 'Beaten this season.' : st.derby === 'L' ? 'They won this season.' : st.derby === 'D' ? 'Drawn this season.' : 'Still to play.'}`),
+        el('p', el('b', 'Form: '), st.form.length ? form : 'no games yet'),
+        el('p', el('b', 'Scorers: '), top.length ? top.map(([n, g]) => `${n} ${g}`).join(', ') : 'nobody yet'),
+        history.length ? el('p', el('b', 'Seasons past: '), history.slice(-3).map(c => `${teamById(c.club).name} ${place(c.place)}${c.champion ? ' (champions)' : ''}`).join(', ')) : null)
+      const right = el('div.lf-col', el('h3', 'The Lamplight Ledger'),
+        st.log.length ? st.log.slice(-5).reverse().map(l => el('p', el('b', `Week ${l.week}: `), l.head)) : el('p', 'Nothing printed yet. Give them something to write about.'),
+        season.last && season.last.length ? el('p.lf-small', 'Last week: ' + season.last.map(([a, b, x, y]) => `${teamById(a).abbr} ${x}–${y} ${teamById(b).abbr}`).join(', ')) : null)
+      const grid = el('div.lf-row', left, right); grid.style.alignItems = 'flex-start'; left.style.flex = '1 1 260px'; right.style.flex = '1 1 300px'
+      return show(el('div.lf-screen', head, grid), head.querySelector('button.go'))
     },
 
     confirm(title, body, yes, no) {

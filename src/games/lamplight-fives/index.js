@@ -9,9 +9,10 @@ import { newSeason, nextGame, finishGame, simulate, newCup, cupNext, cupFinish, 
 import { el } from './dom.js'
 import { CSS } from './style.js'
 import { seeded } from './data.js'
+import { ensure, preview, report, review, chapter, OBJECTIVES } from './story.js'
 
-const newCareer = () => ({ games: 0, wins: 0, goals: 0, tackles: 0, clean: 0, bestMargin: 0, bestGoals: 0, streak: 0, bestStreak: 0, titles: 0, cups: 0, hardWins: 0, hatTricks: 0, longGoals: 0, lateGoals: 0, headers: 0, volleys: 0, curlers: 0, skills: 0 })
-const newSave = () => ({ career: newCareer(), season: null, cup: null, resume: null, quick: { home: 'lamplighters', away: 'herons', half: 2 }, points: 0, boosts: {}, club: 'lamplighters' })
+const newCareer = () => ({ games: 0, wins: 0, goals: 0, tackles: 0, clean: 0, bestMargin: 0, bestGoals: 0, streak: 0, bestStreak: 0, titles: 0, cups: 0, hardWins: 0, hatTricks: 0, longGoals: 0, lateGoals: 0, headers: 0, volleys: 0, curlers: 0, skills: 0, targets: 0, derbies: 0 })
+const newSave = () => ({ career: newCareer(), season: null, cup: null, resume: null, quick: { home: 'lamplighters', away: 'herons', half: 2 }, points: 0, boosts: {}, club: 'lamplighters', history: [] })
 
 const controls = {
   sets: {
@@ -106,22 +107,28 @@ async function create(ctx) {
       if (!s) {
         lineUp(pick)
         return screens.pickClub('League season', 'Eleven matches, one against every other club. Most points wins the Lamplight League.', pick, save.boosts, id => { pick = id; go('league') }, () => {
-          save.season = newSeason(pick); setClub(pick); ctx.save.commit(); go('league')
+          save.season = newSeason(pick); ensure(save.season); setClub(pick); ctx.save.commit(); go('league')
         }, () => go('title'))
       }
       lineUp(s.team)
+      ensure(s)
+      const pv = preview(s)
       return screens.league(s, save.quick.half, {
-        play: () => guard(() => { const [home, away] = nextGame(s); startMatch({ mode: 'league', home: s.team, away: home === s.team ? away : home, half: save.quick.half, host: home }) }),
+        tale: pv, verdict: pv ? null : review(s),
+        story: () => screens.story(s, save.history, () => go('league')),
+        play: () => guard(() => { const [home, away] = nextGame(s); startMatch({ mode: 'league', home: s.team, away: home === s.team ? away : home, half: save.quick.half, host: home, goal: pv.goal, special: 0, assists: 0, late: false }) }),
         length: m => { save.quick.half = m; go('league') },
         sim: () => guard(() => {
           const [a, b] = nextGame(s)
           let [x, y] = simulate(a, b, seeded(Date.now() % 100000), save.boosts)
           if (a !== s.team) [x, y] = [y, x]
-          finishGame(s, [x, y], save.boosts); award()
+          const opp = a === s.team ? b : a
+          finishGame(s, [x, y], save.boosts)
+          report(s, { mine: x, theirs: y, opp, played: false, scorers: [] }); award()
           ctx.toast(`Final score ${x} to ${y}`); ctx.save.commit(); go('league')
         }),
         squad: () => go('squad'),
-        another: () => { const next = newSeason(s.team); next.year = s.year + 1; save.season = next; ctx.save.commit(); go('league') },
+        another: () => { const next = newSeason(s.team); next.year = s.year + 1; ensure(next, { place: review(s).place }); save.season = next; ctx.save.commit(); go('league') },
         quit: () => screens.confirm('Start again with another club?', 'This league table is cleared. Career records and training stay.', () => { save.season = null; dropResume('league'); ctx.save.commit(); go('league') }, () => go('league')),
         back: () => go('title'),
       })
@@ -206,13 +213,17 @@ async function create(ctx) {
     ctx.setControls('menu')
     hud.show(false)
     keep(); ctx.save.commit()
-    screens.halftime(sim, { next: () => { sim.nextHalf(); play(); hud.big('SECOND HALF'); sound.whistle() }, quit: quitToMenu })
+    screens.halftime(sim, match.goal ? `Tonight's target: ${OBJECTIVES[match.goal].text.toLowerCase()}` : '', { next: () => { sim.nextHalf(); play(); hud.big('SECOND HALF'); sound.whistle() }, quit: quitToMenu })
   }
 
   /** Titles are counted once, when they are decided. */
   function award() {
     const s = save.season, c = save.cup
-    if (s && s.champion && !s.counted) { s.counted = true; if (s.champion === s.team) save.career.titles++ }
+    if (s && s.champion && !s.counted) {
+      s.counted = true; if (s.champion === s.team) save.career.titles++
+      // The season goes into the club's history.
+      save.history.push(chapter(s)); if (save.history.length > 10) save.history.shift()
+    }
     if (c && c.winner && !c.counted) { c.counted = true; if (c.winner === c.team) save.career.cups++ }
   }
 
@@ -231,8 +242,16 @@ async function create(ctx) {
     let note = '', earned = match.mode === 'quick' ? (won ? 1 : 0) : won ? 3 : mine === theirs ? 2 : 1
     if (givenUp) earned = 0
     if (match.mode === 'league' && save.season) {
-      finishGame(save.season, [mine, theirs], save.boosts); award()
-      if (save.season.champion) note = save.season.champion === save.season.team ? 'You are champions of the Lamplight League! ' : 'The season is over. '
+      finishGame(save.season, [mine, theirs], save.boosts)
+      const rep = report(save.season, { mine, theirs, opp: match.away, goal: match.goal, played: !givenUp, tackles: sim.stats[0].tackles, special: match.special, assists: match.assists, late: !!match.late && won,
+        scorers: sim.goals.filter(g => g.team === 0 && !g.own).map(g => g.name.split('-')[0]) })
+      award()
+      earned += rep.bonus
+      if (rep.done) c.targets++
+      if (won && match.away === save.season.story.rival) c.derbies++
+      note = `${rep.head}. ${rep.best ? rep.best + '. ' : ''}`
+      if (match.goal && !givenUp) note += rep.done ? `Target met: ${rep.goalText.toLowerCase()}. ` : `Target missed: ${rep.goalText.toLowerCase()}. `
+      if (save.season.champion) note += save.season.champion === save.season.team ? 'You are champions of the Lamplight League! ' : 'The season is over. '
     } else if (match.mode === 'cup' && save.cup) {
       const round = ROUNDS[save.cup.round]
       cupFinish(save.cup, [mine, theirs], save.boosts); award()
@@ -294,6 +313,7 @@ async function create(ctx) {
         hud.big(e.own ? 'OWN GOAL' : e.first === 'header' ? 'HEADER!' : e.first === 'volley' ? 'VOLLEY!' : 'GOAL!', e.own ? t.name : `${p.def.first} ${p.def.last}${e.assist ? ` · from ${e.assist.def.last.split('-')[0]}` : ''}`, t.main)
         say(e.own ? 'own' : e.late ? 'late' : e.first === 'header' ? 'headed' : e.first === 'volley' ? 'volleyed' : e.dist > 11 ? 'long' : e.curl ? 'curled' : e.dist < 3.5 ? 'tap' : 'goal', p)
         if (e.team === 0 && !e.own) { const c = save.career; if (e.dist > 11) c.longGoals++; if (e.late) c.lateGoals++; if (e.first === 'header') c.headers++; if (e.first === 'volley') c.volleys++; if (e.curl) c.curlers++ }
+        if (e.team === 0 && !e.own && match) { if (e.first || e.curl) match.special = (match.special || 0) + 1; if (e.assist) match.assists = (match.assists || 0) + 1; if (e.late) match.late = true }
         replayAt = 1.7
         break
       }
