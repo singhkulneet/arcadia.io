@@ -99,8 +99,10 @@ test('left alone with the stick let go, an aeroplane in the air keeps flying on 
   }
 })
 
-test('the autopilot finishes every one of the forty flights on Fun, and every landing earns three stars', async () => {
-  assert.equal(MISSIONS.length, 40)
+test('the autopilot finishes every one of the fifty flights on Fun, and every landing earns three stars', async () => {
+  assert.equal(MISSIONS.length, 50)
+  const jobs = MISSIONS.filter(m => m.group === 'career')
+  assert.equal(jobs.length, 10); assert.ok(jobs.every(j => j.plane && j.time && j.weather && j.story.before.length && j.story.after.length), 'a job is missing its aeroplane, hour, weather or story')
   assert.equal(progress.stars.max, MISSIONS.length * 3)
   for (const def of MISSIONS) {
     const m = await fly(def)
@@ -267,7 +269,7 @@ test('keys on a computer: the first lesson is flown and saved, a crossing reache
   assert.ok(data.stars['school-1'] >= 1, 'the lesson was not saved'); assert.equal(data.career.flights, 1)
   // world tour, leg one: open it, skip ahead to the crossing, and arrive
   await page.evaluate(() => { const d = __shell.session.ctx.save.data; d.stars['school-2'] = d.stars['school-3'] = 3 })
-  await page.click('text=Menu'); await page.click('text=Flights'); await page.click('.ca-item:has-text(" to ")'); await page.click('.ca-screen button.go')
+  await page.click('text=Menu'); await page.click('text=Flights'); await page.click('.ca-item:has-text("San Francisco to")'); await page.click('.ca-screen button.go')
   await flying(page)
   await page.evaluate(() => { const g = __shell.session.instance, f = g.flight; f.inAir({ x: f.x, z: f.z, alt: f.y + 600, heading: f.heading, speed: 60 }); __shell.step(30) })
   assert.equal(await page.evaluate(() => __shell.session.instance.mode), 'cruise')

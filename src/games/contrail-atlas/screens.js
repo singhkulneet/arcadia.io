@@ -24,20 +24,22 @@ export function createScreens(root, api) {
   const tap = (f, sound = 'click') => () => { api.sound(sound); f() }
   const back = (to = 'title') => button('', tap(() => api.go(to), 'back'), 'Back')
   const pick = (label, list, value, text, change, locked) => el('div.ca-col', el('h3', label), el('div.ca-row', list.map(v => { const b = button(v === value ? 'on' : '', tap(() => change(v)), text(v)); if (locked && locked(v)) b.disabled = true; return b })))
+  // a few lines of dialogue: who speaks, then what they say
+  const talk = lines => (lines || []).map(([who, text]) => el('p.ca-say', el('b', who), text))
   const planeLine = p => `${p.cls} · stalls at ${Math.round(stallSpeed(p, 1) * KT)} knots · needs ${p.runway} m of runway`
 
   return {
     hide() { if (screen) screen.remove(); screen = null },
     get open() { return !!screen },
 
-    title(save, total, next) {
+    title(save, total, next, rank) {
       show('',
         el('h1', 'Contrail ', el('b', 'Atlas')),
         el('p', 'Fly real places around the world: the bay at San Francisco, the Alps, Manhattan, Rio, Everest. Take off, find the horizon, and land.'),
         el('div.ca-col',
           button('go', tap(() => api.go('brief', next.id), 'confirm'), `Start: ${next.title}`, el('small', next.text)),
           button('', tap(() => api.go('free')), 'Free flight', el('small', 'Any place, any aeroplane, any hour. Go where you like.')),
-          button('', tap(() => api.go('missions')), 'Flights', el('small', `${total} of ${MISSIONS.length * 3} stars`)),
+          button('', tap(() => api.go('missions')), 'Flights', el('small', `${rank} · ${total} of ${MISSIONS.length * 3} stars`)),
           button('', tap(() => api.go('hangar')), 'Hangar', el('small', planeById(save.plane).name)),
           button('', tap(() => api.go('help')), 'How to fly'),
           button('', tap(() => api.exit(), 'back'), 'Leave'),
@@ -56,12 +58,12 @@ export function createScreens(root, api) {
     brief(m, save, opt, change, start, planes) {
       const from = placeById(m.place), to = m.to && placeById(m.to), hop = to && between(from, to), map = to ? el('canvas.ca-map') : null
       if (map) drawAtlas(map, { from, to })
-      show('', el('h3', GROUPS.find(g => g[0] === m.group)[1]), el('h2', m.title), el('p', m.text),
+      show('', el('h3', GROUPS.find(g => g[0] === m.group)[1]), el('h2', m.title), el('p', m.text), talk(m.story && m.story.before),
         to ? el('p', `${from.name} to ${to.name}: ${Math.round(hop.km).toLocaleString('en')} km. You fly the departure and the arrival; the crossing between runs as fast or as slow as you like.`) : el('p', `${from.name}, ${from.country}. ${from.text}`),
         map,
         m.plane ? el('p', `Aeroplane: ${planeById(m.plane).name}.`) : pick('Aeroplane', planes.map(p => p.id), opt.plane, id => planeById(id).name, v => change({ plane: v })),
-        pick('Time of day', TIMES.map(t => t.id), opt.time, id => TIMES.find(t => t.id === id).name, v => change({ time: v })),
-        pick('Weather', WEATHER.map(t => t.id), opt.weather, id => WEATHER.find(t => t.id === id).name, v => change({ weather: v })),
+        m.time ? el('p', `${TIMES.find(t => t.id === m.time).name}, ${WEATHER.find(t => t.id === m.weather).name.toLowerCase()}.`) : [pick('Time of day', TIMES.map(t => t.id), opt.time, id => TIMES.find(t => t.id === id).name, v => change({ time: v })),
+        pick('Weather', WEATHER.map(t => t.id), opt.weather, id => WEATHER.find(t => t.id === id).name, v => change({ weather: v }))],
         el('div.ca-row.ca-acts', button('go', tap(start, 'confirm'), 'Start flight', el('small', save.stars[m.id] ? `Best so far ${stars(save.stars[m.id])}` : 'Not flown yet')), back(m.group === 'school' && !save.stars[m.id] ? 'title' : 'missions')))
     },
 
@@ -117,7 +119,7 @@ export function createScreens(root, api) {
     result(r) {
       const L = r.landing
       show('', el('h3', r.title), el('h2', r.failed ? r.failed : r.stars === 3 ? 'Beautifully flown' : 'Flight complete'),
-        r.failed ? el('p', r.why) : el('div.ca-stars', stars(r.stars)),
+        r.failed ? el('p', r.why) : el('div.ca-stars', stars(r.stars)), r.failed ? null : talk(r.say),
         L && !r.failed ? [el('div.ca-big', `${L.score}`), el('p', `Landing score. ${L.notes.join('. ')}.${L.feet ? ` Touched down at ${L.feet} feet a minute.` : ''}`)] : null,
         !L && !r.failed && r.par ? el('p', `Time ${Math.floor(r.time / 60)}:${String(Math.round(r.time % 60)).padStart(2, '0')}. Three stars under ${Math.floor(r.par / 60)}:${String(Math.round(r.par % 60)).padStart(2, '0')}.`) : null,
         (r.gifts || []).map(g => el('div.ca-gift', `Unlocked · ${g.cls}: ${g.name}`)),

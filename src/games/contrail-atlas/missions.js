@@ -7,6 +7,42 @@ const D = Math.PI / 180
 const TOUR = ['sf', 'canyon', 'nyc', 'rio', 'cape', 'alps', 'dubai', 'everest', 'tokyo', 'sydney', 'lakes', 'hawaii', 'sf']
 const BEST = { everest: 'marmot', lakes: 'finch', alps: 'finch', canyon: 'finch' }
 
+// The career: a small made-up air service, told in ten jobs. Each fixes the aeroplane, the hour and the weather.
+const O = 'Odile, dispatch', T = 'Tam, mechanic', R = 'Rook, chief pilot'
+const job = (n, title, o) => ({ id: 'job-' + n, group: 'career', title, ...o })
+const CAREER = [
+  job(1, 'First day', { place: 'sf', plane: 'finch', time: 'morning', weather: 'fair', start: 'runway', steps: [{ t: 'takeoff' }, { t: 'gates', gates: 'circuit' }, { t: 'land' }],
+    text: 'Your first morning at Atlas Air Service, a three-aeroplane outfit that has not yet lost a parcel. Fly one circuit so the chief pilot can watch.',
+    story: { before: [[O, 'So you are the new one. The Finch is fuelled. Rook wants one circuit, nothing fancy.'], [R, 'Round the field and back on the numbers. I will be the one on the grass with the coffee.']], after: [[R, 'That will do. You start on the mail tomorrow.'], [T, 'Bring her back like that every time and you and I will get along.']] } }),
+  job(2, 'The canyon mail', { place: 'sf', to: 'canyon', plane: 'marmot', time: 'morning', weather: 'clear', start: 'runway', steps: [{ t: 'takeoff' }, { t: 'climb', agl: 450 }, { t: 'cruise' }, { t: 'land' }],
+    text: 'Six sacks of mail for the rim of the Grand Canyon. The field is high and the air is thin: carry a little extra speed.',
+    story: { before: [[O, 'Canyon Field has not had post in a week. The Marmot is loaded.'], [T, 'It is seven thousand feet up there. She will use more runway than you expect.']], after: [[O, 'The postmistress called. She says you waved. Do not wave, fly.']] } }),
+  job(3, 'A part for Sion', { place: 'alps', plane: 'tern', time: 'afternoon', weather: 'broken', start: 'final', dist: 6500, steps: [{ t: 'land' }],
+    text: 'A grounded rescue helicopter in the Rhône valley needs a gearbox today. The valley is full of broken cloud.',
+    story: { before: [[O, 'The part is strapped in the Tern and you are already on the way down. Cloud is sitting on the valley walls.'], [R, 'Stay on the needles. The mountains do not move out of the way.']], after: [[T, 'Their mechanic says the helicopter flew within the hour. Good work.']] } }),
+  job(4, 'Night freight', { place: 'nyc', plane: 'pelican', time: 'night', weather: 'fair', start: 'final', dist: 7000, steps: [{ t: 'land' }],
+    text: 'Nineteen tonnes of freighter, a city of lights and one long runway. Your first landing after dark.',
+    story: { before: [[O, 'Kennedy has you number one. The Pelican is heavy tonight, so be gentle with her.'], [R, 'Red over white on the slope lights and you are all right.']], after: [[O, 'On time. The night shift sends its thanks and a cold sandwich.']] } }),
+  job(5, 'The film crew', { place: 'rio', plane: 'bramble', time: 'golden', weather: 'fair', start: 'air', steps: [{ t: 'gates', gates: 'sights' }],
+    text: 'A director wants the old biplane in front of every postcard view of Rio before the light goes.',
+    story: { before: [[O, 'The camera ship is behind you. Hit each mark and keep it smooth.'], [T, 'She is eighty years younger than she looks. Do not bend her.']], after: [[O, 'They want you for the sequel. I told them your rate doubled.']] } }),
+  job(6, 'Storm over the bay', { place: 'tokyo', plane: 'heron', time: 'dusk', weather: 'storm', start: 'final', dist: 7000, steps: [{ t: 'land' }],
+    text: 'Seventy-five passengers and a storm front crossing Tokyo Bay. Everyone else has diverted.',
+    story: { before: [[O, 'Haneda is open, just. Gusts across the runway and rain on the glass.'], [R, 'Fly the aeroplane all the way to the ground. If it looks wrong, add power and go round.']], after: [[R, 'I watched the trace. I would have signed that landing myself.']] } }),
+  job(7, 'The shelf', { place: 'dubai', to: 'everest', plane: 'marmot', time: 'morning', weather: 'clear', start: 'runway', steps: [{ t: 'takeoff' }, { t: 'climb', agl: 450 }, { t: 'cruise' }, { t: 'land' }],
+    text: 'Medicine for a clinic above Lukla. The strip is short, steep and ends in a wall of rock. There is no second try.',
+    story: { before: [[O, 'The clinic radioed at dawn. They need the box today and the weather window is short.'], [R, 'Lukla slopes uphill. Aim for the very start of it and do not float.']], after: [[O, 'The doctor says the box arrived unbroken. So, I gather, did you.'], [T, 'I have never been so glad to see mud on a Marmot.']] } }),
+  job(8, 'Long haul', { place: 'sydney', to: 'hawaii', plane: 'atlas', time: 'dusk', weather: 'fair', start: 'runway', steps: [{ t: 'takeoff' }, { t: 'climb', agl: 600 }, { t: 'cruise' }, { t: 'land' }],
+    text: 'Atlas Air Service has leased its first giant. Four engines, three hundred seats and eight thousand kilometres of ocean.',
+    story: { before: [[O, 'Do not look at what the lease costs. Just bring her to Honolulu.'], [R, 'She is slow to answer. Think a minute ahead and she is a pussycat.']], after: [[O, 'Three hundred people clapped. I am told that is normal and you should not let it go to your head.']] } }),
+  job(9, 'The air show', { place: 'cape', plane: 'zest', time: 'afternoon', weather: 'clear', start: 'air', steps: [{ t: 'gates', gates: 'bay' }],
+    text: 'Cape Town is holding an air show and the service has a display slot. Thread the rings in front of the crowd.',
+    story: { before: [[R, 'I flew this display for ten years. Today it is yours.'], [T, 'Full control is in the pause menu if you want to roll her. I did not tell you that.']], after: [[R, 'The crowd liked it. More to the point, so did I.']] } }),
+  job(10, 'Home', { place: 'hawaii', to: 'sf', plane: 'aurelia', time: 'golden', weather: 'fair', start: 'runway', steps: [{ t: 'takeoff' }, { t: 'climb', agl: 600 }, { t: 'cruise' }, { t: 'land' }],
+    text: 'One last leg: the company jet, home across the Pacific to the bay where you started.',
+    story: { before: [[O, 'Rook is in the back with a folder and will not say what is in it. Fly nicely.']], after: [[R, 'The folder is a contract. Chief pilot, when I retire in the spring. You have earned it.'], [O, 'Welcome home, Captain. The Finch is fuelled, if you ever miss her.']] } }),
+]
+
 export const MISSIONS = [
   { id: 'school-1', group: 'school', title: 'First flight', place: 'sf', plane: 'finch', start: 'runway', steps: [{ t: 'takeoff' }, { t: 'climb', agl: 300 }],
     text: 'Open the throttle, ease back at speed and climb to 1,000 feet over the bay.' },
@@ -16,6 +52,7 @@ export const MISSIONS = [
     text: 'You are lined up with the runway. Keep the rings in the middle, ease the power off, and let it settle.' },
   { id: 'school-4', group: 'school', title: 'Once round the field', place: 'sf', plane: 'finch', start: 'runway', steps: [{ t: 'takeoff' }, { t: 'gates', gates: 'circuit' }, { t: 'land' }],
     text: 'Take off, fly a box around the airport and land where you started. The whole of flying in five minutes.' },
+  ...CAREER,
   ...PLACES.map(p => ({ id: 'land-' + p.id, group: 'approach', title: `${p.airports[0].name} approach`, place: p.id, best: BEST[p.id] || 'finch', short: p.airports[0].length, start: 'final', dist: 5500, steps: [{ t: 'land' }],
     text: p.id === 'everest' ? 'A short strip on a mountain shelf with a wall at the far end. One try, no going round.' : `Fly the approach and land at ${p.airports[0].name}.` })),
   ...PLACES.map(p => ({ id: 'see-' + p.id, group: 'sights', title: `${p.name} sights`, place: p.id, best: p.id === 'everest' ? 'tern' : BEST[p.id] || 'finch', start: 'air', steps: [{ t: 'gates', gates: 'sights' }],
@@ -27,7 +64,7 @@ export const MISSIONS = [
   }),
 ]
 export const missionById = id => MISSIONS.find(m => m.id === id)
-export const GROUPS = [['school', 'Flight school'], ['tour', 'World tour'], ['approach', 'Approaches'], ['sights', 'Sightseeing']]
+export const GROUPS = [['school', 'Flight school'], ['career', 'Atlas Air Service'], ['tour', 'World tour'], ['approach', 'Approaches'], ['sights', 'Sightseeing']]
 
 /** Great-circle distance in kilometres and initial bearing in degrees. */
 export function between(a, b) {

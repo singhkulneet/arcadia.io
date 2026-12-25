@@ -17,9 +17,10 @@ export function createHud(root, api) {
   const warn = el('div.ca-warn'), note = el('div.ca-note'), mark = el('div.ca-mark', el('i'), el('span'))
   const cMap = el('canvas'), cText = el('p'), cSlow = button('', () => api.cruise(-1), 'Slower'), cFast = button('', () => api.cruise(1), 'Faster'), cSkip = button('', () => api.cruise(0), 'Skip to arrival')
   const cruise = el('div.ca-cruise', cMap, cText, el('div', cSlow, cFast, cSkip))
-  const hud = el('div.ca-hud', el('div.ca-head', tape, goal), spdBox, altBox, att, thr, sys, keys, warn, note, mark, cruise)
+  const nLoc = el('i'), nGs = el('u'), ils = el('div.ca-ils', nLoc, nGs)
+  const hud = el('div.ca-hud', el('div.ca-head', tape, goal), spdBox, altBox, att, ils, thr, sys, keys, warn, note, mark, cruise)
   root.append(white, hud)
-  hud.hidden = true; warn.hidden = true; note.style.opacity = 0; mark.hidden = true; cruise.hidden = true
+  hud.hidden = true; ils.hidden = true; warn.hidden = true; note.style.opacity = 0; mark.hidden = true; cruise.hidden = true
   const g = tape.getContext('2d')
   let lastHd = -99, noteFor = 0, last = {}, mapAt = -1
   const set = (node, key, text) => { if (last[key] !== text) { last[key] = text; node.textContent = text } }
@@ -36,7 +37,7 @@ export function createHud(root, api) {
   }
 
   return {
-    show(on) { hud.hidden = !on; if (!on) { warn.hidden = true; mark.hidden = true; cruise.hidden = true } },
+    show(on) { hud.hidden = !on; if (!on) ils.hidden = true; if (!on) { warn.hidden = true; mark.hidden = true; cruise.hidden = true } },
     touch(on) { root.classList.toggle('touch', on) },
     white(v) { white.style.opacity = v.toFixed(2) },
     note(text, secs = 5) { note.textContent = text; note.style.opacity = 1; noteFor = secs },
@@ -73,6 +74,8 @@ export function createHud(root, api) {
       set(cText, 'ctext', c.text)
       if (Math.abs(c.progress - mapAt) > 0.004) { mapAt = c.progress; drawAtlas(cMap, { from: c.from, to: c.to, progress: c.progress }) }
     },
+    /** Landing guidance: both -1..1; the needles show where the proper path lies. null hides them. */
+    guide(loc, gs) { if (loc == null) { if (!ils.hidden) ils.hidden = true; return } ils.hidden = false; nLoc.style.transform = `translateX(${(loc * 24).toFixed(1)}px)`; nGs.style.transform = `translateY(${(-gs * 24).toFixed(1)}px)`; cls(ils, 'ilsok', 'ok', Math.abs(loc) < 0.25 && Math.abs(gs) < 0.3) },
     destroy() { white.remove(); hud.remove() },
   }
 }

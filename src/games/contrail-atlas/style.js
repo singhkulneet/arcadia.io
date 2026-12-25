@@ -20,6 +20,10 @@ export const CSS = `
 .ca-att i{position:absolute;left:-60%;right:-60%;top:50%;height:160%;background:#7a5a33;border-top:2px solid #fff;transform-origin:50% 0}
 .ca-att u{position:absolute;left:18%;right:18%;top:50%;height:2px;margin-top:-1px;background:#ffd75a;box-shadow:0 0 3px #000}
 .ca-att u:after{content:"";position:absolute;left:50%;top:-3px;width:8px;height:8px;margin-left:-4px;border-radius:50%;background:#ffd75a}
+.ca-ils{position:absolute;left:50%;bottom:calc(92px + var(--sb,0px));margin-left:-29px;width:58px;height:58px;border-radius:9px;background:rgba(8,14,24,.5);border:1px solid rgba(190,220,255,.35)}
+.ca-ils:before{content:"";position:absolute;left:50%;top:50%;width:8px;height:8px;margin:-5px;border:1px solid rgba(255,255,255,.8);border-radius:50%}
+.ca-ils i,.ca-ils u{position:absolute;background:#ff5ad1;border-radius:2px}.ca-ils i{left:50%;top:6px;bottom:6px;width:3px;margin-left:-1.5px}.ca-ils u{top:50%;left:6px;right:6px;height:3px;margin-top:-1.5px}
+.ca-ils.ok i,.ca-ils.ok u{background:#9dffb0}
 .ca-sys{position:absolute;left:calc(50% + 50px);bottom:calc(10px + var(--sb,0px));display:flex;flex-direction:column;gap:2px;font-size:11px;letter-spacing:.06em;text-align:left}
 .ca-sys span{padding:1px 7px;border-radius:6px;background:rgba(8,14,24,.55);white-space:nowrap}
 .ca-sys span.on{color:#9dffb0}.ca-sys span.move{color:#ffd75a}
@@ -62,6 +66,8 @@ export const CSS = `
 .ca-acts{flex-wrap:nowrap}
 .ca-acts .go{flex:1}
 .ca-screen p.ca-fine{font-size:11px;opacity:.65}
+.ca-screen p.ca-say{padding:6px 10px;border-left:3px solid #ffd75a;background:rgba(255,215,90,.08);border-radius:0 8px 8px 0}
+.ca-say b{display:block;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:#ffd75a}
 .ca-col{display:flex;flex-direction:column;gap:7px;align-items:stretch}
 .ca-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr));gap:8px}
 .ca-item{display:grid!important;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}
@@ -78,6 +84,6 @@ export const CSS = `
 .ca-map{width:100%;height:auto;border-radius:10px;background:#0b1624;border:1px solid rgba(150,190,255,.25)}
 @keyframes ca-blink{50%{opacity:.35}}
 @media (max-width:720px){.ca-screen>*{max-width:78%}}
-@media (orientation:portrait){.ca-screen{background:rgba(6,12,24,.86)}.ca-screen>*{max-width:100%}.ca-att{bottom:calc(214px + var(--sb,0px))}.ca-sys,.ca-thr{bottom:calc(216px + var(--sb,0px))}.ca-tape{min-width:64px}.ca-keys{top:calc(62px + var(--st,0px))}.ca-spd{top:calc(156px + var(--st,0px))}}
+@media (orientation:portrait){.ca-screen{background:rgba(6,12,24,.86)}.ca-screen>*{max-width:100%}.ca-att{bottom:calc(214px + var(--sb,0px))}.ca-ils{bottom:calc(298px + var(--sb,0px))}.ca-sys,.ca-thr{bottom:calc(216px + var(--sb,0px))}.ca-tape{min-width:64px}.ca-keys{top:calc(62px + var(--st,0px))}.ca-spd{top:calc(156px + var(--st,0px))}}
 @media (prefers-reduced-motion:reduce){.ca-warn{animation:none}}
 `

@@ -18,7 +18,7 @@ import * as THREE from 'three'
 
 const D = Math.PI / 180
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v
-const newCareer = () => ({ flights: 0, landings: 0, smooth: 0, bestLanding: 0, places: [], km: 0, gates: 0, tours: 0, lukla: 0, night: 0, topSpeed: 0, topAlt: 0, crashes: 0 })
+const newCareer = () => ({ flights: 0, landings: 0, smooth: 0, bestLanding: 0, places: [], km: 0, gates: 0, tours: 0, lukla: 0, night: 0, topSpeed: 0, topAlt: 0, crashes: 0, jobs: 0 })
 const newSave = () => ({ full: false, plane: 'finch', place: 'sf', time: 'morning', weather: 'fair', begin: 'runway', cam: 'chase', invert: false, auto: true, hints: 0, stars: {}, career: newCareer() })
 const totalStars = d => Object.values((d && d.stars) || {}).reduce((a, b) => a + (b || 0), 0)
 const WIND = [0.3, 0.8, 1.25].map(k => ({ k }))
@@ -93,10 +93,11 @@ async function create(ctx) {
   const fits = (m, p) => !m.short || p.runway <= m.short
   const openFor = m => {
     if (m.group === 'tour') { const i = +m.id.split('-')[1]; return i === 1 ? !!save.stars['school-3'] || !!save.stars['tour-1'] : !!save.stars[`tour-${i - 1}`] }
+    if (m.group === 'career') { const i = +m.id.split('-')[1]; return i === 1 ? !!save.stars['school-1'] || !!save.stars['job-1'] : !!save.stars[`job-${i - 1}`] }
     if (m.group === 'school') { const i = +m.id.split('-')[1]; return i === 1 || !!save.stars[`school-${i - 1}`] || !!save.stars[m.id] }
     return true
   }
-  const nextMission = () => MISSIONS.find(m => m.group === 'school' && !save.stars[m.id]) || MISSIONS.find(m => m.group === 'tour' && !save.stars[m.id]) || MISSIONS.find(m => !save.stars[m.id]) || MISSIONS[4]
+  const nextMission = () => MISSIONS.find(m => m.group === 'school' && !save.stars[m.id]) || MISSIONS.find(m => m.group === 'career' && !save.stars[m.id]) || MISSIONS.find(m => m.group === 'tour' && !save.stars[m.id]) || MISSIONS.find(m => !save.stars[m.id]) || MISSIONS[4]
 
   // ---------------------------------------------------------------- the aeroplane behind the menus
   async function demo(placeId = save.place, planeId = save.plane) {
@@ -124,15 +125,15 @@ async function create(ctx) {
   async function go(name, arg) {
     if (busy) return
     if (mode !== 'menu') { toMenu(); busy = true; try { await demo() } finally { busy = false } }
-    if (name === 'title') return screens.title(save, totalStars(save), nextMission())
+    if (name === 'title') return screens.title(save, totalStars(save), nextMission(), ['Trainee', 'Trainee', 'Line pilot', 'Line pilot', 'First officer', 'First officer', 'Senior first officer', 'Captain', 'Captain', 'Senior captain', 'Chief pilot'][Math.min(10, save.career.jobs || 0)])
     if (name === 'missions') return screens.missions(save, openFor)
     if (name === 'help') return screens.help(save.invert, () => { save.invert = !save.invert; ctx.save.commit(); go('help') }, save.full, () => { save.full = !save.full; ctx.save.commit(); go('help') })
     if (name === 'hangar') return screens.hangar(save, totalStars(save), async id => { save.plane = id; ctx.save.commit(); busy = true; try { await demo(save.place, id) } finally { busy = false } go('hangar') })
     if (name === 'brief') {
       const m = missionById(arg), planes = unlocked().filter(p => fits(m, p))
       let plane = m.plane || (planes.some(p => p.id === save.plane) ? save.plane : (planes.find(p => p.id === m.best) || planes[0]).id)
-      if (!opt || opt.mission !== m.id) opt = { mission: m.id, plane, time: save.time, weather: m.group === 'school' ? 'fair' : save.weather }
-      return screens.brief(m, save, opt, change => { Object.assign(opt, change); if (change.time) save.time = change.time; if (change.weather) save.weather = change.weather; go('brief', arg) }, () => start({ mission: m.id, place: m.place, plane: opt.plane, time: opt.time, weather: opt.weather, begin: m.start }), planes)
+      if (!opt || opt.mission !== m.id) opt = { mission: m.id, plane, time: m.time || save.time, weather: m.weather || (m.group === 'school' ? 'fair' : save.weather) }
+      return screens.brief(m, save, opt, change => { Object.assign(opt, change); if (m.time) return go('brief', arg); if (change.time) save.time = change.time; if (change.weather) save.weather = change.weather; go('brief', arg) }, () => start({ mission: m.id, place: m.place, plane: opt.plane, time: opt.time, weather: opt.weather, begin: m.start }), planes)
     }
     if (name === 'free') {
       if (!opt || opt.mission) opt = { mission: null, place: save.place, plane: save.plane, time: save.time, weather: save.weather, begin: save.begin }
@@ -164,7 +165,7 @@ async function create(ctx) {
       save.career.flights++
       if (!save.career.places.includes(o.place)) save.career.places.push(o.place)
       ctx.setControls('play'); hud.show(true); hud.cruise(null); sound.song(true); ctx.audio.song(null)
-      rings(); firstHint(o.begin)
+      view.effects.clear(); rings(); firstHint(o.begin)
     } finally { busy = false }
   }
 
@@ -241,13 +242,14 @@ async function create(ctx) {
     const r = mission.result, def = mission.def, before = totalStars(save), c = save.career
     const best = Math.max(save.stars[def.id] || 0, r.stars)
     save.stars[def.id] = best
+    if (def.group === 'career') c.jobs = Math.max(c.jobs || 0, +def.id.split('-')[1])
     if (def.group === 'tour') c.tours = Math.max(c.tours, +def.id.split('-')[1])
     save.hints++
     ctx.save.commit()
     const now = totalStars(save), gifts = PLANES.filter(p => p.need > before && p.need <= now)
     ctx.audio.play('win')
     const i = MISSIONS.indexOf(def), nxt = MISSIONS[i + 1] && MISSIONS[i + 1].group === def.group ? MISSIONS[i + 1] : nextMission()
-    showResult({ title: def.title, stars: r.stars, landing: r.landing, par: r.par, time: r.time, gifts, next: nxt && nxt.id !== def.id && openFor(nxt) ? nxt : null, keep: () => { screens.hide(); mission = null; over = false; mode = 'flight'; ctx.setControls('play'); hud.show(true); view.setRings([]); sound.song(true); ctx.audio.song(null) } })
+    showResult({ title: def.title, say: def.story && def.story.after, stars: r.stars, landing: r.landing, par: r.par, time: r.time, gifts, next: nxt && nxt.id !== def.id && openFor(nxt) ? nxt : null, keep: () => { screens.hide(); mission = null; over = false; mode = 'flight'; ctx.setControls('play'); hud.show(true); view.setRings([]); sound.song(true); ctx.audio.song(null) } })
   }
   function showResult(r) {
     over = true; sound.quiet(); hud.show(false); ctx.setControls('menu')
@@ -259,7 +261,7 @@ async function create(ctx) {
     const c = save.career
     if (e.type === 'liftoff') hud.note('Airborne. Hold the nose a little above the horizon and let the speed build.', 5)
     else if (e.type === 'touchdown') {
-      sound.touchdown(e.sink); ctx.input.rumble(Math.min(1, 0.3 + e.sink * 0.2), 160)
+      sound.touchdown(e.sink); view.effects.smoke(flight); ctx.input.rumble(Math.min(1, 0.3 + e.sink * 0.2), 160)
       const s = landingScore(e, aid.level)
       c.landings++; c.bestLanding = Math.max(c.bestLanding, e.runway ? s.score : 0); if (e.sink < 1.3 && e.runway) c.smooth++
       if (view.state.night > 0.5 && e.runway) c.night++
@@ -322,13 +324,17 @@ async function create(ctx) {
       if (!f) return
       if (mode === 'menu') { view.orbit.yaw += dt * 0.06; view.orbit.idle = 0; view.follow(f, alpha, dt, true); view.draw(dt); return }
       view.follow(f, busy || over ? 1 : alpha, dt)
+      // rain falls under a dark sky, below and inside the cloud; cloud itself is bumpy
+      const wet = mode === 'flight' && view.weather.dark ? Math.min(1, view.weather.dark * 1.8) * (f.y < ((view.clouds.layout || {}).base || 0) + 500 ? 1 : 0) : 0
+      f.rough = mode === 'flight' ? view.clouds.inside * (0.35 + (view.weather.dark || 0)) : 0
+      view.effects.update(dt, f, mode === 'cruise' && cruise && cruise.phase === 'over', wet, ctx.view.dpr * ctx.view.h / 720)
       view.draw(dt, mission && mission.current && mission.current.t === 'gates' ? mission.gate : -1)
       const inCloud = mode === 'flight' ? view.clouds.inside * 0.9 : 0
       hud.white(Math.max(whiteOut, inCloud)); if (mode === 'flight') whiteOut = Math.max(0, whiteOut - dt * 1.2)
       if (ctx.input.device !== lastDevice) { lastDevice = ctx.input.device; hud.touch(lastDevice === 'touch') }
       sound.fly(f, view.mode === 'cockpit' ? 1 : 0, mode === 'cruise')
       hud.tick(dt); hud.labels(RATES[rate] + '×', 'View')
-      if (mode === 'cruise') { hud.set(f, { warn: '', ap: false, speedNote: '' }); hud.goal(cruise ? `Crossing to ${cruise.to.name}` : '', ''); hud.mark(null); return }
+      if (mode === 'cruise') { hud.guide(null); hud.set(f, { warn: '', ap: false, speedNote: '' }); hud.goal(cruise ? `Crossing to ${cruise.to.name}` : '', ''); hud.mark(null); return }
       if (mode !== 'flight' || over) { hud.mark(null); return }
       // warnings
       let warn = ''
@@ -360,6 +366,9 @@ async function create(ctx) {
         else hud.mark(null)
       } else hud.mark(null)
       hud.goal(text, strong)
+      // the two needles: where the way down is, left or right and above or below
+      const la = landing ? mission.airport : !mission && !f.onGround ? world.airports.find(q => Math.hypot(q.x - f.x, q.z - f.z) < 14000 && Math.cos(f.heading - q.rad) > 0.75) : null
+      if (la && !f.onGround) { const aim = Math.min(260, la.length * 0.22), px = f.x - (la.x - la.dx * (la.half - aim)), pz = f.z - (la.z - la.dz * (la.half - aim)), back = -(px * la.dx + pz * la.dz), across = px * -la.dz + pz * la.dx; if (back > 60) hud.guide(clamp(-Math.atan2(across, back) / (3 * D), -1, 1), clamp((la.approach.glide * D - Math.atan2(f.y - f.plane.gearH - la.elev, back)) / (1 * D), -1, 1)); else hud.guide(null) } else hud.guide(null)
     },
 
     resize(v) { view.resize(v) },

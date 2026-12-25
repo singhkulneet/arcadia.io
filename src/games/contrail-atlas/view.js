@@ -5,6 +5,7 @@ import { skyUniforms, setSky, createSkyDome, noiseTexture, TIMES, WEATHER } from
 import { Terrain } from './terrain.js'
 import { Clouds } from './clouds.js'
 import { Life } from './life.js'
+import { Effects } from './effects.js'
 import { Scenery } from './scenery.js'
 import { buildCraft } from './craft.js'
 import { STEP } from './sim.js'
@@ -25,6 +26,7 @@ export class View {
     this.clouds = new Clouds(this.sky, this.noise, ctx.quality); this.scene.add(this.clouds.group)
     this.scenery = new Scenery(this.sky, this.noise); this.scene.add(this.scenery.group)
     this.life = new Life(this.sky); this.scene.add(this.life.group)
+    this.effects = new Effects(this.sky); this.scene.add(this.effects.group)
     this.sunLight = new THREE.DirectionalLight(0xffffff, 1); this.hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1)
     this.scene.add(this.sunLight, this.sunLight.target, this.hemi)
     this.pmrem = new THREE.PMREMGenerator(r); this.envScene = new THREE.Scene(); this.envScene.add(new THREE.Mesh(this.dome.geometry, this.dome.material))
@@ -139,7 +141,7 @@ export class View {
 
   destroy() {
     if (this.craft) this.craft.dispose(); if (this.env) this.env.dispose(); this.pmrem.dispose()
-    this.clouds.dispose(); this.scenery.dispose(); this.life.dispose(); this.terrain.dispose(); this.noise.dispose(); this.dome.geometry.dispose(); this.dome.material.dispose()
+    this.clouds.dispose(); this.scenery.dispose(); this.life.dispose(); this.effects.dispose(); this.terrain.dispose(); this.noise.dispose(); this.dome.geometry.dispose(); this.dome.material.dispose()
     this.ringGeo.dispose(); this.ringMat.forEach(m => m.dispose()); this.shadow.material.dispose(); this.renderer.dispose()
   }
 }

@@ -5,7 +5,7 @@ const stars = d => Object.values((d && d.stars) || {}).reduce((a, b) => a + (b |
 const places = d => (c(d).places || []).length
 
 export default {
-  stars: { max: 120, of: stars, text: 'Up to three for each of forty flights: soft, central landings and quick ring courses' },
+  stars: { max: 150, of: stars, text: 'Up to three for each of fifty flights: soft, central landings and quick ring courses' },
   scores: [
     { id: 'landing', label: 'Best landing score', of: n('bestLanding') },
     { id: 'speed', label: 'Fastest, knots', of: n('topSpeed') },
@@ -27,6 +27,7 @@ export default {
     { id: 'lukla', title: 'The shelf', text: 'Land at Lukla', of: n('lukla'), goal: 1 },
     { id: 'six', title: 'Well travelled', text: 'Visit 6 places', of: places, goal: 6 },
     { id: 'twelve', title: 'The whole atlas', text: 'Visit all 12 places', of: places, goal: 12 },
+    { id: 'chief', title: 'Chief pilot', text: 'Finish all ten jobs for Atlas Air Service', of: n('jobs'), goal: 10 },
     { id: 'tour', title: 'Round the world', text: 'Finish all 12 legs of the tour', of: n('tours'), goal: 12 },
     { id: 'stars30', title: 'Thirty stars', text: 'Earn 30 stars', of: stars, goal: 30 },
     { id: 'stars80', title: 'Eighty stars', text: 'Earn 80 stars', of: stars, goal: 80 },

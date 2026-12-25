@@ -85,7 +85,7 @@ export class Flight {
 
   windAt() {
     const w = this.wind, a = w.from * D, t = this.time, p = this.phase
-    const g = w.gust * (0.35 + 0.65 * smooth(0, 300, this.agl + 60))
+    const g = (w.gust + (this.rough || 0)) * (0.35 + 0.65 * smooth(0, 300, this.agl + 60)) // rough: bumps from being inside cloud
     const gust = Math.sin(t * 0.83 + p[0]) * 0.5 + Math.sin(t * 2.1 + p[1]) * 0.3 + Math.sin(t * 4.7 + p[2]) * 0.2
     const sp = w.speed * (1 + 0.35 * gust * w.gust) * (0.55 + 0.45 * smooth(0, 400, this.agl))
     this.wx = -Math.sin(a) * sp + Math.sin(t * 1.7 + p[1]) * g * 2.2
@@ -160,7 +160,9 @@ export class Flight {
     const sig = alpha >= 0 ? smooth(aS, aS + 7 * D, alpha) : smooth(aS * 0.8, aS * 0.8 + 7 * D, -alpha)
     const CL = lin * (1 - sig) + sig * 0.85 * Math.sin(2 * alpha)
     const AR = P.span * P.span / P.S, mach = V / 320
-    const CD = P.CD0 + CL * CL / (Math.PI * P.e * AR) + P.flapCD * this.flap * this.flap + P.gearCD * this.gear + P.brakeCD * this.spoiler + sig * 1.1 * Math.sin(alpha) * Math.sin(alpha) + 0.4 * beta * beta + (mach > 0.78 ? (mach - 0.78) * (mach - 0.78) * 2.2 : 0)
+    // close to the ground the wing's wake is cut short: less drag, and the aeroplane floats
+    const ge = 1 - 0.55 * Math.exp(-((Math.max(0, this.agl) / (0.22 * P.span)) ** 2))
+    const CD = P.CD0 + CL * CL / (Math.PI * P.e * AR) * ge + P.flapCD * this.flap * this.flap + P.gearCD * this.gear + P.brakeCD * this.spoiler + sig * 1.1 * Math.sin(alpha) * Math.sin(alpha) + 0.4 * beta * beta + (mach > 0.78 ? (mach - 0.78) * (mach - 0.78) * 2.2 : 0)
     // lift acts square to the air, in the plane of the wings' up
     let lx = r[1] * vzn - r[2] * vyn, ly = r[2] * vxn - r[0] * vzn, lz = r[0] * vyn - r[1] * vxn
     const ll = Math.hypot(lx, ly, lz) || 1; lx /= ll; ly /= ll; lz /= ll
