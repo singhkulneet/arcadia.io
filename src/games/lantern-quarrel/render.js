@@ -1,12 +1,13 @@
 // Drawing. The backdrop and the stonework are painted once per size; everything that moves is drawn over them,
 // then a small light map darkens the night and lets each lantern carve its own pool out of it.
 import { T, COLS, ROWS, W, H, ARCHERS, CHARMS } from './data.js'
-import { delta, mod, solidAt, PW, PH, MAX_ARROWS, ARROW_SPEED, ARROW_STRAIGHT, ARROW_GRAVITY } from './sim.js'
+import { delta, mod, solidAt, PW, PH, MAX_ARROWS, ARROW_SPEED, ARROW_STRAIGHT, ARROW_GRAVITY, BRAMBLE_LIFE } from './sim.js'
 
 const TAU = Math.PI * 2
 const make = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, w | 0); c.height = Math.max(1, h | 0); return c }
 const rng = seed => () => (seed = (seed * 16807) % 2147483647) / 2147483647
 const lerp = (a, b, t) => a + (b - a) * t
+export const SHADE = { id: 'shade', name: 'Shade', light: '#8f7dff', coat: '#1a1230', trim: '#5c4aa8' }
 
 /** A soft round light, painted once per colour. */
 const sprites = new Map()
@@ -126,7 +127,7 @@ export class Renderer {
   constructor(canvas) {
     this.canvas = canvas
     this.g = canvas.getContext('2d', { alpha: false })
-    this.parts = []; this.rings = []; this.looks = []; this.words = []; this.trails = new Map()
+    this.parts = []; this.rings = []; this.looks = []; this.words = []; this.trails = new Map(); this.husks = []; this.echoes = []
     this.zoom = 0; this.zx = W / 2; this.zy = H / 2
     this.t = 0; this.shake = 0; this.flash = 0
     this.weather = Array.from({ length: 90 }, (_, i) => { const r = rng(i * 97 + 11); r(); return { x: r() * W, y: r() * H, s: 0.4 + r(), p: r() * TAU } })
@@ -134,7 +135,7 @@ export class Renderer {
 
   setArena(arena, solid) {
     this.arena = arena; this.solid = solid; this.lamps = lampSpots(solid)
-    this.parts.length = 0; this.rings.length = 0; this.words.length = 0; this.trails.clear(); this.zoom = 0
+    this.parts.length = 0; this.rings.length = 0; this.words.length = 0; this.trails.clear(); this.zoom = 0; this.husks.length = 0; this.echoes.length = 0
     this.paint()
   }
 
@@ -158,6 +159,7 @@ export class Renderer {
     this.lg = this.light.getContext('2d')
   }
 
+  lookOf(p) { return p.shade ? SHADE : ARCHERS[p.archer] }
   look(seat) { return this.looks[seat] || (this.looks[seat] = { run: 0, squash: 0, cape: 0, lift: 0 }) }
 
   burst(x, y, color, n, speed = 220, opts = {}) {
@@ -171,6 +173,9 @@ export class Renderer {
   /** A shout that floats up from where something happened. */
   word(x, y, text, color) { this.words.push({ x: Math.max(70, Math.min(W - 70, x)), y: Math.max(40, y), text, color, t: 0 }) }
   punch(x, y) { this.zoom = 1; this.zx = x; this.zy = y }
+  /** What a fallen archer leaves behind: a dark lantern that tumbles to the floor and smokes. */
+  husk(x, y, look, vx = 0) { if (this.husks.length > 7) this.husks.shift(); this.husks.push({ x, y: y - 14, vx: vx + (Math.random() - 0.5) * 120, vy: -260, rot: 0, spin: (Math.random() - 0.5) * 14, rest: false, t: 0, look }) }
+  newRound() { this.parts.length = 0; this.husks.length = 0; this.echoes.length = 0 }
 
   tick(dt) {
     this.t += dt
@@ -182,6 +187,16 @@ export class Renderer {
     for (const p of this.parts) { p.life += dt; p.vy += p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 1 - dt * 2 }
     this.parts = this.parts.filter(p => p.life < p.max)
     for (const r of this.rings) r.t += dt * 3
+    for (const e of this.echoes) e.t += dt * 4.5
+    this.echoes = this.echoes.filter(e => e.t < 1)
+    for (const h of this.husks) {
+      h.t += dt
+      if (h.rest) continue
+      h.vy = Math.min(700, h.vy + 1500 * dt); h.rot += h.spin * dt
+      const nx = mod(h.x + h.vx * dt, W), ny = mod(h.y + h.vy * dt, H)
+      if (solidAt(this.solid, nx, h.y)) h.vx = -h.vx * 0.5; else h.x = nx
+      if (solidAt(this.solid, h.x, ny + 9)) { if (h.vy > 160) { h.vy = -h.vy * 0.35; h.vx *= 0.6; h.spin *= 0.5 } else { h.rest = true; h.rot = h.spin > 0 ? 1.2 : -1.2 } } else h.y = ny
+    }
     this.rings = this.rings.filter(r => r.t < 1)
   }
 
@@ -221,12 +236,20 @@ export class Renderer {
     if (q.level >= 2) this.drawLife(g, settings)
     this.drawLamps(g)
     for (const c of sim.chestList) this.drawChest(g, c)
+    for (const b of sim.brambles) this.wrapped(b.x, b.y, 50, (x, y) => this.drawBramble(g, b, x, y))
+    for (const h of this.husks) this.drawHusk(g, h)
+    for (const e of this.echoes) { // the blur a dash leaves
+      g.globalAlpha = (1 - e.t) * 0.4
+      blob(g, e.x, e.y + 2, 9, 11, e.color); blob(g, e.x, e.y - 13, 11, 10, e.color)
+    }
+    g.globalAlpha = 1
     this.drawTrails(g, sim)
     for (const a of sim.arrows) this.drawArrow(g, a, alpha)
     for (const f of sim.foes) this.wrapped(f.x, f.y, f.max ? 110 : 50, (x, y) => this.drawFoe(g, f, x, y))
     for (const p of sim.players) if (p.alive) {
       const x = p.x, y = p.y
       this.animate(p, frameDt)
+      if (p.dash > 0 && q.level >= 1 && (this.echoes.length === 0 || Math.hypot(this.echoes[this.echoes.length - 1].x - x, this.echoes[this.echoes.length - 1].y - y) > 22)) this.echoes.push({ x, y, t: 0, color: this.lookOf(p).light })
       this.wrapped(x, y, 50, (x, y) => this.drawArcher(g, p, x, y))
     }
     this.drawWeather(g, frameDt, settings)
@@ -236,12 +259,13 @@ export class Renderer {
     g.globalCompositeOperation = 'lighter'
     if (q.level >= 1) {
       for (const l of this.lamps) glow(g, l.x, l.y, 46, this.arena.lamp, 0.35 + Math.sin(this.t * 3 + l.x) * 0.04)
-      for (const p of sim.players) if (p.alive) this.wrapped(p.x, p.y, 60, (x, y) => glow(g, x, y - 14, 34, ARCHERS[p.archer].light, 0.55))
+      for (const p of sim.players) if (p.alive) this.wrapped(p.x, p.y, 60, (x, y) => glow(g, x, y - 14, 34, this.lookOf(p).light, 0.55))
       for (const a of sim.arrows) {
         if (a.kind === 'plain' || a.state === 'rest') continue
         this.wrapped(a.x, a.y, 40, (x, y) => glow(g, x, y, 24, CHARMS[a.kind].color, 0.7))
       }
     }
+    if (q.level >= 1) for (const f of sim.foes) if (f.type === 'bolt') glow(g, f.x, f.y, 22, '#ff7ad0', 0.6)
     for (const b of sim.blasts) { const k = b.age / 0.3; this.wrapped(b.x, b.y, 120, (x, y) => glow(g, x, y, 60 + k * 70, '#ffb45a', 1 - k)) }
     for (const p of this.parts) if (p.add) { g.globalAlpha = 1 - p.life / p.max; ball(g, p.x, p.y, p.r * (1 - p.life / p.max * 0.5), p.color) }
     g.globalAlpha = 1
@@ -330,7 +354,7 @@ export class Renderer {
       if (i * dt > ARROW_STRAIGHT) vy = Math.min(900, vy + ARROW_GRAVITY * dt)
       x = mod(x + vx * dt, W); y = mod(y + vy * dt, H)
       if (solidAt(this.solid, x, y)) break
-      if (i % 3 === 0) { g.globalAlpha = 0.7 * (1 - i / p.guide.length); ball(g, x, y, 2.6, ARCHERS[p.archer].light) }
+      if (i % 3 === 0) { g.globalAlpha = 0.7 * (1 - i / p.guide.length); ball(g, x, y, 2.6, this.lookOf(p).light) }
     }
     g.globalAlpha = 1
   }
@@ -394,7 +418,7 @@ export class Renderer {
   }
 
   drawArcher(g, p, x, y) {
-    const a = ARCHERS[p.archer], k = this.look(p.seat), f = p.facing
+    const a = this.lookOf(p), k = this.look(p.seat), f = p.facing
     const running = p.ground && Math.abs(p.vx) > 40
     const bob = running ? Math.abs(Math.sin(k.run)) * 2.5 : Math.sin(this.t * 3 + p.seat) * 0.8
     g.save()
@@ -403,6 +427,8 @@ export class Renderer {
     if (p.ground) blob(g, 0, 1, 14, 3.5, 'rgba(0,0,10,0.4)')
     const sq = k.squash + (p.dash > 0 ? 0.25 : 0)
     g.scale(1 + sq * 0.5, 1 - sq * 0.4)
+    k.duck = lerp(k.duck || 0, p.duck ? 1 : 0, 0.35)
+    if (k.duck > 0.02) g.scale(1 + k.duck * 0.14, 1 - k.duck * 0.36)
     // cape, trailing behind
     g.fillStyle = a.coat
     g.beginPath(); g.moveTo(-6, -22 - bob)
@@ -480,8 +506,40 @@ export class Renderer {
   drawFoe(g, f, x, y) {
     if (f.type === 'target') return this.drawMoon(g, f, x, y)
     if (f.type === 'toad' || f.type === 'queen') return this.drawBoss(g, f, x, y)
+    if (f.type === 'bolt') {
+      const a = Math.atan2(f.vy, f.vx), pulse = 1 + Math.sin(this.t * 18 + f.id) * 0.15
+      g.save(); g.translate(x, y); g.rotate(a)
+      blob(g, -12, 0, 14, 4, 'rgba(120,60,200,0.35)'); blob(g, -5, 0, 9, 6, 'rgba(160,80,230,0.55)')
+      ball(g, 0, 0, 7 * pulse, '#1a0a2c'); ball(g, 0, 0, 4, '#ff7ad0'); ball(g, 1, -1, 1.6, '#fff')
+      g.restore()
+      return
+    }
     const form = Math.min(1, f.age / 0.9)
     g.save(); g.translate(x, y); g.globalAlpha = 0.25 + form * 0.75; g.scale(form, form)
+    if (f.type === 'shell') {
+      const step = Math.sin(this.t * 9 + f.id) * 3
+      g.scale(f.face, 1)
+      line(g, -6, 10, -8 - step, 16, '#120a1e', 4); line(g, 5, 10, 7 + step, 16, '#120a1e', 4)
+      blob(g, -2, 1, 14, 13, '#1d1230')
+      ball(g, 3, -3, 2.4, '#b9a8ff'); ball(g, 8, -3, 2, '#b9a8ff')
+      // the hood: a pale plate over its face that turns arrows
+      g.fillStyle = '#cfc6e6'; g.beginPath(); g.moveTo(2, -19); g.quadraticCurveTo(22, -14, 19, 6); g.quadraticCurveTo(17, 14, 10, 15); g.quadraticCurveTo(15, 0, 9, -10); g.quadraticCurveTo(6, -15, 2, -19); g.fill()
+      g.strokeStyle = '#6f6690'; g.lineWidth = 1.5; g.stroke()
+      line(g, 14, -9, 17, 3, 'rgba(255,255,255,0.7)', 1.5)
+      line(g, -12, -9, -17, -15, '#1d1230', 3)
+      g.restore()
+      return
+    }
+    if (f.type === 'spitter') {
+      const puff = f.tell > 0 ? 1 + (0.7 - f.tell) * 0.5 : 1 + Math.sin(this.t * 4 + f.id) * 0.05, w = Math.sin(this.t * 22 + f.id) * 5
+      blob(g, -15, -2 + w, 9, 4, '#2c1a4a', -0.6); blob(g, 15, -2 + w, 9, 4, '#2c1a4a', 0.6)
+      blob(g, 0, 0, 13 * puff, 12 * puff, '#1a102e')
+      blob(g, 0, 5, 8 * puff, 5 * puff, '#3a2360')
+      ball(g, 0, -2, 6, f.tell > 0 ? '#ff5a6e' : '#d9ccff'); ball(g, 0, -2, 2.6, '#140a26')
+      ball(g, 0, 8 * puff, f.tell > 0 ? 4 : 2.5, f.tell > 0 ? '#ff7ad0' : '#0c0616')
+      g.restore()
+      return
+    }
     const flap = Math.sin(this.t * (f.type === 'hopper' ? 5 : 16) + f.id)
     if (f.type === 'hopper') {
       blob(g, 0, 2, 15, 12 + flap, '#1d1230'); line(g, -8, 10, -13, 16, '#1d1230', 4); line(g, 8, 10, 13, 16, '#1d1230', 4)
@@ -499,6 +557,33 @@ export class Renderer {
     g.restore()
   }
 
+  drawBramble(g, b, x, y) {
+    const grow = Math.min(1, b.age / 0.35), fade = Math.min(1, (BRAMBLE_LIFE - b.age) / 0.8), r = rng(b.id * 131 + 7)
+    g.save(); g.translate(x, y); g.globalAlpha = fade; g.scale(grow, grow)
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * TAU + r() * 0.5, len = 22 + r() * 14, bend = (r() - 0.5) * 26, sway = Math.sin(this.t * 2 + i) * 1.5
+      const ex = Math.cos(a) * len + sway, ey = Math.sin(a) * len, mx = Math.cos(a) * len * 0.5 - Math.sin(a) * bend, my = Math.sin(a) * len * 0.5 + Math.cos(a) * bend
+      g.strokeStyle = i % 2 ? '#3f6b2a' : '#5a8f34'; g.lineWidth = 3.2; g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(mx, my, ex, ey); g.stroke()
+      line(g, mx, my, mx - Math.sin(a) * 6, my + Math.cos(a) * 6, '#d8f08a', 1.6); line(g, ex, ey, ex + Math.cos(a + 1) * 5, ey + Math.sin(a + 1) * 5, '#d8f08a', 1.6)
+    }
+    ball(g, 0, 0, 5, '#2c4a1e')
+    g.restore()
+  }
+
+  drawHusk(g, h) {
+    const a = h.look, fade = Math.min(1, h.t * 4)
+    g.save(); g.translate(h.x, h.y); g.rotate(h.rot); g.globalAlpha = fade
+    blob(g, 0, 0, 11, 10, '#3a3040'); blob(g, 0, 0, 6.5, 8, a.coat)
+    g.strokeStyle = 'rgba(0,0,0,0.4)'; g.lineWidth = 1; g.beginPath(); g.ellipse(0, 0, 4, 10, 0, 0, TAU); g.stroke()
+    g.fillStyle = '#241722'; g.fillRect(-6, -12.5, 12, 3.5); g.fillRect(-4, 9, 8, 3)
+    g.restore()
+    if (h.rest && this.quality.level >= 1) for (let i = 0; i < 3; i++) { // a thread of smoke
+      const k = mod(h.t * 0.5 + i / 3, 1)
+      g.globalAlpha = (1 - k) * 0.3 * Math.min(1, Math.max(0, 7 - h.t)); ball(g, h.x + Math.sin(k * 6 + i) * 5, h.y - 10 - k * 34, 3 + k * 5, '#b8b0c8')
+    }
+    g.globalAlpha = 1
+  }
+
   drawBadge(g, p, sim) {
     const y = p.y - PH / 2 - 24, n = p.arrows.length
     for (let i = 0; i < n && i < MAX_ARROWS; i++) {
@@ -507,7 +592,7 @@ export class Renderer {
       g.fillRect(x - 1.5, y, 3, 9)
     }
     if (sim.roundTime < 2.2 && sim.players.length > 1) {
-      const c = ARCHERS[p.archer]
+      const c = this.lookOf(p)
       g.font = '700 15px B612, sans-serif'; g.textAlign = 'center'
       g.lineWidth = 4; g.strokeStyle = 'rgba(10,6,20,0.8)'
       const label = p.bot ? `${c.name} (CPU)` : `P${p.seat + 1} ${c.name}`
@@ -536,10 +621,11 @@ export class Renderer {
     l.globalCompositeOperation = 'lighter'
     glow(l, W / 2, H * 0.3, 520, '#8a86a8', 0.5)
     for (const lamp of this.lamps) glow(l, lamp.x, lamp.y, 160, this.arena.lamp, 0.85)
-    for (const p of sim.players) if (p.alive) this.wrapped(p.x, p.y, 200, (x, y) => { glow(l, x, y - 10, 180, ARCHERS[p.archer].light, 0.7); glow(l, x, y - 10, 80, '#ffffff', 0.55) })
+    for (const p of sim.players) if (p.alive) this.wrapped(p.x, p.y, 200, (x, y) => { glow(l, x, y - 10, 180, this.lookOf(p).light, 0.7); glow(l, x, y - 10, 80, '#ffffff', 0.55) })
     for (const a of sim.arrows) if (a.kind !== 'plain' && a.state !== 'rest') glow(l, a.x, a.y, 90, CHARMS[a.kind].color, 0.8)
     for (const c of sim.chestList) glow(l, c.x, c.y, 110, CHARMS[c.charm].color, 0.8)
-    for (const f of sim.foes) glow(l, f.x, f.y, f.max ? 200 : f.type === 'target' ? 100 : 60, f.type === 'target' ? '#ffdd99' : f.type === 'hunter' || f.mood === 'gather' ? '#ff5a5a' : f.type === 'toad' ? '#ff9a60' : '#8a78ff', f.max ? 0.9 : 0.6)
+    for (const b of sim.brambles) glow(l, b.x, b.y, 90, '#b4e04a', 0.5)
+    for (const f of sim.foes) glow(l, f.x, f.y, f.max ? 200 : f.type === 'target' ? 100 : 60, f.type === 'target' ? '#ffdd99' : f.type === 'hunter' || f.mood === 'gather' || f.tell > 0 || f.type === 'bolt' ? '#ff5a8a' : f.type === 'toad' ? '#ff9a60' : '#8a78ff', f.max ? 0.9 : 0.6)
     for (const b of sim.blasts) glow(l, b.x, b.y, 260, '#ffb45a', 1 - b.age / 0.3)
     g.globalCompositeOperation = 'multiply'
     g.drawImage(this.light, 0, 0, W, H)

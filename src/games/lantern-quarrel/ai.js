@@ -18,7 +18,7 @@ export function buildNav(solid) {
     }
     for (let up = -2; up <= 4; up++) for (let dx = -5; dx <= 5; dx++) {
       if (!dx || (up === 0 && Math.abs(dx) === 1) || !stand(c + dx, r - up)) continue
-      if (up < 4 && Math.abs(dx) > 5 - Math.max(0, up - 1)) continue
+      if (up < 4 && Math.abs(dx) > 5 - Math.max(0, up - 1) + (up === 3 ? 1 : 0)) continue
       // rise above both ends, then cross
       const top = r - Math.max(up, 0) - (up < 4 ? 1 : 0)
       let clear = true
@@ -85,7 +85,7 @@ export class Bot {
     // a breath at the start of a round, longer when the game is meant to be gentle
     if (sim.roundTime < [1.8, 1.1, 0.7][this.level]) return (this.cmd = noCommand())
 
-    const enemies = [...sim.players.filter(o => o.alive && o.team !== p.team), ...sim.foes]
+    const enemies = [...sim.players.filter(o => o.alive && o.team !== p.team), ...sim.foes.filter(f => f.type !== 'bolt' && !f.ghost)]
     let foe = null, near = 1e9
     // on Fun they'd rather squabble among themselves than gang up on a person
     for (const o of enemies) { const d = dist(p.x, p.y, o.x, o.y) * (this.level === 0 && o.bot === false ? 2 : 1); if (d < near) { near = d; foe = o } }

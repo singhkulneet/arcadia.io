@@ -183,7 +183,7 @@ export default {
       ctx.save.commit()
     }
 
-    const color = seat => ARCHERS[sim.players[seat].archer].light
+    const color = seat => renderer.lookOf(sim.players[seat]).light
     function handle(e) {
       const live = state === 'play'
       if (live) {
@@ -192,6 +192,13 @@ export default {
       }
       switch (e.type) {
         case 'jump': case 'land': renderer.burst(e.x, e.y, 'rgba(220,215,235,0.7)', 5, 90, { add: false, g: 120, r: 2.5, life: 0.35 }); if (e.type === 'land') renderer.look(e.seat).squash = 0.45; else renderer.look(e.seat).squash = -0.25; break
+        case 'leap': renderer.burst(e.x, e.y, color(e.seat), 12, 200, { g: 200, life: 0.4 }); renderer.ring(e.x, e.y, color(e.seat), 30); break
+        case 'clash': if (live) renderer.word(e.x, e.y - 20, 'Clash!', '#fff6d8'); renderer.burst(e.x, e.y, '#fff6d8', 18, 300, { r: 2, life: 0.3 }); renderer.ring(e.x, e.y, '#ffffff', 36); break
+        case 'clang': renderer.burst(e.x, e.y, '#dcd4f0', 10, 240, { r: 2, life: 0.3 }); renderer.ring(e.x, e.y, '#cfc6e6', 26); break
+        case 'bramble': renderer.burst(e.x, e.y, '#b4e04a', 16, 200, { life: 0.5 }); renderer.ring(e.x, e.y, '#b4e04a', 40); break
+        case 'fizz': renderer.burst(e.x, e.y, '#ff7ad0', 6, 120, { g: 0, r: 2, life: 0.3 }); break
+        case 'tell': renderer.ring(e.x, e.y, '#ff5a6e', 30); break
+        case 'spit': renderer.burst(e.x, e.y, '#ff7ad0', 6, 140, { g: 0, life: 0.25 }); break
         case 'dash': renderer.burst(e.x, e.y, color(e.seat), 10, 120, { g: 0, life: 0.35 }); break
         case 'shoot': renderer.burst(e.x + Math.cos(e.aim) * 20, e.y + Math.sin(e.aim) * 20, '#fff0c8', 4, 120, { g: 0, life: 0.2 }); break
         case 'stick': case 'ping': renderer.burst(e.x, e.y, '#ffdca0', 7, 180, { r: 2, life: 0.35 }); break
@@ -203,6 +210,7 @@ export default {
         case 'spawn': renderer.ring(e.x, e.y, '#9c88ff', 36); break
         case 'foehit':
           if (e.kind === 'target') { renderer.burst(e.x, e.y, '#ffe7a0', 26, 320); renderer.ring(e.x, e.y, '#fff2c0', 44) }
+          else if (e.kind === 'bolt') { renderer.burst(e.x, e.y, '#ff7ad0', 8, 160, { g: 0, life: 0.3 }); break }
           else renderer.burst(e.x, e.y, '#a993ff', e.dead ? 22 : 8, 260)
           if (live && (e.kind === 'toad' || e.kind === 'queen')) {
             renderer.burst(e.x, e.y, '#ffd0a0', 24, 340); renderer.shake = 6; slow = 0.15; slowFor = 0.09
@@ -216,6 +224,7 @@ export default {
           renderer.burst(e.x, e.y, color(e.seat), 34, 380, { r: 4, life: 0.9 }); renderer.burst(e.x, e.y, '#fff4d0', 12, 200)
           renderer.burst(e.x, e.y - 10, 'rgba(40,30,55,0.8)', 10, 80, { add: false, g: -120, r: 6, life: 0.8 })
           renderer.ring(e.x, e.y, color(e.seat), 80); renderer.shake = 7; if (live) renderer.flash = 0.6
+          renderer.husk(e.x, e.y, renderer.lookOf(sim.players[e.seat]))
           if (live && !sim.players[e.seat].bot) ctx.input.rumble(0.9, 180)
           if (live) shout(e)
           break
@@ -240,7 +249,7 @@ export default {
     /** A knockout: name it, and lean in on the one that settles the round. */
     function shout(e) {
       const by = e.by != null && e.by !== e.seat ? sim.players[e.by] : null
-      const word = e.how === 'stomp' ? 'Stomp!' : e.how === 'boom' ? 'Boom!' : e.how === 'dark' ? 'Snuffed!' : e.by === e.seat ? 'Own goal!' : 'Skewered!'
+      const word = e.how === 'stomp' ? 'Stomp!' : e.how === 'boom' ? 'Boom!' : e.how === 'dark' ? 'Snuffed!' : e.how === 'thorn' ? 'Snagged!' : e.by === e.seat ? 'Own goal!' : 'Skewered!'
       renderer.word(e.x, e.y - 30, word, by ? ARCHERS[by.archer].light : '#ffd0d8')
       const left = new Set(sim.players.filter(p => p.alive).map(p => p.team))
       if (sim.mode === 'duel' && left.size <= 1) { slow = 0.3; slowFor = 0.55; renderer.punch(e.x, e.y) } else { slow = 0.12; slowFor = 0.08 }
@@ -250,7 +259,7 @@ export default {
       const champ = sim.players.find(p => sim.scores[p.seat] >= (stage ? stage.goal : setup.goal))
       if (champ) return finish(champ.team)
       sim.newRound()
-      renderer.parts.length = 0
+      renderer.newRound()
       state = 'play'
       say(`Round ${++round}`, null, 1.1)
     }

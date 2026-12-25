@@ -3,9 +3,11 @@
 import { T, COLS, ROWS, W, H, CHARMS } from './data.js'
 
 export const PW = 22, PH = 34
+const LEAP = 520, DIVE_MAX = 1080
 const GRAVITY = 1900, RUN = 290, JUMP = 830, FALL_MAX = 760, DASH_SPEED = 760, DASH_TIME = 0.17, DASH_REST = 0.55
 export const ARROW_SPEED = 980, ARROW_STRAIGHT = 0.16, ARROW_GRAVITY = 1150
 export const MAX_ARROWS = 6, START_ARROWS = 3
+export const BRAMBLE_R = 34, BRAMBLE_LIFE = 6
 
 export const mod = (v, m) => ((v % m) + m) % m
 /** Shortest way from a to b on a ring of size m. */
@@ -79,7 +81,7 @@ export class Sim {
   emit(type, data) { this.events.push({ type, ...data }) }
 
   newRound() {
-    this.arrows = []; this.foes = []; this.chestList = []; this.blasts = []
+    this.arrows = []; this.foes = []; this.chestList = []; this.blasts = []; this.brambles = []
     this.roundTime = 0; this.over = 0; this.ended = false; this.winner = null
     this.chestIn = 6; this.hunterIn = 40
     const order = this.spawns.map((_, i) => i)
@@ -111,7 +113,7 @@ export class Sim {
     Object.assign(p, {
       x: at.x, y: at.y, vx: 0, vy: 0, alive: true, facing: at.x < W / 2 ? 1 : -1, ground: false, wall: 0, coyote: 0, buffer: 0,
       arrows: Array(START_ARROWS).fill('plain'), charge: 0, drawing: false, aim: at.x < W / 2 ? 0 : Math.PI,
-      dash: 0, dashRest: 0, dashX: 1, dashY: 0, ward: false, wings: false, air: 0, safe: 1.2, respawn: 0,
+      dash: 0, dashRest: 0, dashX: 1, dashY: 0, duck: false, boost: 0, ward: false, wings: false, air: 0, safe: 1.2, respawn: 0,
     })
   }
 
@@ -125,6 +127,7 @@ export class Sim {
     for (const f of this.foes) this.stepFoe(f, dt)
     this.foes = this.foes.filter(f => !f.gone)
     this.blasts = this.blasts.filter(b => (b.age += dt) < 0.3)
+    this.stepBrambles(dt)
     if (this.mode === 'vigil') this.stepVigil(dt); else this.stepDuel(dt)
   }
 
@@ -149,21 +152,32 @@ export class Sim {
     p.wall = !p.ground && boxHits(s, p.x + 3, p.y, hw, hh - 4) && x > 0.3 ? 1 : !p.ground && boxHits(s, p.x - 3, p.y, hw, hh - 4) && x < -0.3 ? -1 : 0
     const nearWall = boxHits(s, p.x + 5, p.y, hw, hh - 4) ? 1 : boxHits(s, p.x - 5, p.y, hw, hh - 4) ? -1 : 0
 
+    const dashing = p.dash > 0 || p.dashRest > DASH_REST - DASH_TIME - 0.09
     if (p.dash > 0) {
+      p.duck = false
       p.dash -= dt
       p.vx = p.dashX * DASH_SPEED; p.vy = p.dashY * DASH_SPEED
       if (p.dash <= 0) { p.vx *= 0.35; p.vy *= 0.35 }
     } else {
-      const target = x * RUN * (p.drawing && p.ground ? 0.35 : 1)
-      const grip = p.ground ? 16 : 9
+      // straight down on the ground: crouch under a shot. Straight down in the air: drop fast, for a stomp
+      const down = !p.drawing && y > 0.6 && Math.abs(x) < 0.5
+      p.duck = down && p.ground
+      const dive = down && !p.ground && !p.wall
+      p.boost = Math.max(0, p.boost - dt)
+      const target = p.duck ? 0 : x * RUN * (p.drawing && p.ground ? 0.35 : 1)
+      const grip = p.ground ? 16 : p.boost > 0 ? 1.5 : 9
       p.vx += (target - p.vx) * Math.min(1, grip * dt)
       // every jump goes full height, so a quick tap on a touchscreen is enough
-      p.vy = Math.min(p.wall ? 130 : FALL_MAX, p.vy + GRAVITY * dt)
+      p.vy = Math.min(p.wall ? 130 : dive ? DIVE_MAX : Math.max(FALL_MAX, p.vy - 2400 * dt), p.vy + GRAVITY * (dive ? 1.7 : 1) * dt)
     }
 
     if (p.buffer > 0) {
       let jumped = false
-      if (p.coyote > 0) { p.vy = -JUMP; jumped = true }
+      if (p.coyote > 0) {
+        p.vy = -JUMP; jumped = true
+        // jumping out of a dash along the ground carries its speed: a long, low leap
+        if (dashing && p.dashX && p.dashY >= 0) { p.vx = Math.sign(p.dashX) * LEAP; p.vy = -JUMP * 0.86; p.boost = 0.42; this.emit('leap', { x: p.x, y: p.y + hh, seat: p.seat }) }
+      }
       else if (nearWall) { p.vy = -JUMP * 0.94; p.vx = -nearWall * RUN * 1.15; p.facing = -nearWall; jumped = true }
       else if (p.wings && p.air < 1) { p.vy = -JUMP * 0.9; p.air++; jumped = true }
       if (jumped) { p.buffer = p.coyote = 0; p.dash = 0; this.emit('jump', { x: p.x, y: p.y + hh, seat: p.seat }) }
@@ -237,10 +251,10 @@ export class Sim {
     if (!kind) return
     const spread = kind === 'split' ? [-0.17, 0, 0.17] : [0]
     for (const off of spread) {
-      const a = aim + off, speed = ARROW_SPEED * (0.82 + 0.18 * p.charge)
+      const a = aim + off, speed = ARROW_SPEED * (0.82 + 0.18 * p.charge) * (kind === 'comet' ? 1.25 : 1)
       this.arrows.push({
         id: this.nextId++, x: p.x, y: p.y - 3, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed, angle: a, kind,
-        owner: p.seat, team: p.team, age: 0, state: 'fly', bounces: kind === 'skip' ? 3 : 0, phase: kind === 'ghost' ? 0.22 : 0,
+        owner: p.seat, team: p.team, age: 0, state: 'fly', bounces: kind === 'skip' ? 3 : 0, phase: kind === 'ghost' ? 0.22 : 0, pierce: kind === 'comet' ? 2 : 0,
         temp: off !== 0, // the side arrows of a split shot can't be picked up
       })
     }
@@ -253,7 +267,7 @@ export class Sim {
   stepArrow(a, dt) {
     a.age += dt
     if (a.state === 'fly') {
-      if (a.age > ARROW_STRAIGHT) a.vy = Math.min(900, a.vy + ARROW_GRAVITY * dt)
+      if (a.age > ARROW_STRAIGHT && a.kind !== 'comet') a.vy = Math.min(900, a.vy + ARROW_GRAVITY * dt) // a comet flies dead straight
       a.angle = Math.atan2(a.vy, a.vx)
       const n = Math.max(1, Math.ceil(Math.hypot(a.vx, a.vy) * dt / 9))
       for (let i = 0; i < n && a.state === 'fly' && !a.gone; i++) {
@@ -271,7 +285,7 @@ export class Sim {
         this.arrowHits(a)
       }
       a.phase -= dt
-      if (a.state === 'fly' && a.age > 5) this.drop(a)
+      if (a.state === 'fly' && a.age > (a.kind === 'comet' ? 1.5 : 5)) this.drop(a)
     } else if (a.state === 'fall') {
       a.vy = Math.min(600, a.vy + 1400 * dt); a.vx *= 0.97
       a.angle += a.spin * dt
@@ -289,13 +303,19 @@ export class Sim {
 
   stick(a, nx, ny) {
     if (a.kind === 'ember') return this.explode(a)
+    if (a.kind === 'thorn') { // takes root where it lands
+      a.gone = true
+      this.brambles.push({ id: this.nextId++, x: a.x, y: a.y, age: 0, owner: a.owner, team: a.team })
+      this.emit('bramble', { x: a.x, y: a.y })
+      return
+    }
     a.state = 'stuck'; a.restFor = 0
     this.emit('stick', { x: nx, y: ny, angle: a.angle })
-    if (a.kind !== 'ghost') a.kind = a.kind === 'split' || a.kind === 'skip' ? 'plain' : a.kind
+    if (a.kind !== 'ghost') a.kind = 'plain'
   }
 
   drop(a) {
-    a.state = 'fall'; a.spin = 7; a.kind = 'plain'
+    a.state = 'fall'; a.spin = 7; a.kind = 'plain'; a.pierce = 0
     a.vx *= -0.12; a.vy = -180
   }
 
@@ -311,17 +331,43 @@ export class Sim {
     for (const f of this.foes) if (dist(x, y, f.x, f.y) < 46 + f.r) this.killFoe(f, owner)
   }
 
+  /** Thorn patches: for a few seconds they catch anyone but the side that planted them. */
+  stepBrambles(dt) {
+    for (const b of this.brambles) {
+      b.age += dt
+      if (b.age < 0.35) continue // still growing
+      for (const p of this.players) if (p.alive && p.team !== b.team && p.dash <= 0 && dist(b.x, b.y, p.x, p.y) < BRAMBLE_R) this.hurt(p, b.owner, 'thorn')
+      for (const f of this.foes) if (!f.gone && !f.ghost && f.type !== 'target' && dist(b.x, b.y, f.x, f.y) < BRAMBLE_R + f.r - 8) this.killFoe(f, b.owner)
+    }
+    this.brambles = this.brambles.filter(b => b.age < BRAMBLE_LIFE)
+  }
+
   arrowHits(a) {
+    // two arrows from different sides meeting in the air knock each other down
+    for (const b of this.arrows) {
+      if (b === a || b.gone || b.state !== 'fly' || b.team === a.team || dist(a.x, a.y, b.x, b.y) > 13) continue
+      this.emit('clash', { x: a.x, y: a.y })
+      if (b.kind === 'ember') this.explode(b); else this.drop(b)
+      if (a.kind === 'ember') return this.explode(a)
+      return this.drop(a)
+    }
     for (const f of this.foes) {
-      if (f.gone || dist(a.x, a.y, f.x, f.y) > f.r + 5) continue
+      if (f.gone || f.ghost || dist(a.x, a.y, f.x, f.y) > f.r + 5) continue
+      if (f.type === 'bolt') { this.killFoe(f, a.owner); continue } // snuffs it and flies on
+      if (f.type === 'shell' && a.kind !== 'ember' && a.vx * f.face < 0 && a.vy <= Math.abs(a.vx)) { // its hood turns a shot from the front
+        this.emit('clang', { x: a.x, y: a.y })
+        return this.drop(a)
+      }
       this.killFoe(f, a.owner)
       if (a.kind === 'ember') return this.explode(a)
+      if (a.pierce > 0 && !f.max) { a.pierce--; continue }
       return this.drop(a)
     }
     for (const p of this.players) {
       if (!p.alive || (p.seat === a.owner && a.age < 0.3)) continue
       if (p.seat !== a.owner && p.team === a.team) continue // arrows pass by your own side
-      if (Math.abs(delta(a.x, p.x, W)) > PW / 2 + 3 || Math.abs(delta(a.y, p.y, H)) > PH / 2 + 2) continue
+      const up = delta(p.y, a.y, H)
+      if (Math.abs(delta(a.x, p.x, W)) > PW / 2 + 3 || up > PH / 2 + 2 || up < (p.duck ? -1 : -PH / 2 - 2)) continue // a crouch lets a level shot pass overhead
       if (p.dash > 0 || p.dashRest > DASH_REST - DASH_TIME - 0.05) {
         // dashing into an arrow catches it
         if (p.arrows.length < MAX_ARROWS) p.arrows.push(a.kind)
@@ -332,6 +378,7 @@ export class Sim {
       if (p.safe > 0) continue
       if (a.kind === 'ember') { this.explode(a); return }
       this.hurt(p, a.owner, 'arrow')
+      if (a.pierce > 0) { a.pierce--; continue }
       return this.drop(a)
     }
   }
@@ -409,13 +456,18 @@ export class Sim {
   spawnFoe(type) {
     let x = 0, y = 0
     for (let i = 0; i < 30; i++) {
-      x = this.random() * W; y = this.random() * H * (type === 'hopper' ? 0.5 : 1)
+      x = this.random() * W; y = this.random() * H * (type === 'hopper' || type === 'shell' ? 0.5 : 1)
       if (!boxHits(this.solid, x, y, 16, 16) && this.players.every(p => !p.alive || dist(x, y, p.x, p.y) > 260)) break
     }
-    const f = { id: this.nextId++, type, x, y, vx: 0, vy: 0, r: type === 'brute' ? 24 : 15, hp: type === 'brute' ? 3 : 1, age: 0, wait: this.random() * 2 }
+    const f = { id: this.nextId++, type, x, y, vx: 0, vy: 0, r: type === 'brute' ? 24 : type === 'shell' ? 16 : 15, hp: type === 'brute' ? 3 : 1, age: 0, wait: this.random() * 2, face: 1, tell: 0 }
     this.foes.push(f)
     this.emit('spawn', { x, y })
     return f
+  }
+
+  /** A slow dark spark. Stone stops it, an arrow snuffs it, a dash goes through it. */
+  spawnBolt(x, y, angle, speed) {
+    this.foes.push({ id: this.nextId++, type: 'bolt', x: mod(x, W), y: mod(y, H), vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, r: 9, hp: 1, age: 1, life: 0, wait: 0, free: false })
   }
 
   /** A paper moon: drifts about an open spot and harms nobody. */
@@ -491,13 +543,41 @@ export class Sim {
       f.x = mod(f.ax + Math.sin(f.age * 0.9 + f.wait) * f.drift, W); f.y = mod(f.ay + Math.sin(f.age * 1.7 + f.wait * 2) * f.drift * 0.35, H)
       return
     }
+    if (f.type === 'bolt') {
+      f.life += dt
+      f.x = mod(f.x + f.vx * dt, W); f.y = mod(f.y + f.vy * dt, H)
+      const inStone = solidAt(this.solid, f.x, f.y)
+      if (!inStone) f.free = true // one loosed from inside the brickwork has to get out first
+      if ((inStone && f.free) || f.life > 4.5) { f.gone = true; this.emit('fizz', { x: f.x, y: f.y }); return }
+    } else
     if (f.age < 0.9) return // still forming
     let target = null, near = 1e9
     for (const p of this.players) if (p.alive) { const d = dist(f.x, f.y, p.x, p.y); if (d < near) { near = d; target = p } }
     const speed = [0.8, 1, 1.25][this.level] * this.pace
     const dx = target ? delta(f.x, target.x, W) : 0, dy = target ? delta(f.y, target.y, H) : 0, d = Math.hypot(dx, dy) || 1
-    if (f.type === 'toad' || f.type === 'queen') this.stepBoss(f, dt, target)
-    else if (f.type === 'hopper') {
+    if (f.type === 'bolt') { /* moved above */ }
+    else if (f.max) this.stepBoss(f, dt, target)
+    else if (f.type === 'shell') {
+      // a hooded walker: plods after the nearest light and is slow to turn round
+      f.wait -= dt
+      if (f.wait <= 0) { f.wait = 1.1 / speed; f.face = Math.sign(dx) || f.face }
+      f.vy = Math.min(700, f.vy + 1500 * dt)
+      f.vx = f.face * 62 * speed
+      const grounded = boxHits(this.solid, f.x, f.y + 2, 13, 14)
+      const hit = move(this.solid, f, f.vx * dt, f.vy * dt, 13, 14)
+      if (hit.x && grounded) f.vy = -540 // steps up over a block
+      if (hit.y) f.vy = 0
+    } else if (f.type === 'spitter') {
+      // hangs back at a distance and spits a spark, with a red glow as warning
+      const want = d > 330 ? 1 : d < 210 ? -1 : 0, top = 80 * speed
+      const wob = Math.sin(f.age * 2 + f.id) * 55
+      f.vx += ((dx / d) * top * want - (dy / d) * wob - f.vx) * Math.min(1, 2.5 * dt)
+      f.vy += ((dy / d) * top * want + (dx / d) * wob - f.vy) * Math.min(1, 2.5 * dt)
+      f.x = mod(f.x + f.vx * dt, W); f.y = mod(f.y + f.vy * dt, H)
+      if (f.tell > 0) {
+        if ((f.tell -= dt) <= 0 && target) { this.spawnBolt(f.x, f.y, Math.atan2(dy, dx), 240 * speed); this.emit('spit', { x: f.x, y: f.y }) }
+      } else if ((f.wait -= dt) <= 0 && target && d < 560) { f.tell = 0.7; f.wait = 3.4 / speed; this.emit('tell', { x: f.x, y: f.y }) }
+    } else if (f.type === 'hopper') {
       f.vy = Math.min(700, f.vy + 1500 * dt)
       const grounded = boxHits(this.solid, f.x, f.y + 2, 12, 14)
       f.wait -= dt
@@ -514,12 +594,12 @@ export class Sim {
       f.x = mod(f.x + f.vx * dt, W); f.y = mod(f.y + f.vy * dt, H)
     }
     for (const p of this.players) {
-      if (!p.alive || f.gone) continue
+      if (!p.alive || f.gone || f.ghost) continue
       const ox = Math.abs(delta(f.x, p.x, W)), oy = delta(p.y, f.y, H)
       if (ox > f.r + PW / 2 - 3 || Math.abs(oy) > f.r + PH / 2 - 3) continue
       if (p.dash > 0) continue
       if (p.vy > 120 && oy > PH * 0.35) { p.vy = -560; this.killFoe(f, p.seat) }
-      else if (f.type !== 'target') this.hurt(p, null, 'dark')
+      else if (f.type !== 'target') { this.hurt(p, null, 'dark'); if (f.type === 'bolt') f.gone = true }
     }
   }
 
@@ -530,9 +610,9 @@ export class Sim {
     this.emit('foehit', { x: f.x, y: f.y, dead: f.hp <= 0, kind: f.type })
     if (f.hp > 0) return
     f.gone = true
-    if (by != null && this.players[by]) this.players[by].kills++
+    if (by != null && this.players[by] && f.type !== 'bolt') this.players[by].kills++
     if (f.max) for (const o of this.foes) if (o !== f) { o.gone = true; this.emit('foehit', { x: o.x, y: o.y, dead: true, kind: o.type }) }
-    this.score += f.max ? 500 : f.type === 'brute' ? 50 : f.type === 'hopper' ? 15 : 10
+    this.score += f.max ? 500 : ({ brute: 50, shell: 25, spitter: 20, hopper: 15, bolt: 0 })[f.type] ?? 10
   }
 
   stepDuel(dt) {
@@ -577,7 +657,7 @@ export class Sim {
     }
     this.waveAge = (this.waveAge || 0) + dt
     // a hopper stuck where no one can follow takes wing
-    if (this.waveAge > 35) for (const f of this.foes) if (f.type === 'hopper') f.type = 'moth'
+    if (this.waveAge > 35) for (const f of this.foes) if (f.type === 'hopper') f.type = 'moth'; else if (f.type === 'shell' && this.waveAge > 50) { f.type = 'moth'; this.emit('foehit', { x: f.x, y: f.y, dead: false, kind: 'shell' }) }
     if (q && this.ward && this.wave !== this.warded) { this.warded = this.wave; for (const p of this.players) if (p.alive) p.ward = true }
     if (this.foes.length === 0) {
       if (q?.waves && this.wave >= q.waves) return this.win()
@@ -609,12 +689,22 @@ export class Sim {
     this.wave++
     const n = this.wave, extra = this.players.length - 1
     const gentle = this.pace < 1
+    const script = this.quest?.script?.[n - 1]
+    if (script) for (const [type, count] of script) for (let i = 0; i < count; i++) this.spawnFoe(type)
+    else this.spawnWave(n, extra, gentle)
+    if (n > 1 && n % 4 === 1 && this.lives < 9) this.lives++
+    for (const p of this.players) if (p.alive) while (p.arrows.length < START_ARROWS) p.arrows.push('plain')
+    this.emit('wave', { wave: n })
+  }
+
+  spawnWave(n, extra, gentle) {
     const moths = gentle ? 2 + Math.floor(n / 2) : 2 + Math.floor(n * 0.8) + extra
     for (let i = 0; i < Math.min(moths, 10); i++) this.spawnFoe('moth')
     if (n >= 3) for (let i = 0; i < Math.min(1 + Math.floor((n - 3) / (gentle ? 3 : 2)), 5); i++) this.spawnFoe('hopper')
     if (n % 5 === 0) for (let i = 0; i < n / 5 && i < 3; i++) this.spawnFoe('brute')
-    if (n > 1 && n % 4 === 1 && this.lives < 9) this.lives++
-    for (const p of this.players) if (p.alive) while (p.arrows.length < START_ARROWS) p.arrows.push('plain')
-    this.emit('wave', { wave: n })
+    if (this.quest) return
+    // night watch grows stranger the longer it lasts
+    if (n >= 4) for (let i = 0; i < Math.min(Math.floor((n - 1) / 3), 3); i++) this.spawnFoe('spitter')
+    if (n >= 6) for (let i = 0; i < Math.min(Math.floor((n - 3) / 3), 3); i++) this.spawnFoe('shell')
   }
 }

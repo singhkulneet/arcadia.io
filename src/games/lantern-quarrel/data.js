@@ -28,7 +28,7 @@ export const ARENAS = [
     sky: ['#1a0a12', '#43151c', '#a0432a'], stone: ['#7a3f35', '#45211f', '#c97c5c'], moss: '#d8602c', ambient: '#8a5a54', lamp: '#ff8a3c', weather: 'embers',
     map: mirror([
       '###.....########', '#...............', '#...............', '......####......',
-      '..S.............', '.####.........C.', '..............##', '................',
+      '..S.............', '.####.........C.', '..............##', '..............##',
       '........S.....##', '##....#####...##', '##..............', '................',
       '..S.......C.....', '#####....#######', '....#...........', '....#...........',
       '................', '########....####',
@@ -64,6 +64,8 @@ export const CHARMS = {
   split: { name: 'Split arrows', color: '#ffd23c' },
   skip: { name: 'Skipping arrows', color: '#6ff0d0' },
   ghost: { name: 'Ghost arrows', color: '#b7b2ff' },
+  thorn: { name: 'Thorn arrows', color: '#b4e04a' },
+  comet: { name: 'Comet arrows', color: '#e8f4ff' },
   ward: { name: 'Paper ward', color: '#fff2d8' },
   wings: { name: 'Moth wings', color: '#ff9ad2' },
 }
