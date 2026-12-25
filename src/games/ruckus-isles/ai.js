@@ -153,6 +153,8 @@ export function makeBrain(level, rand = Math.random, style) {
         tap.jump = true; hold.jump = 14
       } else if (ax > 5 && Math.abs(dy) < 1.5 && rand() < s.special * 0.8) {
         tap.special = true; tap.face = dir
+      } else if (f.carry === 'bell' && ax < 4 && Math.abs(dy) < 3 && rand() < s.aggro) {
+        tap.attack = true
       } else if (f.carry === 'bomb' && ax < 10 && rand() < s.aggro) {
         tap.attack = true; plan.x = dir
       } else if (rand() < s.aggro) {

@@ -171,9 +171,9 @@ export function createFx(scene) {
       scene.add(m); columns.push({ m, life, age: 0 })
     },
     /** A wide beam from x toward dir, for as long as the move lasts. */
-    beam(x, y, dir, color, life) {
+    beam(x, y, dir, color, life, width = 4.2) {
       const m = column(color)
-      m.position.set(x + dir * 19, y, 0.3); m.rotation.z = -dir * Math.PI / 2; m.scale.set(4.2, 37, 1)
+      m.position.set(x + dir * 19, y, 0.3); m.rotation.z = -dir * Math.PI / 2; m.scale.set(width, 37, 1)
       scene.add(m); columns.push({ m, life, age: 0 })
     },
     update(dt, time) {

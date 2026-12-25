@@ -264,7 +264,7 @@ export function createScreens(root, app) {
         ['Parry', 'Raise your shield at the last instant. Press Shield as you hit the floor to roll back up.'],
         ['Classes', 'Lights string hits together. Heavies armour their smashes. Sword tips hit hardest. Archers shoot with smash, forward-tilt and forward-air. Mages strike from a step away.'],
         ['Ledge', 'Hanging from the edge: jump, climb, roll in with Shield, or climb up swinging with Attack.'],
-        ['Items', 'Apple heals. Bomb: attack to throw. Mallet hits hard. Star powers you up.'],
+        ['Items', 'Apple heals. Bomb: attack to throw. Bell: attack to ring it and throw back everyone near. Mallet hits hard. Star powers you up. Winged boots make you quick and springy.'],
         ['Challenges', 'Chime runs: ring all ten chimes with any attack, as fast as you can. Echo rush: echoes fly far but never stop coming.'],
       ]
       const dl = el('dl', 'ri-how')

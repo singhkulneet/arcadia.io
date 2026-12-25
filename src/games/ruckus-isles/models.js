@@ -588,7 +588,7 @@ export function buildFighter(def, alt = false, outline = true) {
     }
   }
   const cur = { ...BASE }
-  let yaw = 0
+  let yaw = 0, squash = 0, wasDown = true
   return {
     root, mat, main, pale, color: rgb(main), height: 2,
     hand: rig.foF, foot: rig.shF, handLen: d.fore + (def.id === 'marrow' ? 0.45 : 0.1), footLen: d.shin,
@@ -603,6 +603,14 @@ export function buildFighter(def, alt = false, outline = true) {
       yaw += (want - yaw) * (1 - Math.exp(-dt * 26))
       root.rotation.y = yaw + cur.twist
       body.rotation.z = cur.roll
+      // Squash on landing, stretch on the way up and down: bodies read as soft and springy.
+      const down = f.grounded !== false, fall = (f.vy || 0) + (f.ky || 0)
+      if (down && !wasDown) squash = -0.2
+      if (f.state === 'squat') squash = Math.min(squash, -0.12)
+      wasDown = down
+      squash += ((down || f.state === 'hit' || f.state === 'ledge' ? 0 : Math.max(-0.05, Math.min(0.14, Math.abs(fall) * 0.0075))) - squash) * (1 - Math.exp(-dt * 14))
+      body.scale.set(1 - squash * 0.55, 1 + squash, 1 - squash * 0.55)
+      body.position.y = 1 + squash
       hips.position.y = d.hip - 1 + cur.y
       torso.rotation.z = -cur.l; head.rotation.z = cur.l * 0.6 + cur.h
       rig.upF.rotation.z = cur.aF; rig.foF.rotation.z = cur.eF

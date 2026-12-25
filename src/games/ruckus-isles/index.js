@@ -196,6 +196,8 @@ async function create(ctx) {
         else { title = 'The isles ring again'; note = 'You have finished the Isle Tour. Every match can be replayed, and Hard and Brutal earn more stars.'; ending = spoken(STORY[i].ending, t, config.me) }
       } else note = level() ? 'Try again, or lower the difficulty from Pause.' : 'Tip: shield, then answer. Up + Special brings you back.'
     }
+    // Whoever won has the last word.
+    if (!quote && winner && !solo && !(mode === 'tour' && !won)) quote = { name: (winner.shade ? 'Echo of ' : '') + winner.def.name, face: portraits[winner.def.id + winner.palette], text: VOICE[winner.def.id][1] }
     // Saved before any celebration: people close the app the moment they see they won.
     ctx.save.commit()
     phase = 'results'

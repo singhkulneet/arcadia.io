@@ -68,6 +68,15 @@ function chooseAttack(m, f, inp) {
     m.shots.push({ kind: 'bomb', owner: f.i, x: f.x + f.facing * 0.7, y: f.y + 1.5 * f.size, vx: up ? f.facing * 3 : f.facing * 15, vy: up ? 17 : 5, gravity: 30, size: 0.45, life: 150, dmg: 16, kb: 11, grow: 17, angle: 60, bounce: 0 })
     emit(m, 'throw', { f: f.i }); startMove(m, f, { ...f.def.moves.jab1, dmg: 0, r: 0, next: null, anim: 'throw' }, 'throw'); return
   }
+  if (f.carry === 'bell') {
+    // Ring it: everyone near is thrown back, and shots in the air are knocked down.
+    f.carry = null
+    const at = { x: f.x, y: f.y + f.size }
+    emit(m, 'toll', { f: f.i, ...at })
+    for (const s of m.shots) if (m.fighters[s.owner].team !== f.team && Math.hypot(s.x - at.x, s.y - at.y) < 5) s.life = 0
+    for (const v of m.fighters) if (v !== f && !v.out && v.state !== 'dead' && Math.hypot(v.x - f.x, v.y - f.y) < 4.6 + 0.4 * v.size) hurt(m, v, { dmg: 9, kb: 10, grow: 9, angle: 52, name: 'bell' }, sign(v.x - f.x), f.i, { x: v.x, y: v.y + 1 })
+    startMove(m, f, { ...f.def.moves.jab1, dmg: 0, r: 0, next: null, anim: 'slam', start: 4, active: 4, rec: 16 }, 'toll'); return
+  }
   if (inp.shield && f.grounded) return startMove(m, f, f.def.moves.grab, 'grab')
   if (f.buff === 'mallet') return startMove(m, f, NORMALS.mallet, 'mallet')
   const { x, y } = inp
@@ -412,7 +421,7 @@ function dodge(m, f, dir, air, safe) {
 }
 
 function jump(m, f, air) {
-  f.vy = f.def.jump * (air ? 0.95 : 1) * (f.short ? 0.82 : 1); f.ky = 0; f.short = false; f.grounded = false; f.ground = null; f.fast = false
+  f.vy = f.def.jump * (air ? 0.95 : 1) * (f.short ? 0.82 : 1) * (f.buff === 'boots' ? 1.14 : 1); f.ky = 0; f.short = false; f.grounded = false; f.ground = null; f.fast = false
   if (air) f.jumps--
   setState(f, 'air')
   emit(m, 'jump', { f: f.i, air, x: f.x, y: f.y })
@@ -518,7 +527,7 @@ function control(m, f, inp) {
     if (inp.jumpP) { setState(f, 'squat'); return }
     if (inp.shield) { setState(f, 'shield'); f.stun = 0; return }
     if (inp.y > 0.8 && Math.abs(inp.x) < 0.5 && f.ground && !f.ground.solid) { f.drop = 14; f.grounded = false; f.ground = null; setState(f, 'air'); return }
-    const want = Math.abs(inp.x) > 0.2 ? inp.x * def.speed : 0
+    const want = Math.abs(inp.x) > 0.2 ? inp.x * def.speed * (f.buff === 'boots' ? 1.28 : 1) : 0
     // A burst off the mark, and a puff of dust when turning on the spot.
     if (want && s === 'idle' && !ice) f.vx = want * 0.85
     if (want && s === 'run' && sign(want) !== f.facing) emit(m, 'skid', { x: f.x, y: f.y })
@@ -528,7 +537,7 @@ function control(m, f, inp) {
     if (s !== 'air') setState(f, 'air')
     if (inp.jumpP && f.jumps > 0) return jump(m, f, true)
     if (inp.shieldP && !f.airDodged) { f.airDodged = true; dodge(m, f, 0, true, 20); f.vx = inp.x * 12; f.vy = -inp.y * 12; return }
-    f.vx += (inp.x * def.air - f.vx) * (def.grip * 0.3)
+    f.vx += (inp.x * def.air * (f.buff === 'boots' ? 1.2 : 1) - f.vx) * (def.grip * 0.3)
     if (Math.abs(inp.x) > 0.6 && f.t > 4 && f.vy > 0 === false) f.facing = sign(inp.x)
     if (inp.y > 0.7 && f.vy < 2 && f.lastY <= 0.7) { f.fast = true; emit(m, 'fastfall', { f: f.i }) }
   }
@@ -594,7 +603,7 @@ function respawn(m, f) {
   emit(m, 'respawn', { f: f.i, x: f.x, y: f.y })
 }
 
-const ITEM_KINDS = ['apple', 'apple', 'bomb', 'bomb', 'mallet', 'star']
+const ITEM_KINDS = ['apple', 'apple', 'bomb', 'bomb', 'mallet', 'star', 'bell', 'boots']
 
 function items(m) {
   if (m.itemsOn && --m.nextItem <= 0) {
@@ -616,8 +625,8 @@ function items(m) {
       if (Math.abs(f.x - it.x) < 0.9 * f.size && it.y - f.y > -0.6 && it.y - f.y < 2.2 * f.size) {
         it.life = 0
         if (it.kind === 'apple') f.damage = Math.max(0, f.damage - 30)
-        else if (it.kind === 'bomb') f.carry = 'bomb'
-        else { f.buff = it.kind; f.buffT = it.kind === 'mallet' ? 480 : 540 }
+        else if (it.kind === 'bomb' || it.kind === 'bell') f.carry = it.kind
+        else { f.buff = it.kind; f.buffT = it.kind === 'mallet' ? 480 : it.kind === 'boots' ? 660 : 540 }
         emit(m, 'pickup', { f: f.i, kind: it.kind })
       }
     }

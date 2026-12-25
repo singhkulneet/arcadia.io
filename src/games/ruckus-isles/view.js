@@ -35,6 +35,8 @@ function propGeometry(kind) {
   else if (kind === 'cymbal') { b.add(cyl(0.5, 0.52, 0.04, 18), '#ffd45a', { r: [PI / 2, 0, 0], glow: 0.35 }); b.add(sphere(0.15), '#fff2b0', { s: [1, 1, 0.5], glow: 0.5 }); b.add(torus(0.34, 0.015, 5, 18), '#b8861a', { p: [0, 0, 0.03] }) }
   else if (kind === 'snow') { b.add(new THREE.IcosahedronGeometry(0.4, 1), '#f4fbff', { glow: 0.3, flat: true }) }
   else if (kind === 'dust') { b.add(new THREE.OctahedronGeometry(0.34), '#fff2ff', { glow: 1, flat: true }); for (let i = 0; i < 6; i++) b.add(sphere(0.09, 6, 4), '#c9b6ff', { p: [Math.cos(i) * 0.42, Math.sin(i) * 0.42, 0], glow: 0.9 }) }
+  else if (kind === 'bell') { b.add(sphere(0.34, 14, 10), '#ffcf4d', { p: [0, 0.5, 0], s: [1, 1.05, 1], glow: 0.45 }); b.add(cyl(0.4, 0.46, 0.14, 16), '#ffe58a', { p: [0, 0.22, 0], glow: 0.6 }); b.add(sphere(0.11), '#fff6c0', { p: [0, 0.1, 0], glow: 1 }); b.add(torus(0.1, 0.03, 6, 12), '#b8861a', { p: [0, 0.9, 0] }) }
+  else if (kind === 'boots') { for (const z of [-0.18, 0.18]) { b.add(box(0.2, 0.42, 0.2), '#3fd1a0', { p: [0, 0.3, z] }); b.add(box(0.4, 0.16, 0.22), '#3fd1a0', { p: [0.1, 0.1, z] }); b.add(sphere(0.2), '#f4fbff', { p: [-0.16, 0.48, z * 1.9], s: [1.3, 0.7, 0.25], glow: 0.8 }) } }
   else if (kind === 'chime') { b.add(cyl(0.02, 0.02, 0.5, 5), '#6a5a48', { p: [0, 0.6, 0] }); b.add(sphere(0.42, 14, 10), '#ffcf4d', { p: [0, 0.12, 0], s: [1, 1.05, 1], glow: 0.45 }); b.add(cyl(0.5, 0.56, 0.16, 16), '#ffe58a', { p: [0, -0.22, 0], glow: 0.6 }); b.add(sphere(0.13), '#fff6c0', { p: [0, -0.38, 0], glow: 1 }); b.add(torus(0.3, 0.035, 6, 16), '#b8861a', { p: [0, 0.2, 0], r: [PI / 2, 0, 0] }) }
   else if (kind === 'spark') { b.add(new THREE.OctahedronGeometry(0.3), '#dff6ff', { s: [1.8, 0.6, 0.6], glow: 1, flat: true }) }
   else b.add(sphere(0.4), '#bfe8ff', { glow: 0.75 }) // bubble
@@ -154,7 +156,15 @@ export function createView(ctx) {
       else if (e.type === 'step') fx.dust(e.x, e.y, 1, 1)
       else if (e.type === 'dodge') fx.sparkle(f.x, f.y + f.size, '#ffffff', 5, 0.5)
       else if (e.type === 'break') { fx.ring(f.x, f.y + 1, '#ff6a6a', 4); shake = 0.3 }
-      else if (e.type === 'ko') { fx.ko(e.x, e.y, color); shake = 0.7; punch = 1 }
+      else if (e.type === 'ko') {
+        fx.ko(e.x, e.y, color); shake = 0.7; punch = 1
+        // A blast of the fighter's colour from the edge of the world back across the arena.
+        const b = match.stage.blast
+        if (e.y <= b.bottom + 3.5) fx.column(e.x, b.bottom - 2, color, 2.6, 30, 0.45, 0.6)
+        else if (e.y >= b.top - 3.5) fx.column(e.x, b.top - 26, color, 2.6, 30, 0.45, 0.6)
+        else fx.beam(e.x, e.y, e.x > 0 ? -1 : 1, color, 0.4, 2.2)
+      }
+      else if (e.type === 'toll') { for (let i = 0; i < 3; i++) fx.ring(e.x, e.y, i === 1 ? '#ffffff' : '#ffd45a', 6 + i * 3, 0.35 + i * 0.12); fx.flare(e.x, e.y, '#fff2a8', 3, 0.3); fx.sparkle(e.x, e.y, '#ffd45a', 20, 2.5); shake = Math.max(shake, 0.45) }
       else if (e.type === 'respawn') { fx.column(e.x, e.y - 1, color, 2, 9, 0.6); fx.sparkle(e.x, e.y + 1, '#ffffff', 14, 1) }
       else if (e.type === 'charging') fx.gather(f.x, f.y + f.size, '#ffe566')
       else if (e.type === 'gather') fx.gather(f.x, f.y + f.size, color)
@@ -270,14 +280,14 @@ export function createView(ctx) {
     }
     a.platform.visible = !dead && f.invuln > 100 && !f.grounded
     if (a.platform.visible) { a.platform.position.set(x, y - 0.2, 0); a.platform.scale.setScalar(f.size) }
-    a.hammer.visible = !dead && (f.buff === 'mallet' || f.carry === 'bomb')
+    a.hammer.visible = !dead && (f.buff === 'mallet' || !!f.carry)
     if (a.hammer.visible) {
-      a.hammer.geometry = geoOf(f.carry === 'bomb' ? 'bomb' : 'mallet')
+      a.hammer.geometry = geoOf(f.carry || 'mallet')
       a.model.root.updateMatrixWorld(true)
       a.model.hand.localToWorld(tmpA.set(0, -a.model.handLen, 0))
       a.hammer.position.copy(tmpA); a.hammer.scale.setScalar(f.size * (f.carry ? 0.8 : 1.15))
       a.model.hand.getWorldQuaternion(a.hammer.quaternion); a.hammer.rotateX(f.carry ? 0 : PI)
-      if (f.carry === 'bomb') a.hammer.rotation.set(0, 0, 0)
+      if (f.carry) a.hammer.rotation.set(0, 0, 0)
     }
     // Swing trails.
     let swinging = false
@@ -294,6 +304,12 @@ export function createView(ctx) {
     const sp = Math.hypot(f.kx, f.ky)
     if (!dead && f.state === 'hit' && sp > 11 && f.hitlag === 0) fx.solid.spawn({ x, y: y + f.size, z: -0.2, life: 0.4, size: 0.22 + sp * 0.006, grow: 0.3, color: sp > 22 ? '#ff9a6a' : '#f4f0ff', a: 0.6, shape: 4 })
     if (!dead && f.buff === 'star' && Math.random() < 0.4) fx.sparkle(x, y + f.size, '#ffe566', 1, 0.8)
+    if (!dead && f.buff === 'boots' && Math.random() < 0.5) fx.glow.spawn({ x: x + (Math.random() - 0.5) * 0.5, y: y + 0.15, life: 0.35, size: 0.16, color: '#7dffc8', shape: 2, vy: 1.5 })
+    // Badly hurt fighters steam: one more good hit will do it.
+    if (!dead && f.damage >= 100 && !f.shade && Math.random() < (f.damage >= 150 ? 0.28 : 0.14) * quality.particles) fx.solid.spawn({ x: x + (Math.random() - 0.5) * 0.5 * f.size, y: y + 2.1 * f.size, z: -0.1, life: 0.7, size: 0.14, grow: 0.5, vy: 2.2, vx: (Math.random() - 0.5), color: f.damage >= 150 ? '#ffb9a0' : '#f4f0ff', a: 0.5, shape: 4 })
+    // A streak of colour behind dashes, rolls and anything else that moves in a blur.
+    const dash = Math.hypot(f.vx, f.vy)
+    if (!dead && quality.level > 0 && (f.state === 'dodge' && f.t < 16 || f.state === 'attack' && mv && mv.kind && dash > 15)) fx.glow.spawn({ x, y: y + f.size, z: -0.3, life: 0.16, size: 1.5 * f.size, aspect: 0.55, rot: Math.atan2(f.vy, f.vx), color: f.def.color, a: 0.35 })
     if (!dead && f.state === 'dizzy' && Math.random() < 0.15) fx.sparkle(x, y + 2.2 * f.size, '#ffe566', 1, 0.5)
     // Echoes leak grey fog.
     if (!dead && f.shade && Math.random() < 0.3 * quality.particles) fx.solid.spawn({ x: x + (Math.random() - 0.5) * f.size, y: y + Math.random() * 2 * f.size, z: -0.3, life: 0.7, size: 0.2 * f.size, grow: 0.5, vy: 1.2, color: '#5a5878', a: 0.45, shape: 4 })

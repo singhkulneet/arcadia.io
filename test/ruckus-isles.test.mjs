@@ -298,3 +298,24 @@ test('in a rush the echoes keep coming back, quickly, while you have lives', () 
   for (let i = 0; i < 10; i++) step(m, [noInput(), noInput()])
   assert.equal(m.over, true)
 })
+
+test('the bell throws back everyone near, and winged boots make jumps higher and running faster', () => {
+  const m = makeMatch({ stage: 'flat', seed: 2, items: false, players: [{ id: 'tamsin', team: 0 }, { id: 'gruff', team: 1 }, { id: 'nim', team: 1 }] })
+  const [a, near, far] = m.fighters
+  for (let i = 0; i < 100; i++) step(m, m.fighters.map(noInput))
+  Object.assign(a, { x: 0, carry: 'bell' }); near.x = 3; far.x = 8
+  const press = noInput(); press.attackP = press.attack = true
+  step(m, [press, noInput(), noInput()])
+  assert.ok(m.events.some(e => e.type === 'toll')); assert.equal(a.carry, null)
+  assert.equal(near.state, 'hit'); assert.ok(near.damage > 5); assert.equal(far.damage, 0)
+  const leap = boots => {
+    const m = makeMatch({ stage: 'flat', seed: 2, items: false, players: [{ id: 'gruff' }, { id: 'nim' }] }), f = m.fighters[0]
+    for (let i = 0; i < 100; i++) step(m, m.fighters.map(noInput))
+    if (boots) { f.buff = 'boots'; f.buffT = 600 }
+    let top = 0, x0 = f.x
+    for (let i = 0; i < 70; i++) { const inp = noInput(); inp.x = 1; inp.jump = true; inp.jumpP = i === 0; step(m, [inp, noInput()]); top = Math.max(top, f.y) }
+    return [top, f.x - x0]
+  }
+  const [h0, d0] = leap(false), [h1, d1] = leap(true)
+  assert.ok(h1 > h0 * 1.15 && d1 > d0 * 1.1, `${h0} ${h1} ${d0} ${d1}`)
+})
