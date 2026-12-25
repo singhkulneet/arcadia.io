@@ -117,3 +117,34 @@ test('the buttons say what they do, and do it', async () => {
   assert.deepEqual(g.errors, [])
   await g.close()
 })
+
+test('your dunk is shown again in slow motion, the game waits, and any button skips it', async () => {
+  const g = await game()
+  const dunk = () => g.page.evaluate(() => {
+    const s = __shell.session.instance.debug().sim, p = s.court[0][2], random = s.random
+    __shell.step(130) // some play on the tape
+    s.phase = 'live'; s.clock = 200
+    p.def = { ...p.def, dnk: 99 }
+    s.court[1].forEach((q, i) => Object.assign(q, { x: 2 + i, z: 4 - i, act: null }))
+    Object.assign(p, { x: 8.6, z: 0.4, vx: 4, vz: 0, y: 0, act: null })
+    s.give(p); s.pickAt = s.time + 60
+    s.random = () => 0.01; s.shootStart(p, true); s.random = random
+    return p.act
+  })
+  const state = n => g.page.evaluate(n => { __shell.step(n); const s = __shell.session.instance.debug().sim; return { time: s.time, score: s.score[0], replay: !document.querySelector('.hn-replay').hidden } }, n)
+  assert.equal(await dunk(), 'dunk')
+  const a = await state(100)
+  assert.ok(a.score >= 2 && a.replay, 'the replay is on after the dunk')
+  const b = await state(60)
+  assert.ok(b.replay && b.time === a.time, 'the game waits while it plays')
+  const c = await state(260)
+  assert.ok(!c.replay && c.time > b.time, 'then play carries on')
+  // Again, skipped with a button. Replays are spaced out, so let some game time pass first.
+  await g.page.evaluate(() => { const s = __shell.session.instance.debug().sim; s.time += 30 })
+  assert.equal(await dunk(), 'dunk')
+  assert.ok((await state(100)).replay)
+  await g.page.evaluate(() => { __shell.press('pass', true); __shell.step(2); __shell.press('pass', false) })
+  assert.ok(!(await state(2)).replay, 'a button skipped it')
+  assert.deepEqual(g.errors, [])
+  await g.close()
+})

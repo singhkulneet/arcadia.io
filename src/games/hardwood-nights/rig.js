@@ -24,7 +24,7 @@ class Builder {
       const start = this.pos.length / 3
       for (let i = 0; i < sides; i++) {
         const t = i / sides * Math.PI * 2
-        this.vertex(x + Math.cos(t) * rx, y, z + Math.sin(t) * rz, c, a, b, w)
+        this.vertex(x + Math.cos(t) * rx, y, z + Math.sin(t) * rz, typeof c === 'function' ? c(i, sides) : c, a, b, w)
       }
       return start
     })
@@ -33,7 +33,7 @@ class Builder {
       this.idx.push(a, c, b, b, c, d)
     }
     for (const [ri, top] of [[0, false], [rings.length - 1, true]]) {
-      const [y, , , c, a, b, w, x = 0, z = 0] = rings[ri], centre = this.vertex(x, y, z, c, a, b, w)
+      const [y, , , c, a, b, w, x = 0, z = 0] = rings[ri], centre = this.vertex(x, y, z, typeof c === 'function' ? c(0, sides) : c, a, b, w)
       for (let i = 0; i < sides; i++) {
         const j = (i + 1) % sides
         this.idx.push(centre, starts[ri] + (top ? j : i), starts[ri] + (top ? i : j))
@@ -60,21 +60,37 @@ class Builder {
   }
 }
 
+const lcg = seed => { let s = seed % 2147483647 || 1; s = (s * 48271) % 2147483647; return () => (s = (s * 16807) % 2147483647) / 2147483647 }
+
 /** kit: { jersey, shorts, trim, shoe }, def: the player's skin, hair, style and band. */
 function body(def, kit, sides) {
   const m = new Builder(), skin = def.skin, { jersey, shorts, trim } = kit
   const ball = (r, w = sides, h = Math.max(5, sides - 4)) => new THREE.SphereGeometry(r, w, h)
   const wide = 0.94 + (def.height - 1.83) * 0.35
+  // What a player wears beyond the kit is his own, and always the same for him.
+  const own = lcg(def.num * 131 + Math.round(def.height * 1000))
+  const extra = { sleeve: own() < 0.24 ? (own() < 0.5 ? -1 : 1) : 0, wrist: own() < 0.42 ? (own() < 0.5 ? -1 : 1) : 0, knee: own() < 0.3 ? (own() < 0.5 ? -1 : 1) : 0, beard: own() < 0.34, low: own() < 0.35, dark: own() < 0.5 }
+  const gear = extra.dark ? '#16181f' : '#f3f3f0'
+  // A stripe down each side: the vertices at the hips' widest points take the trim colour.
+  const striped = base => (i, n) => (i === Math.round(n / 4) || i === Math.round(n * 3 / 4) ? trim : base)
+  const shade = new THREE.Color(skin).multiplyScalar(0.62).getStyle()
   // Torso: shorts, waistband, jersey with a collar line.
   m.loft([
-    [0.9, 0.11, 0.17 * wide, shorts, 'hips'], [1.02, 0.125, 0.18 * wide, shorts, 'hips'], [1.07, 0.122, 0.172 * wide, trim, 'hips', 'spine', 0.3],
-    [1.09, 0.118, 0.165 * wide, jersey, 'hips', 'spine', 0.5], [1.18, 0.108, 0.158 * wide, jersey, 'spine'], [1.32, 0.13, 0.19 * wide, jersey, 'spine', 'chest', 0.6],
-    [1.46, 0.145, 0.228 * wide, jersey, 'chest'], [1.56, 0.11, 0.215 * wide, jersey, 'chest'], [1.6, 0.085, 0.13, trim, 'chest'], [1.62, 0.062, 0.07, skin, 'chest', 'neck', 0.5],
+    [0.9, 0.11, 0.17 * wide, striped(shorts), 'hips'], [1.02, 0.125, 0.18 * wide, striped(shorts), 'hips'], [1.07, 0.122, 0.172 * wide, trim, 'hips', 'spine', 0.3],
+    [1.09, 0.118, 0.165 * wide, striped(jersey), 'hips', 'spine', 0.5], [1.18, 0.108, 0.158 * wide, striped(jersey), 'spine'], [1.32, 0.13, 0.19 * wide, striped(jersey), 'spine', 'chest', 0.6],
+    [1.46, 0.145, 0.228 * wide, striped(jersey), 'chest'], [1.56, 0.11, 0.215 * wide, jersey, 'chest'], [1.6, 0.085, 0.13, trim, 'chest'], [1.62, 0.062, 0.07, skin, 'chest', 'neck', 0.5],
   ], sides)
   m.loft([[1.56, 0.062, 0.064, skin, 'neck'], [1.7, 0.058, 0.06, skin, 'neck', 'head', 0.7]], sides)
   m.add(ball(0.118), 'head', skin, 0.01, 1.785, 0, 1, 1.14, 0.93)
-  for (const z of [-0.04, 0.04]) m.add(new THREE.BoxGeometry(0.012, 0.016, 0.026), 'head', '#140d0a', 0.124, 1.8, z)
+  // A face: eyes under brows, a nose, a mouth, ears, and for some a beard.
+  for (const z of [-0.04, 0.04]) {
+    m.add(new THREE.BoxGeometry(0.012, 0.016, 0.026), 'head', '#140d0a', 0.124, 1.8, z)
+    m.add(new THREE.BoxGeometry(0.012, 0.008, 0.036), 'head', def.style === 3 ? shade : def.hair, 0.123, 1.818, z)
+    m.add(ball(0.026, 6, 4), 'head', skin, 0.012, 1.785, z * 2.85, 0.6, 1.2, 0.5)
+  }
   m.add(new THREE.BoxGeometry(0.02, 0.04, 0.026), 'head', skin, 0.126, 1.765, 0)
+  m.add(new THREE.BoxGeometry(0.01, 0.008, 0.046), 'head', shade, 0.118, 1.728, 0)
+  if (extra.beard) m.add(ball(0.1, 8, 5), 'head', def.hair, 0.03, 1.712, 0, 0.98, 0.62, 0.92)
   if (def.style === 0) m.add(ball(0.122), 'head', def.hair, -0.014, 1.822, 0, 1, 0.92, 0.97)
   else if (def.style === 1) m.add(ball(0.142), 'head', def.hair, -0.025, 1.845, 0, 1, 0.9, 1)
   else if (def.style === 2) m.add(new THREE.CylinderGeometry(0.108, 0.114, 0.11, sides), 'head', def.hair, -0.015, 1.89, 0)
@@ -82,13 +98,19 @@ function body(def, kit, sides) {
   for (const [k, z] of [['l', -1], ['r', 1]]) {
     const S = k + 'S', E = k + 'E', H = k + 'H', T = k + 'T', K = k + 'K', F = k + 'F'
     m.add(ball(0.078), S, skin, 0, 1.52, z * 0.243 * wide)
-    m.loft([[1.19, 0.047, 0.047, skin, E, S, 0.5, 0, z * 0.285], [1.36, 0.06, 0.058, skin, S, null, 0, 0, z * 0.268], [1.52, 0.066, 0.064, skin, S, null, 0, 0, z * 0.248]], sides - 2)
-    m.loft([[0.9, 0.03, 0.033, trim, E, null, 0, 0, z * 0.3], [0.95, 0.031, 0.034, skin, E, null, 0, 0, z * 0.298], [1.11, 0.052, 0.05, skin, E, null, 0, 0, z * 0.29], [1.21, 0.047, 0.047, skin, E, S, 0.5, 0, z * 0.285]], sides - 2)
+    // An arm sleeve covers the whole arm; a wristband is just the cuff.
+    const arm = extra.sleeve === z ? gear : skin, cuff = extra.wrist === z ? trim : arm
+    m.loft([[1.19, 0.047, 0.047, arm, E, S, 0.5, 0, z * 0.285], [1.36, 0.06, 0.058, arm, S, null, 0, 0, z * 0.268], [1.5, 0.066, 0.064, arm, S, null, 0, 0, z * 0.25], [1.52, 0.066, 0.064, skin, S, null, 0, 0, z * 0.248]], sides - 2)
+    m.loft([[0.9, 0.031, 0.034, cuff, E, null, 0, 0, z * 0.3], [0.945, 0.032, 0.035, cuff, E, null, 0, 0, z * 0.298], [0.95, 0.031, 0.034, arm, E, null, 0, 0, z * 0.298], [1.11, 0.052, 0.05, arm, E, null, 0, 0, z * 0.29], [1.21, 0.047, 0.047, arm, E, S, 0.5, 0, z * 0.285]], sides - 2)
     m.add(ball(0.052, 8, 6), H, skin, 0.005, 0.845, z * 0.3, 0.6, 1.35, 1)
     // Shorts leg, thigh, shin, sock and shoe.
-    m.loft([[0.66, 0.092, 0.09, trim, T, null, 0, 0, z * 0.123], [0.69, 0.092, 0.09, shorts, T, null, 0, 0, z * 0.122], [0.97, 0.108, 0.105, shorts, T, 'hips', 0.35, 0, z * 0.11]], sides)
-    m.loft([[0.52, 0.055, 0.055, skin, K, T, 0.5, 0, z * 0.125], [0.66, 0.072, 0.07, skin, T, null, 0, 0, z * 0.123], [0.8, 0.082, 0.078, skin, T, null, 0, 0, z * 0.121]], sides - 2)
-    m.loft([[0.1, 0.04, 0.04, '#f3f3f0', K, null, 0, 0, z * 0.13], [0.25, 0.048, 0.046, '#f3f3f0', K, null, 0, 0, z * 0.129], [0.26, 0.048, 0.046, skin, K, null, 0, 0, z * 0.129], [0.4, 0.066, 0.06, skin, K, null, 0, -0.008, z * 0.127], [0.53, 0.055, 0.055, skin, K, T, 0.5, 0, z * 0.125]], sides - 2)
+    const outer = i => (z > 0 ? i === Math.round(sides / 4) : i === Math.round(sides * 3 / 4))
+    const leg = (i, n) => (outer(i) ? trim : shorts)
+    m.loft([[0.66, 0.092, 0.09, trim, T, null, 0, 0, z * 0.123], [0.69, 0.092, 0.09, leg, T, null, 0, 0, z * 0.122], [0.97, 0.108, 0.105, leg, T, 'hips', 0.35, 0, z * 0.11]], sides)
+    // A knee sleeve, long or short socks.
+    const knee = extra.knee === z ? gear : skin, sock = extra.low ? 0.17 : 0.27
+    m.loft([[0.52, 0.057, 0.057, knee, K, T, 0.5, 0, z * 0.125], [0.6, 0.066, 0.064, knee, T, null, 0, 0, z * 0.124], [0.66, 0.072, 0.07, skin, T, null, 0, 0, z * 0.123], [0.8, 0.082, 0.078, skin, T, null, 0, 0, z * 0.121]], sides - 2)
+    m.loft([[0.1, 0.04, 0.04, '#f3f3f0', K, null, 0, 0, z * 0.13], [sock - 0.01, 0.048, 0.046, '#f3f3f0', K, null, 0, 0, z * 0.129], [sock, 0.048, 0.046, skin, K, null, 0, 0, z * 0.129], [0.4, 0.066, 0.06, skin, K, null, 0, -0.008, z * 0.127], [0.45, 0.062, 0.058, knee, K, null, 0, -0.004, z * 0.126], [0.53, 0.057, 0.057, knee, K, T, 0.5, 0, z * 0.125]], sides - 2)
     m.add(ball(0.08, sides, 6), F, kit.shoe, 0.05, 0.072, z * 0.13, 1.7, 0.85, 0.85)
     m.add(new THREE.BoxGeometry(0.27, 0.03, 0.13), F, trim, 0.05, 0.018, z * 0.13)
   }
@@ -150,6 +172,8 @@ export class Player {
     this.pose = {}
     this.hold = [0, 0]
     this.cycle = Math.random() * 6
+    this.idle = Math.random() * 6
+    this.land = 0; this.air = false; this.look = 0; this.up = 0
   }
 
   dispose() {
@@ -185,6 +209,15 @@ export class Player {
     t.lSo = t.rSo = 0.1
     t.hip = -Math.abs(c) * 0.05 * run + Math.sin(this.cycle * 0.5) * 0.008 * (1 - run)
     t.twist = s * 0.14 * run * straight
+    // Standing still is never quite still: weight shifts from foot to foot, the shoulders breathe.
+    this.idle += dt * (0.8 + (this.def.num % 5) * 0.07)
+    const rest = (1 - run) * (y === 0 ? 1 : 0), sway = Math.sin(this.idle), breath = Math.sin(this.idle * 2.3)
+    t.twist += sway * 0.07 * rest; t.spread += 0.035 * rest; t.lSo += (0.05 + breath * 0.025) * rest; t.rSo += (0.05 + breath * 0.025) * rest
+    t.lTh += sway * 0.05 * rest; t.rTh -= sway * 0.05 * rest; t.lKn -= Math.max(0, sway) * 0.1 * rest; t.rKn -= Math.max(0, -sway) * 0.1 * rest
+    // Coming down from a jump the knees take it.
+    if (this.air && y === 0) this.land = 1
+    this.air = y > 0.02
+    this.land = Math.max(0, this.land - dt * 4.5)
     let rate = 16
     if (guard && !p.act && y === 0) {
       // Low stance, arms wide.
@@ -253,13 +286,22 @@ export class Player {
     if (p.act === 'layup' && p.style === 'floater' && k < 0.6) { t.lSf = 0.6; t.lEl = 1.1 }
     if (p.act === 'layup' && p.style === 'euro' && k < 0.5) t.twist = Math.sin(k * 2 * Math.PI) * 0.6
     if (p.act === 'dunk' && p.style === 'two') { t.lSf = t.rSf; t.lEl = t.rEl }
+    if (this.land > 0 && !p.act) { const d = this.land * this.land; t.lTh += d * 0.5; t.rTh += d * 0.5; t.lKn -= d * 0.95; t.rKn -= d * 0.95; t.hip -= d * 0.13; t.lean += d * 0.12 }
     const q = this.pose, ease = 1 - Math.exp(-dt * rate)
     for (const key of KEYS) q[key] = q[key] === undefined || (key === 'spin') ? t[key] : q[key] + (t[key] - q[key]) * ease
     const b = this.b
     b.hips.position.y = 1 + q.hip
     b.spine.rotation.set(0, q.twist * 0.4, -q.lean * 0.55)
     b.chest.rotation.set(0, q.twist * 0.6, -q.lean * 0.45)
-    b.head.rotation.z = q.lean * 0.7
+    // Eyes on the ball: the head turns towards it as far as a neck allows, and tips up for a ball in the air.
+    let look = 0, up = 0
+    if (ball && !q.spin) {
+      const dx = ball.x - x, dz = ball.z - z, far = Math.hypot(dx, dz)
+      if (far > 0.6) { look = Math.atan2(dz, dx) - p.face; look = Math.atan2(Math.sin(look), Math.cos(look)); look = Math.max(-1.1, Math.min(1.1, look)); up = Math.max(-0.2, Math.min(0.5, Math.atan2(ball.y - 1.7 - y, far))) }
+    }
+    this.look += (look - this.look) * Math.min(1, dt * 8); this.up += (up - this.up) * Math.min(1, dt * 8)
+    b.head.rotation.set(0, -this.look * 0.8, q.lean * 0.7 + this.up * 0.6)
+    b.neck.rotation.y = -this.look * 0.2
     for (const [k2, side] of [['l', -1], ['r', 1]]) {
       b[k2 + 'S'].rotation.set(-side * q[k2 + 'So'], 0, q[k2 + 'Sf'])
       b[k2 + 'E'].rotation.z = q[k2 + 'El']
@@ -279,7 +321,7 @@ export class Player {
   /** Puts the hands on the ball: dribbling, shooting, catching, stealing and blocking all reach for where it really is. */
   reachFor(p, dt, ball, has, guard) {
     let left = false, right = false, lift = 0
-    const k = p.act ? p.t / p.dur : 0
+    const k = p.act ? p.t / p.dur : 0, me = p.src || p
     const near = Math.hypot(ball.x - p.x, ball.z - p.z)
     if (has) {
       if (!p.act) { if (p.hand > 0) right = true; else left = true; lift = 0.13 }
@@ -287,7 +329,7 @@ export class Player {
       else if (p.act === 'shoot' || p.act === 'ft') { right = !p.released; left = !p.released && p.t < 0.45 }
       else if (p.act === 'fake' || p.act === 'pass') left = right = true
       else if (p.act === 'dunk' || p.act === 'layup') { if (p.released) {} else if (p.style === 'two' || k < 0.25) left = right = true; else if (p.hand > 0) right = true; else left = true }
-    } else if (ball.state === 'pass' && ball.target === p && near < 2.6) left = right = true
+    } else if (ball.state === 'pass' && ball.target === me && near < 2.6) left = right = true
     else if (ball.state === 'loose' && near < 1.3) left = right = true
     else if (p.act === 'steal' && near < 2) right = true
     else if (p.act === 'block' && near < 1.6 && ball.y > 1.8) right = true

@@ -61,6 +61,43 @@ async function create(ctx) {
   let trainee = null
   let held = false                  // shoot was down when play started: wait for it to be let go
   let restIn = 0, bounce = {}, squeak = 0, lastTick = 0, excite = 0
+  // The last few seconds of play, kept for replays: copies of what the view needs of each player and the ball.
+  const TAPE = 200, KEPT = ['team', 'def', 'x', 'z', 'y', 'vx', 'vz', 'face', 'act', 't', 'dur', 'style', 'hand', 'from', 'released', 'handsUp']
+  const BALL = ['x', 'y', 'z', 'vx', 'vy', 'vz', 'state', 'holder', 'target', 'perfect']
+  const tape = Array.from({ length: TAPE }, () => ({ players: Array.from({ length: 10 }, () => ({})), ball: {}, live: true, possession: 0 }))
+  let head = 0, taped = 0, replay = null, replayIn = 0, replayRim = null, lastReplay = -99
+  const badge = el('div.hn-replay', 'REPLAY', el('small', 'any button skips'))
+  badge.hidden = true
+  root.append(badge)
+
+  function record() {
+    const f = tape[head], list = sim.onCourt()
+    head = (head + 1) % TAPE; taped = Math.min(TAPE, taped + 1)
+    for (let i = 0; i < 10; i++) { const p = list[i], c = f.players[i]; c.src = p; for (const k of KEPT) c[k] = p[k] }
+    for (const k of BALL) f.ball[k] = sim.ball[k]
+    f.live = sim.phase !== 'tip'; f.possession = sim.possession
+  }
+
+  /** Shows the last couple of seconds again at half speed from beside the basket. */
+  function startReplay() {
+    const frames = Math.min(taped, 126)
+    if (frames < 60) return
+    replay = { at: taped - frames, frame: null, rim: replayRim, k: 0, fresh: true, age: 0 }
+    lastReplay = sim.time
+    badge.hidden = false
+    hud.show(false)
+    stepReplay(0)
+  }
+
+  function stepReplay(dt) {
+    replay.age += dt
+    replay.at += dt * 60 * 0.5
+    const i = Math.min(taped - 1, Math.floor(replay.at))
+    replay.frame = tape[(head - taped + i + TAPE * 2) % TAPE]
+    replay.k = Math.min(1, replay.age / 4)
+    const skip = replay.age > 0.4 && (ctx.input.pressed('shoot') || ctx.input.pressed('pass') || ctx.input.pressed('move'))
+    if (replay.at >= taped - 1 || skip) { replay = null; badge.hidden = true; hud.show(mode === 'game'); held = true }
+  }
   const hintsSeen = { offence: 0, defence: 0 }
 
   const screens = createScreens(root, {
@@ -86,7 +123,7 @@ async function create(ctx) {
 
   // ---- menus
   function toMenu() {
-    mode = 'menu'; sim = null; match = null
+    mode = 'menu'; sim = null; match = null; replay = null; replayIn = 0; badge.hidden = true
     ctx.setControls('menu')
     hud.show(false)
     sound.crowd(0.02); sound.menuMusic(true)
@@ -213,6 +250,7 @@ async function create(ctx) {
     fiveTeam = ''
     const arenaTeam = setup.away_game ? teamById(setup.away) : teamById(setup.home)
     sim = makeSim(setup)
+    taped = 0; replay = null; replayIn = 0; badge.hidden = true
     view.setMatch(teamById(setup.home), teamById(setup.away))
     if (arenaTeam.id !== setup.home) view.setVenue(arenaTeam)
     view.resize(ctx.view)
@@ -358,6 +396,8 @@ async function create(ctx) {
       case 'screen': if (mine) line('screen', p); else if (sim.controlled === e.on) hud.say(`Screen coming from ${p.def.last}!`); break
       case 'score': {
         excite = mine ? 1 : 0.4
+        // The best of it gets shown again: your dunks, and anything on the buzzer.
+        if (save.quick.replays !== false && ((mine && e.kind === 'dunk') || e.buzzer) && sim.time - lastReplay > 20) { replayIn = 0.55; replayRim = { x: sim.ball.x > 0 ? 12.42 : -12.42 } }
         if (e.kind === 'dunk') { sound.slam(); hud.big('SLAM!', `${p.def.first} ${p.def.last}`, sim.teams[p.team].main); line(e.andOne ? 'andone' : 'dunk', p) }
         else {
           sound.swish()
@@ -426,6 +466,7 @@ async function create(ctx) {
   return {
     update(dt) {
       if (mode !== 'game' || !sim) return
+      if (replay) return stepReplay(dt)
       const input = sim.human == null ? IDLE : inputs()
       // Difficulty can be changed from the pause screen.
       if (!ctx.difficulty.mix) sim.tune = tune()
@@ -434,6 +475,8 @@ async function create(ctx) {
       relabel()
       if (sim.phase === 'live') hintsSeen[sim.possession === 0 ? 'offence' : 'defence'] += dt
       for (const e of sim.events.splice(0)) hear(e)
+      record()
+      if (replayIn > 0) { replayIn -= dt; if (replayIn <= 0) startReplay() }
       // Sneakers on hard changes of direction.
       squeak -= dt
       const c = sim.controlled
@@ -448,13 +491,13 @@ async function create(ctx) {
     },
     render(alpha, dt) {
       const playing = mode === 'game'
-      view.render(sim, playing ? alpha : 0, dt, { menu: !sim, five })
+      view.render(sim, playing ? alpha : 0, dt, { menu: !sim, five, replay: playing ? replay : null })
       if (!sim) return
       if (playing) {
         excite = Math.max(0, excite - dt * 0.5)
         const close = sim.quarter >= 4 && sim.clock < 30 && Math.abs(sim.score[0] - sim.score[1]) < 5 ? 0.04 : 0
         sound.crowd(0.035 + close + excite * 0.14)
-        hud.update(sim, view, ctx.view, dt, hints)
+        if (!replay) hud.update(sim, view, ctx.view, dt, hints)
       }
       const stamp = `${sim.score[0]}-${sim.score[1]}-${sim.quarter}-${Math.ceil(sim.clock)}`
       if (stamp !== bounce.stamp) {
@@ -470,6 +513,7 @@ async function create(ctx) {
     pauseItems() {
       if (mode !== 'game' || !sim) return []
       return [
+        { label: save.quick.replays === false ? 'Replays: off' : 'Replays: on', run: () => { save.quick.replays = save.quick.replays === false; ctx.save.commit() } },
         { label: 'Substitutions', run: () => subs(play) },
         { label: 'Finish later', run: () => { keep(); ctx.save.commit(); toMenu(); go('title') } },
         { label: 'Give up this game', run: () => { save.resume = null; save.career.streak = 0; if (match.mode === 'season' && save.season) { finishGame(save.season, [0, 20]); after(save.season) } ctx.save.commit(); const m = match.mode; toMenu(); go(m === 'season' && save.season ? 'season' : 'title') } },

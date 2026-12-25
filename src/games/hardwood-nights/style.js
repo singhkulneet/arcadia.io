@@ -58,6 +58,8 @@ export const CSS = `
 .hn-bar{display:inline-block;width:46px;height:6px;background:rgba(255,255,255,.18);border-radius:3px;overflow:hidden;vertical-align:middle}
 .hn-bar i{display:block;height:100%;background:#5ee07a;transform-origin:left}
 .hn-score{font-size:clamp(28px,10vh,60px);font-weight:900;font-style:italic;line-height:1.1}
+.hn-replay{position:absolute;left:calc(14px + var(--sl,0px));top:calc(12px + var(--st,0px));padding:3px 12px;background:#c4201c;border-radius:6px;font-weight:900;font-style:italic;font-size:18px;letter-spacing:.06em;text-shadow:0 1px 2px #000}
+.hn-replay small{display:block;font-size:10px;font-style:normal;font-weight:600;letter-spacing:0;opacity:.85}
 .hn-screen.fixed{overflow:hidden}
 .hn-talk{flex:1 1 0;min-height:0;overflow-y:auto;touch-action:pan-y;-webkit-overflow-scrolling:touch;display:flex;flex-direction:column;gap:8px;max-width:820px;padding-right:6px}
 .hn-screen>.hn-talk{flex-shrink:1}

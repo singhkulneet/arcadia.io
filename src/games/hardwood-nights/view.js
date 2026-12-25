@@ -88,6 +88,12 @@ export class View {
     this.points = new THREE.Points(pg, new THREE.PointsMaterial({ size: 0.16, map: this.spark, vertexColors: true, transparent: true, depthWrite: false, toneMapped: false }))
     this.points.frustumCulled = false
     this.scene.add(this.points)
+    this.flashList = []
+    const fg = new THREE.BufferGeometry()
+    fg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(90 * 3), 3))
+    this.flashPoints = new THREE.Points(fg, new THREE.PointsMaterial({ size: 0.9, map: this.spark, color: '#ffffff', transparent: true, depthWrite: false, toneMapped: false, blending: THREE.AdditiveBlending }))
+    this.flashPoints.frustumCulled = false
+    this.scene.add(this.flashPoints)
 
     this.excite = 0
     this.shake = 0
@@ -109,6 +115,7 @@ export class View {
     this.arena.shout(`GO ${home.name.toUpperCase()}`)
     this.teams = [home, away]
     this.bits = []
+    this.flashList.length = 0
     this.setQuality(this.ctx.quality)
   }
 
@@ -158,14 +165,15 @@ export class View {
       const t = this.teams[e.p.team]
       const home = e.p.team === 0
       this.excite = Math.max(this.excite, home ? (e.points === 3 || e.kind === 'dunk' ? 1 : 0.65) : 0.25)
-      if (e.kind === 'dunk') { this.burst(d.x, COURT.rimY, 0, 60, [t.main, '#ffd23f', '#ffffff'], 5, 0.9); if (!calm) { this.shake = 0.45; this.zoom = 1 } }
+      if (e.kind === 'dunk') { this.burst(d.x, COURT.rimY, 0, 60, [t.main, '#ffd23f', '#ffffff'], 5, 0.9); if (!calm) { this.shake = 0.45; this.zoom = 1; this.flashes(home ? 40 : 14) } }
       else if (e.points === 3 || e.perfect) this.burst(d.x, COURT.rimY - 0.3, 0, 30, [t.main, t.trim, '#ffffff'], 2.6, 0.8)
       this.cheer[e.p.team] = 1.1
       this.arena.shout(e.kind === 'dunk' ? 'SLAM!' : e.points === 3 ? 'THREE!' : `GO ${this.teams[0].name.toUpperCase()}`)
     } else if (e.type === 'block') { this.excite = Math.max(this.excite, 0.7); this.burst(sim.ball.x, sim.ball.y, sim.ball.z, 18, ['#ffffff', '#9fd4ff'], 4, 0.4); if (!calm) this.shake = 0.25 }
     else if (e.type === 'steal') this.excite = Math.max(this.excite, 0.45)
     else if (e.type === 'rim') this.netPull[sim.ball.x > 0 ? 1 : 0] = 0.25
-    else if (e.type === 'final') { this.excite = 1.4; this.confetti(sim.score[0] > sim.score[1] ? 0 : 1) }
+    else if (e.type === 'final') { this.excite = 1.4; this.confetti(sim.score[0] > sim.score[1] ? 0 : 1); if (!calm) this.flashes(60) }
+    else if (e.type === 'hot' && !calm) this.flashes(24)
     else if (e.type === 'leap' && e.p.act === 'dunk' && !calm) this.zoom = 0.8
   }
 
@@ -188,26 +196,30 @@ export class View {
   }
 
   /** sim may be null (menus with no game): the camera drifts round the empty floor. */
-  render(sim, alpha, dt, { menu, five } = {}) {
+  render(sim, alpha, dt, { menu, five, replay } = {}) {
     this.time += dt
     const calm = this.ctx.settings.reducedMotion
     this.excite = Math.max(0, this.excite - dt * 0.45)
     this.arena.people.uniforms.time.value = this.time
     this.arena.people.uniforms.excite.value = this.excite
-    const list = sim ? sim.onCourt() : five || []
-    const b = sim ? sim.ball : null
-    for (const [p, r] of this.players) { const on = list.includes(p); r.group.visible = r.mesh.visible = on; r.mirror.visible = on && this.shine }
-    const ahead = sim ? alpha / 60 : 0
+    // A replay is a recorded frame: copies of the players and the ball, each copy naming the player it was taken from.
+    const list = replay ? replay.frame.players : sim ? sim.onCourt() : five || []
+    const b = replay ? replay.frame.ball : sim ? sim.ball : null
+    const shown = new Set(list.map(p => p.src || p))
+    for (const [p, r] of this.players) { const on = shown.has(p); r.group.visible = r.mesh.visible = on; r.mirror.visible = on && this.shine }
+    const ahead = sim && !replay ? alpha / 60 : 0
     let i = 0
     this.cheer[0] -= dt; this.cheer[1] -= dt
     for (const p of list) {
-      const r = this.rig(p)
+      const who = p.src || p, r = this.rig(who)
       const x = p.x + p.vx * ahead, z = p.z + p.vz * ahead
       r.mesh.visible = r.group.visible = true; r.mirror.visible = this.shine
       r.animate(p, dt, {
-        x, z, y: p.y, has: !!b && b.holder === p && sim.phase !== 'tip',
-        guard: !!sim && sim.phase === 'live' && sim.possession !== p.team, ball: b, cheer: this.cheer[p.team],
+        x, z, y: p.y, has: !!b && b.holder === who && (replay ? replay.frame.live : sim.phase !== 'tip'),
+        guard: replay ? replay.frame.live && replay.frame.possession !== p.team : !!sim && sim.phase === 'live' && sim.possession !== p.team, ball: b, cheer: replay ? 0 : this.cheer[p.team],
       })
+      // A hot hand smokes.
+      if (who.streak >= 3 && b && b.holder === who && Math.random() < 0.25) this.burst(b.x, b.y, b.z, 1, ['#ffb13f', '#ff5a1f'], 0.5, 0.45, -2)
       const s = 0.95 - Math.min(0.5, p.y * 0.35)
       this.shadows.setMatrixAt(i++, this.m.makeScale(s, 1, s).setPosition(x, 0.012, z))
     }
@@ -229,7 +241,7 @@ export class View {
     this.shadows.count = i
     this.shadows.instanceMatrix.needsUpdate = true
 
-    const c = sim && sim.controlled && !menu && sim.phase !== 'over' ? sim.controlled : null
+    const c = sim && sim.controlled && !menu && !replay && sim.phase !== 'over' ? sim.controlled : null
     this.marker.visible = this.arrow.visible = !!c
     this.target.visible = false
     this.next.visible = false
@@ -249,7 +261,8 @@ export class View {
       net.scale.set(1 - k * 0.2 * Math.sin(k * 14), 1 + k * 0.55 * Math.abs(Math.sin(k * 11)), 1 - k * 0.2 * Math.sin(k * 14))
     }
     this.stepBits(dt)
-    this.follow(sim, dt, menu, calm)
+    if (replay) this.watch(replay, dt, calm)
+    else this.follow(sim, dt, menu, calm)
     this.renderer.render(this.scene, this.camera)
   }
 
@@ -269,6 +282,19 @@ export class View {
     this.points.geometry.setDrawRange(0, n)
     pos.needsUpdate = col.needsUpdate = true
     this.points.visible = n > 0
+    // Camera flashes each wait their turn, then show for an instant.
+    const at = this.flashPoints.geometry.attributes.position
+    let lit = 0, kept = 0
+    for (const f of this.flashList) {
+      f.life -= dt
+      if (f.life <= 0) continue
+      if (f.life < 0.07) at.setXYZ(lit++, f.x, f.y, f.z)
+      this.flashList[kept++] = f
+    }
+    this.flashList.length = kept
+    this.flashPoints.geometry.setDrawRange(0, lit)
+    at.needsUpdate = true
+    this.flashPoints.visible = lit > 0
   }
 
   follow(sim, dt, menu, calm) {
@@ -294,6 +320,28 @@ export class View {
     cam.lookAt(this.cam.x * (1 - z * 0.02), 0.8 + z * 0.6, this.cam.z - 1.3)
   }
 
+  /** The replay camera: down at floor level beside the basket, turning with the ball. */
+  watch(replay, dt, calm) {
+    const cam = this.camera, b = replay.frame.ball, rx = replay.rim.x, d = Math.sign(rx)
+    const k = calm ? 0.5 : replay.k
+    const want = this.v.set(b.x * 0.55 + rx * 0.45, Math.max(1.5, b.y * 0.62 + 0.6), b.z * 0.6)
+    if (replay.fresh) { this.look = (this.look || new THREE.Vector3()).copy(want); replay.fresh = false }
+    this.look.lerp(want, Math.min(1, dt * 5))
+    cam.position.set(rx - d * (7.4 - k * 2.2), 2.5 + k * 0.5, 7.2 + k * 1.2)
+    cam.lookAt(this.look)
+  }
+
+  /** Camera flashes in the stands. */
+  flashes(n) {
+    const count = Math.round(n * this.ctx.quality.particles)
+    for (let i = 0; i < count && this.flashList.length < 90; i++) {
+      const far = Math.random() < 0.7, row = Math.random() * 5
+      const x = far ? (Math.random() - 0.5) * 34 : (Math.random() < 0.5 ? -1 : 1) * (COURT.hx + 4.4 + row * 0.85)
+      const z = far ? -(COURT.hz + 3.8 + row * 0.85) : (Math.random() - 0.6) * 16
+      this.flashList.push({ x, y: 1.25 + row * 0.55, z: z + 0.3, life: 0.08 + Math.random() * 1.1 })
+    }
+  }
+
   /** Screen position in CSS pixels of a point in the world. */
   project(x, y, z, view) {
     this.v.set(x, y, z).project(this.camera)
@@ -305,7 +353,7 @@ export class View {
     if (this.arena) this.arena.dispose()
     this.material.dispose()
     this.ball.geometry.dispose(); this.ball.material.dispose(); this.ballMap.dispose()
-    for (const m of [this.marker, this.next, this.target, this.arrow, this.shadows, this.points]) { m.geometry.dispose(); m.material.dispose() }
+    for (const m of [this.marker, this.next, this.target, this.arrow, this.shadows, this.points, this.flashPoints]) { m.geometry.dispose(); m.material.dispose() }
     this.shadows.dispose(); this.flat.dispose(); this.shadowMap.dispose(); this.spark.dispose()
     this.renderer.dispose()
   }
