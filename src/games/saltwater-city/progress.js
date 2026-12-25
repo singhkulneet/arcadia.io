@@ -12,6 +12,7 @@ export default {
     { id: 'conches', title: 'Beachcomber', text: 'Find all 20 conches', of: d => size(d.conches), goal: 20 },
     { id: 'turf', title: 'Four corners', text: 'Take all 4 corners', of: d => size(d.turf), goal: 4 },
     { id: 'races', title: 'Street legal, mostly', text: 'Win all 3 races', of: d => size(d.races), goal: 3 },
+    { id: 'export', title: 'Chop shop regular', text: 'Sell Pim one of each of his 8 vehicles', of: d => size(d.exports), goal: 8 },
     { id: 'owner', title: 'Pillar of the community', text: 'Buy all 3 businesses', of: d => size(d.props), goal: 3 },
   ],
   daily: [{ id: 'taxi', text: 'Drive 3 taxi fares', of: d => d.taxi, goal: 3 }, { id: 'money', text: 'Earn $1,500', of: d => d.money, goal: 1500 }],

@@ -1,19 +1,19 @@
 // What stands in and lies on the street: traffic lights that the traffic obeys, things a car can knock flying, and tyre marks.
 import * as THREE from 'three'
 import { paint, boxAt } from './geo.js'
-import { NX, NZ, ROAD, WALK, BLOCK, roadX, roadZ } from './map.js'
+import { NX, NZ, ROAD, WALK, BLOCK, WEST, NORTH, roadX, roadZ } from './map.js'
 import { rng, dist } from './util.js'
 
 const CYCLE = 22, GREEN = 8.5, AMBER = 2.5 // seconds: east-west goes, warns, then north-south does the same
 const DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]]
 const o = new THREE.Object3D(), color = new THREE.Color()
 const KINDS = {
-  hydrant: { r: 0.3, mass: 0.5, geo: () => paint([[new THREE.CylinderGeometry(0.16, 0.19, 0.6, 8).translate(0, 0.3, 0), 0xc8382c], [new THREE.SphereGeometry(0.16, 8, 5).translate(0, 0.6, 0), 0xc8382c], [boxAt(0.5, 0.12, 0.12, 0, 0.42, 0), 0xd9d2c0]]) },
-  bin: { r: 0.36, mass: 0.2, geo: () => paint([[new THREE.CylinderGeometry(0.3, 0.25, 0.85, 10).translate(0, 0.43, 0), 0x2f5d46], [new THREE.CylinderGeometry(0.32, 0.32, 0.07, 10).translate(0, 0.88, 0), 0x1f3d2e]]) },
-  cone: { r: 0.25, mass: 0.08, geo: () => paint([[new THREE.ConeGeometry(0.2, 0.62, 8).translate(0, 0.33, 0), 0xf26a1b], [boxAt(0.42, 0.04, 0.42, 0, 0.02, 0), 0xf26a1b], [new THREE.CylinderGeometry(0.105, 0.135, 0.1, 8).translate(0, 0.36, 0), 0xf4f4f4]]) },
-  box: { r: 0.4, mass: 0.25, geo: () => paint([[boxAt(0.5, 1.0, 0.42, 0, 0.62, 0), 0x2d5f9a], [boxAt(0.1, 0.12, 0.1, -0.16, 0.06, 0.12), 0x22252b], [boxAt(0.1, 0.12, 0.1, 0.16, 0.06, 0.12), 0x22252b], [boxAt(0.1, 0.12, 0.1, 0, 0.06, -0.12), 0x22252b], [boxAt(0.36, 0.3, 0.02, 0, 0.82, 0.215), 0xe9e4d2]]) },
-  table: { r: 0.5, mass: 0.2, geo: () => paint([[new THREE.CylinderGeometry(0.5, 0.5, 0.05, 12).translate(0, 0.75, 0), 0xe9e4d2], [new THREE.CylinderGeometry(0.04, 0.04, 0.75, 6).translate(0, 0.37, 0), 0x55585e], [new THREE.ConeGeometry(0.95, 0.4, 10, 1, true).translate(0, 2.0, 0), 0xe8603c], [new THREE.CylinderGeometry(0.025, 0.025, 1.3, 5).translate(0, 1.4, 0), 0x55585e]]) },
-  mast: { r: 0.22, mass: 1.6, geo: () => paint([[new THREE.CylinderGeometry(0.09, 0.12, 5.3, 8).translate(0, 2.65, 0), 0x2b3038], [boxAt(0.42, 1.3, 0.36, 0, 4.6, 0), 0x16181c], [boxAt(0.5, 0.06, 0.5, 0, 5.28, 0), 0x16181c]]) },
+  hydrant: { r: 0.3, mass: 0.5, geo: () => paint([[new THREE.CylinderGeometry(0.16, 0.19, 0.6, 6, 1, true).translate(0, 0.3, 0), 0xc8382c], [new THREE.SphereGeometry(0.16, 6, 3, 0, 6.3, 0, 1.6).translate(0, 0.6, 0), 0xc8382c], [boxAt(0.5, 0.12, 0.12, 0, 0.42, 0), 0xd9d2c0]]) },
+  bin: { r: 0.36, mass: 0.2, geo: () => paint([[new THREE.CylinderGeometry(0.3, 0.25, 0.85, 7, 1, true).translate(0, 0.43, 0), 0x2f5d46], [new THREE.CylinderGeometry(0.32, 0.32, 0.07, 7).translate(0, 0.88, 0), 0x1f3d2e]]) },
+  cone: { r: 0.25, mass: 0.08, geo: () => paint([[new THREE.ConeGeometry(0.2, 0.62, 6, 1, true).translate(0, 0.33, 0), 0xf26a1b], [boxAt(0.42, 0.04, 0.42, 0, 0.02, 0), 0xf26a1b], [new THREE.CylinderGeometry(0.105, 0.135, 0.1, 6, 1, true).translate(0, 0.36, 0), 0xf4f4f4]]) },
+  box: { r: 0.4, mass: 0.25, geo: () => paint([[boxAt(0.5, 1.0, 0.42, 0, 0.62, 0), 0x2d5f9a], [boxAt(0.4, 0.12, 0.3, 0, 0.06, 0), 0x22252b], [boxAt(0.36, 0.3, 0.02, 0, 0.82, 0.215), 0xe9e4d2]]) },
+  table: { r: 0.5, mass: 0.2, geo: () => paint([[new THREE.CylinderGeometry(0.5, 0.5, 0.05, 8).translate(0, 0.75, 0), 0xe9e4d2], [new THREE.ConeGeometry(0.95, 0.4, 8, 1, true).translate(0, 2.0, 0), 0xe8603c], [new THREE.CylinderGeometry(0.035, 0.035, 2.1, 4, 1, true).translate(0, 1.05, 0), 0x55585e]]) },
+  mast: { r: 0.22, mass: 1.6, geo: () => paint([[new THREE.CylinderGeometry(0.09, 0.12, 5.3, 5, 1, true).translate(0, 2.65, 0), 0x2b3038], [boxAt(0.42, 1.3, 0.36, 0, 4.6, 0), 0x16181c], [boxAt(0.5, 0.06, 0.5, 0, 5.28, 0), 0x16181c]]) },
 }
 
 export function createStreet(scene, map) {
@@ -32,24 +32,44 @@ export function createStreet(scene, map) {
     add('mast', x, z, Math.atan2(-di, -dj), t)
     bulbs[d % 2].push(things[things.length - 1])
   }
-  const bulbGeo = new THREE.OctahedronGeometry(0.15, 1)
-  const lamps = {}
-  for (const axis of [0, 1]) for (const [k, y, on] of [['red', 5.0, 0xff3524], ['amber', 4.6, 0xffb020], ['green', 4.2, 0x35ff6a]]) {
-    const mesh = new THREE.InstancedMesh(bulbGeo, new THREE.MeshBasicMaterial({ color: on }), bulbs[axis].length)
-    mesh.frustumCulled = false
-    mesh.userData = { on: new THREE.Color(on), off: new THREE.Color(on).multiplyScalar(0.12), y, list: bulbs[axis] }
-    lamps[axis + k] = mesh
-    scene.add(mesh)
+  // The city is cut into regions, so only the street furniture that is near and in view gets drawn.
+  const REGION = 420, regionOf = t => Math.floor((t.hx - WEST) / REGION) + ':' + Math.floor((t.hz - NORTH) / REGION)
+  const regional = []
+  const regionMeshes = (list, geometry, material, cast, each = 1) => {
+    const groups = new Map()
+    for (const t of list) { const k = regionOf(t); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(t) }
+    const out = []
+    for (const [k, members] of groups) {
+      const mesh = new THREE.InstancedMesh(geometry, material, members.length * each)
+      const [rx, rz] = k.split(':').map(Number)
+      mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(WEST + (rx + 0.5) * REGION, 3, NORTH + (rz + 0.5) * REGION), REGION * 0.71 + 45) // room for what gets knocked about
+      mesh.castShadow = !!cast
+      mesh.userData.members = members
+      scene.add(mesh); regional.push(mesh); out.push(mesh)
+    }
+    return out
   }
+  const bulbGeo = new THREE.OctahedronGeometry(0.15, 0)
+  // three bulbs to a mast, all in one mesh per region: the colours are per bulb and only change with the lights
+  const LAMPS = [['red', 5.0, new THREE.Color(0xff3524)], ['amber', 4.6, new THREE.Color(0xffb020)], ['green', 4.2, new THREE.Color(0x35ff6a)]]
+  const bulbMeshes = regionMeshes([...bulbs[0], ...bulbs[1]], bulbGeo, new THREE.MeshBasicMaterial(), false, 3)
   const placeBulbs = () => {
-    for (const mesh of Object.values(lamps)) {
-      mesh.userData.list.forEach((t, n) => {
-        o.position.set(t.x + t.fx, t.loose ? -9 : mesh.userData.y, t.z + t.fz); o.rotation.set(0, 0, 0); o.scale.setScalar(1); o.updateMatrix(); mesh.setMatrixAt(n, o.matrix)
-      })
+    for (const mesh of bulbMeshes) {
+      mesh.userData.members.forEach((t, n) => LAMPS.forEach(([, y], k) => {
+        o.position.set(t.x + t.fx, t.loose ? -9 : y, t.z + t.fz); o.rotation.set(0, 0, 0); o.scale.setScalar(1); o.updateMatrix(); mesh.setMatrixAt(n * 3 + k, o.matrix)
+      }))
       mesh.instanceMatrix.needsUpdate = true
     }
   }
-  placeBulbs()
+  let shown = ''
+  const colourBulbs = states => {
+    if (states.join() === shown) return
+    shown = states.join()
+    for (const mesh of bulbMeshes) {
+      mesh.userData.members.forEach((t, n) => LAMPS.forEach(([name, , on], k) => mesh.setColorAt(n * 3 + k, color.copy(on).multiplyScalar(states[t.axis] === name ? 1 : 0.12))))
+      mesh.instanceColor.needsUpdate = true
+    }
+  }
 
   // ---- things on the pavement ----
   for (const b of map.blocks) {
@@ -69,20 +89,16 @@ export function createStreet(scene, map) {
     if (r() < 0.16) { const x0 = b.x0 + 20 + r() * 20; for (let k = 0; k < 5; k++) add('cone', x0 + k * 2.2, b.z1 + WALK + 0.7) }
   }
 
-  const meshes = {}
   for (const kind of Object.keys(KINDS)) {
-    const n = things.filter(t => t.kind === kind).length
-    const mesh = new THREE.InstancedMesh(KINDS[kind].geo(), mat, Math.max(1, n))
-    mesh.frustumCulled = false; mesh.castShadow = kind !== 'cone'; mesh.count = n
-    meshes[kind] = mesh; scene.add(mesh)
+    const geometry = KINDS[kind].geo()
+    for (const mesh of regionMeshes(things.filter(t => t.kind === kind), geometry, mat, kind === 'mast' || kind === 'table')) mesh.userData.members.forEach((t, n) => { t.mesh = mesh; t.n = n })
   }
-  const index = new Map(); const counters = {}
-  for (const t of things) { counters[t.kind] = counters[t.kind] || 0; index.set(t, counters[t.kind]++) }
   const put = t => {
     o.position.set(t.x, t.y, t.z); o.rotation.set(Math.cos(t.ax) * t.tilt, t.h, -Math.sin(t.ax) * t.tilt, 'YXZ'); o.scale.setScalar(1); o.updateMatrix()
-    meshes[t.kind].setMatrixAt(index.get(t), o.matrix); meshes[t.kind].instanceMatrix.needsUpdate = true
+    t.mesh.setMatrixAt(t.n, o.matrix); t.mesh.instanceMatrix.needsUpdate = true
   }
   things.forEach(put)
+  placeBulbs()
 
   // a coarse grid so a car only looks at what is beside it
   const CELL = 30, grid = new Map()
@@ -155,11 +171,10 @@ export function createStreet(scene, map) {
         put(t)
       }
       // the lights change together across the city
-      for (const axis of [0, 1]) {
-        const now = this.light(axis, time)
-        for (const k of ['red', 'amber', 'green']) { const m = lamps[axis + k]; m.material.color.copy(now === k ? m.userData.on : m.userData.off) }
-      }
+      colourBulbs([this.light(0, time), this.light(1, time)])
     },
+    /** Hides the regions lost in the haze. The renderer leaves out the ones behind the camera. */
+    follow(at, far) { for (const m of regional) { const b = m.boundingSphere; m.visible = Math.hypot(b.center.x - at.x, b.center.z - at.z) - b.radius < far } },
     /** Things put back where they stood once the player is far away. */
     tidy(x, z) { for (const t of loose) t.far = dist(t.x, t.z, x, z) > 160 && dist(t.hx, t.hz, x, z) > 160 },
     /** Blocks a walker: returns true and moves them if they are inside something still standing. */

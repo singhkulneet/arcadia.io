@@ -78,10 +78,12 @@ const CONTROLS = {
 
 const newSave = () => ({
   story: 0, money: 150, weapons: { fist: 1 }, weapon: 'fist', outfit: 'street', outfits: ['street'], armor: 0,
-  cam: 'follow', props: [], turf: [], races: [], conches: [], hour: 17.3, at: null, ending: null, sal: null, rang: '', taxi: 0, repo: 0, stats: { down: 0, wrecks: 0, deaths: 0 },
+  cam: 'follow', props: [], turf: [], races: [], conches: [], hour: 17.3, at: null, ending: null, sal: null, rang: '', exports: [], taxi: 0, repo: 0, stats: { down: 0, wrecks: 0, deaths: 0 },
 })
 
 const HEAT = [0, 8, 30, 75, 150, 270] // heat needed for each star
+/** What Pim pays for one of each kind of vehicle, driven into his yard. */
+const EXPORTS = { sedan: 1200, taxi: 1500, pickup: 1800, van: 2000, bike: 2500, muscle: 3000, coupe: 3500, police: 6000 }
 const POINTS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west']
 const compass = (x, z, to) => POINTS[(Math.round(Math.atan2(to.x - x, z - to.z) / (Math.PI / 4)) + 8) % 8]
 
@@ -157,6 +159,8 @@ async function create(ctx) {
     .filter(s => ['home', 'guns', 'hospital', 'spray1', 'spray2'].includes(s.id))
   for (const p of PROPERTIES) sites.push({ id: p.id, icon: '£', name: p.name, css: '#e486c4', ...map.place(p.id, 'walk') })
 
+  const exportSpot = map.place('garage', 'yard')
+  const wantedByPim = car => !!car && save.story > 2 && EXPORTS[car.type] && !save.exports.includes(car.type) && !car.mission && !car.keep
   const start = save.at ? { x: save.at[0], z: save.at[1] } : map.place('bar', 'walk')
   if (!save.at) start.z += 0.8
   const player = makePerson('player', start.x, start.z, { hp: 100, h: Math.PI, hair: 0x1b1411, skin: 0xb5784a, female: false, style: 0, armor: save.armor, weapon: save.weapon, car: null, scale: 1.02 })
@@ -612,7 +616,7 @@ async function create(ctx) {
         return { label: o.name, value: save.outfit === o.id ? 'Wearing' : own ? 'Wear' : `$${o.price.toLocaleString()}`, disabled: !own && save.money < o.price, run: () => { if (!own) { save.money -= o.price; save.outfits.push(o.id) } save.outfit = o.id; applyOutfit(); checkpoint(); homeMenu() } }
       }),
       { label: 'Notebook: people', value: `${people().length}/${PEOPLE.length}`, run: notebook },
-      { label: 'Notes', value: `${save.conches.length}/20 conches · ${save.turf.length}/4 corners · ${save.races.length}/3 races`, disabled: true },
+      { label: 'Notes', value: `${save.conches.length}/20 conches · ${save.turf.length}/4 corners · ${save.races.length}/3 races · ${save.exports.length}/8 cars for Pim`, disabled: true },
     ])
   }
 
@@ -751,7 +755,8 @@ async function create(ctx) {
     const cars = W.cars.filter(c => c.mode === 'police' && !c.dead).length
     const limit = Math.max(1, [0, 1, 2, 3, 4, 5][W.wanted] - (level === 0 ? 1 : 0))
     if (cars < limit) {
-      const c = spawnTraffic(W, me, 65, 160)
+      // backup arrives where they think you are, which stops being where you are once you're out of sight
+      const c = spawnTraffic(W, W.unseen < 1.5 || !W.seenAt ? me : W.seenAt, 65, 160)
       if (c) { Object.assign(c, { type: 'police', spec: VEHICLES.police, color: 0x1c2a4a, hp: 130, maxHp: 130, mode: 'police', ai: {}, siren: true, crew: 2 }) }
     }
   }
@@ -938,6 +943,24 @@ async function create(ctx) {
       } else if (!car) promptText = 'Drive in to respray'
       site = null
     } else if (player.car) player.car.sprayed = false
+    // Pim buys one of every kind of vehicle
+    const mine = player.car
+    if (wantedByPim(mine) && !missions.active) {
+      hint('pim-' + mine.type, `Pim will pay for a ${mine.spec.name}. Drive it into his yard (M on the map).`)
+      if (!W.wanted && dist(mine.x, mine.z, exportSpot.x, exportSpot.z) < 8 && Math.abs(mine.speed) < 2) {
+        exit(true)
+        W.cars = W.cars.filter(c => c !== mine)
+        save.exports.push(mine.type)
+        const all = save.exports.length === Object.keys(EXPORTS).length
+        const pay = Math.round((EXPORTS[mine.type] + (all ? 20000 : 0)) * ctx.difficulty.reward)
+        save.money += pay
+        ctx.audio.play('win')
+        ui.banner(all ? 'PIM’S LIST COMPLETE' : 'CAR SOLD', `+$${pay.toLocaleString()} · ${save.exports.length}/${Object.keys(EXPORTS).length}`, 'good')
+        ui.say([['Pim', all ? 'That’s the whole list! I’m naming a wrench after you.' : pick(['Beautiful. By tonight it’s three other cars.', 'No questions. Mostly because I’d hate the answers.', 'I’ll have the numbers filed off before you’re out the gate.'])]])
+        checkpoint()
+        return
+      }
+    }
     if (player.car) {
       if (input.pressed('use')) exit()
       return
@@ -1199,6 +1222,7 @@ async function create(ctx) {
     scenery.night = night
     life.rain(wet, W.time, camera)
     scenery.follow(camera)
+    street.follow(camera.position, scene.fog.far)
     guide(x, z)
     halo.visible = north && !car
     drawCones()
@@ -1251,6 +1275,7 @@ async function create(ctx) {
     else if (goal && goal.maxHp && goal.kind) beam(goal.x, goal.z, 0xff5040, 0.4, 3)
     if (goal && goal.spec) beam(goal.x, goal.z, 0xffe14d, 0.5)
     if (goal && goal === W.waypoint) beam(goal.x, goal.z, 0xc77dff, 1.2, 5)
+    if (wantedByPim(car) && !missions.active) beam(exportSpot.x, exportSpot.z, 0xb990e0, 2.6, 2)
     for (const s of sites) if (dist(s.x, s.z, x, z) < 70 && !missions.active) beam(s.x, s.z, s.id.startsWith('spray') ? 0x2a7fa0 : 0x2f6a58, s.id.startsWith('spray') ? 2.4 : 0.55)
     for (; b < beams.length; b++) beams[b].visible = false
 

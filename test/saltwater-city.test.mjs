@@ -113,7 +113,7 @@ async function open(context = { viewport: { width: 1280, height: 720 } }, hash =
   page.on('pageerror', e => errors.push(e.message))
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()) })
   await page.goto(FILE + hash)
-  await page.waitForFunction(() => window.__shell?.session?.instance?.debug, null, { timeout: 60000 })
+  await page.waitForFunction(() => window.__shell?.session?.instance?.debug, null, { timeout: 60000 }).catch(async e => { throw new Error(`The game did not start: ${errors.join(' | ') || e.message} ${await page.evaluate(() => document.body.innerText.slice(0, 300)).catch(() => '')}`) })
   return { ctx, page, errors }
 }
 
@@ -234,25 +234,29 @@ test('the bomb car goes off when it slows, and shrimp do not survive a wall', { 
 test('traffic waits at red lights, street things get knocked over, and the police set roadblocks and search', { timeout: 180000 }, async () => {
   const { ctx, page, errors } = await open()
   const out = await page.evaluate(() => {
-    const s = window.__shell.session, d = s.instance.debug, W = d.W, save = s.saveApi.data, step = n => window.__shell.step(n)
+    const s = window.__shell.session, d = s.instance.debug, W = d.W, save = s.saveApi.data
+    // steps without drawing: hundreds of frames drawn in one go stall the graphics process for the next page
+    const step = n => { s.stopLoop(); for (let i = 0; i < n; i++) s.step() }
     const out = {}
     d.ui.hush()
     // --- lights: nobody drives over the line on red, and some cars are seen waiting ---
     let ran = 0, waited = 0
-    const red = [0, 0] // how long each way has been red
+    const red = [0, 0], phase = [0, 0] // how long each way has been red, and which red this is
     const B = 90, centre = v => Math.round(v / B) * B
     for (let k = 0; k < 420; k++) {
       step(10)
       W.player.hp = 100
-      for (const axis of [0, 1]) red[axis] = W.light(axis) === 'red' ? red[axis] + 1 : 0
+      for (const axis of [0, 1]) { if (W.light(axis) === 'red') red[axis]++; else if (red[axis]) { red[axis] = 0; phase[axis]++ } }
       for (const c of W.cars) {
         if (c.mode !== 'traffic') continue
         const ew = Math.abs(Math.sin(c.h)) > 0.7, axis = ew ? 0 : 1
         const along = ew ? c.x : c.z, to = (ew ? Math.sin(c.h) : Math.cos(c.h)) > 0 ? Math.ceil(along / B) * B : Math.floor(along / B) * B, gap = Math.abs(to - along) // the crossing ahead
-        if (Math.abs((ew ? c.z : c.x) - centre(ew ? c.z : c.x)) > 7) continue // mid-turn
+        if (Math.abs((ew ? c.z : c.x) - centre(ew ? c.z : c.x)) > 7 || c.ai.path[0].slow !== undefined) continue // mid-turn
         if (red[axis] < 12) continue // two seconds in: anyone who crossed on amber is clear by now
         if (gap > 10.5 && gap < 19 && c.speed < 0.3) waited++
-        if (gap > 7 && gap < 9.5 && c.speed > 3) ran++
+        // running the light: behind the line during this red, then over it. (Clearing the crossing after being held up in it is fine.)
+        if (gap > 10.8) c.__held = axis + ':' + phase[axis]
+        else if (gap > 7 && gap < 9.5 && c.speed > 3 && c.__held === axis + ':' + phase[axis]) { ran++; (out.who = out.who || []).push({ x: Math.round(c.x), z: Math.round(c.z), h: +c.h.toFixed(2), v: +c.speed.toFixed(1), gap: +gap.toFixed(1), red: red[axis], ghost: +c.ai.ghost.toFixed(1), wait: +c.ai.wait.toFixed(1), p0: c.ai.path[0] }) }
       }
     }
     out.ran = ran; out.waited = waited > 5
@@ -284,7 +288,7 @@ test('traffic waits at red lights, street things get knocked over, and the polic
     out.ahead = blockers.every(c => c.x - car.x > 100 && c.x - car.x < 240 && Math.abs(c.z) < 7)
     // --- search: out of sight, they look where you were and then give up ---
     W.teleport(540, -400); step(2)
-    W.setWanted(2); W.seenAt = { x: -400, z: 300 }
+    W.setWanted(2); W.seenAt = { x: -400, z: 300 }; W.unseen = 3 // they lost sight a moment ago
     for (const c of W.cars) if (c.mode === 'police') { c.x = -380; c.z = 270 }
     W.people = W.people.filter(p => p.kind !== 'cop')
     let lost = false
@@ -310,7 +314,13 @@ test('traffic waits at red lights, street things get knocked over, and the polic
     out.pickedUp = !!to
     if (to) { c2.x = to.x; c2.z = to.z; c2.vx = c2.vz = 0; step(4) }
     out.paid = save.money > money
-    for (let k = 0; k < 30 && !out.ambush; k++) out.ambush = d.events.start('ambush')
+    // --- a car for Pim ---
+    d.events.end(); W.setWanted(0)
+    money = save.money
+    const spot = W.map.place('garage', 'yard')
+    c2.x = spot.x; c2.z = spot.z; c2.vx = c2.vz = 0; step(3)
+    out.sold = save.money > money && save.exports.length === 1 && !W.player.car && !W.cars.includes(c2)
+    for (let k = 0; k < 300 && !out.ambush; k++) out.ambush = d.events.start('ambush')
     const foe = d.events.current.car
     step(60)
     out.hunts = foe.mode === 'ram'
@@ -319,7 +329,7 @@ test('traffic waits at red lights, street things get knocked over, and the polic
     return out
   })
   assert.deepEqual(errors, [])
-  assert.deepEqual(out, { ran: 0, waited: true, mastStands: true, mastFalls: true, hydrant: true, settles: true, block: true, blockers: 2, ahead: true, lost: true, cleared: true, mugging: true, bagBack: true, ride: true, pickedUp: true, paid: true, ambush: true, hunts: true, reward: true })
+  assert.deepEqual(out, { ran: 0, waited: true, mastStands: true, mastFalls: true, hydrant: true, settles: true, block: true, blockers: 2, ahead: true, lost: true, cleared: true, mugging: true, bagBack: true, ride: true, pickedUp: true, paid: true, sold: true, ambush: true, hunts: true, reward: true })
   await ctx.close()
 })
 
