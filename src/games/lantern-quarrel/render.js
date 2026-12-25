@@ -190,6 +190,32 @@ export function paintStone(g, arena, solid) {
       if (rand() < 0.35) for (let i = 0; i < 3; i++) line(g, x + 8 + i * 4, y, x + 6 + i * 6 + rand() * 4, y - 6 - rand() * 7, arena.moss, 1.6)
     } else if (!at(c, r + 1) && rand() < 0.3) line(g, x + 10 + rand() * 20, y + T, x + 10 + rand() * 20, y + T + 8 + rand() * 16, 'rgba(0,0,0,0.4)', 2)
   }
+  // dressing, from its own dice so the brickwork above stays as it was
+  const dice = rng(91), open = (c, r) => (arena.map[mod(r, ROWS)] || '')[mod(c, COLS)] === '.'
+  for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+    if (!at(c, r)) continue
+    const x = c * T, y = r * T, roll = dice(), b = dice(), k = dice()
+    if (at(c, r + 1) && at(c - 1, r) && at(c + 1, r) && r < ROWS - 1 && roll < 0.3) { // a lit window in thick walls
+      const wx = x + 13, wy = y + 14
+      g.fillStyle = 'rgba(0,0,0,0.5)'; g.beginPath(); g.rect(wx - 2, wy, 18, 24); g.arc(wx + 7, wy, 9, Math.PI, 0); g.fill()
+      g.fillStyle = arena.lamp; g.globalAlpha = 0.55 + b * 0.3; g.beginPath(); g.rect(wx, wy, 14, 20); g.arc(wx + 7, wy, 7, Math.PI, 0); g.fill(); g.globalAlpha = 1
+      g.fillStyle = 'rgba(20,12,24,0.8)'; g.fillRect(wx + 6, wy - 7, 2, 27); g.fillRect(wx, wy + 8, 14, 2)
+      glow(g, wx + 7, wy + 8, 30, arena.lamp, 0.22)
+    } else if (!at(c, r + 1) && open(c, r + 1) && open(c, r + 2) && (c * 7 + r * 3) % 5 !== 0 && roll < 0.34) { // something hanging under a ledge
+      const hx = x + 8 + b * 24, len = 12 + k * 30
+      if (arena.id === 'kiln' || arena.id === 'moonwell') { // chains
+        for (let i = 0; i < len; i += 6) { g.strokeStyle = 'rgba(0,0,0,0.6)'; g.lineWidth = 1.6; g.beginPath(); g.ellipse(hx, y + T + i + 3, 2, 3.4, 0, 0, TAU); g.stroke() }
+      } else { // creeper, icicles in the orchard
+        if (arena.id === 'orchard') { g.fillStyle = 'rgba(220,242,255,0.75)'; g.beginPath(); g.moveTo(hx - 4, y + T); g.lineTo(hx, y + T + len * 0.8); g.lineTo(hx + 4, y + T); g.fill() }
+        else { line(g, hx, y + T, hx + (k - 0.5) * 6, y + T + len, arena.moss, 1.8); for (let i = 6; i < len; i += 7) blob(g, hx + (i % 2 ? 3 : -3), y + T + i, 3, 1.8, arena.moss, i % 2 ? 0.6 : -0.6) }
+      }
+    } else if (!at(c, r - 1) && open(c, r - 1) && roll > 0.86) { // a pair of candles on top
+      for (const [dx, h2] of [[b * 20 + 6, 8 + k * 5], [b * 20 + 13, 5 + k * 3]]) {
+        g.fillStyle = '#e8dcc8'; g.fillRect(x + dx - 1.5, y - h2, 3, h2)
+        blob(g, x + dx, y - h2 - 3, 1.8, 3.2, '#ffd27a'); glow(g, x + dx, y - h2 - 3, 12, arena.lamp, 0.5)
+      }
+    }
+  }
 }
 
 export class Renderer {
@@ -226,6 +252,12 @@ export class Renderer {
     paintBackdrop(g, this.arena); paintStone(g, this.arena, this.solid)
     this.light = make(W / 4, H / 4)
     this.lg = this.light.getContext('2d')
+    if (!this.vig) { // darker toward the corners
+      this.vig = make(W / 4, H / 4)
+      const v = this.vig.getContext('2d'), r = v.createRadialGradient(W / 8, H / 8, H / 6, W / 8, H / 8, W / 6.2)
+      r.addColorStop(0, 'rgba(0,0,12,0)'); r.addColorStop(1, 'rgba(0,0,12,0.42)')
+      v.fillStyle = r; v.fillRect(0, 0, W / 4, H / 4)
+    }
   }
 
   lookOf(p) { return p.shade ? SHADE : ARCHERS[p.archer] }
@@ -518,7 +550,13 @@ export class Renderer {
 
   animate(p, dt) {
     const k = this.look(p.seat)
+    const stride = Math.floor(k.run / Math.PI)
     k.run += Math.abs(p.vx) * dt * 0.055
+    if (this.quality.level >= 2) {
+      if (p.ground && Math.abs(p.vx) > 200 && Math.floor(k.run / Math.PI) !== stride) this.burst(p.x - p.facing * 6, p.y + PH / 2, 'rgba(220,215,235,0.45)', 2, 40, { add: false, g: -40, r: 2.2, life: 0.3 })
+      k.dust = (k.dust || 0) - dt
+      if (p.wall && p.vy > 60 && k.dust <= 0) { k.dust = 0.07; this.burst(p.x + p.wall * 11, p.y + 8, 'rgba(220,215,235,0.5)', 1, 30, { add: false, g: -80, r: 2.4, life: 0.35 }) }
+    }
     k.squash *= Math.max(0, 1 - dt * 9)
     k.cape = lerp(k.cape, -p.vx / 290, Math.min(1, dt * 8))
     k.lift = lerp(k.lift, -p.vy / 700, Math.min(1, dt * 8))
@@ -567,6 +605,10 @@ export class Renderer {
     g.strokeStyle = 'rgba(255,255,255,0.75)'; g.lineWidth = 1
     g.beginPath(); g.moveTo(9, -13); g.lineTo(9 - pull, 0); g.lineTo(9, 13); g.stroke()
     if (p.drawing && p.arrows.length) this.shaft(g, 26 - pull, 0, p.arrows[p.arrows.length - 1])
+    if (p.drawing && p.charge >= 1 && p.arrows.length) { // drawn all the way: the tip catches the light
+      const tw = 3 + Math.sin(this.t * 22) * 1.2
+      line(g, 29 - pull - tw * 1.6, 0, 29 - pull + tw * 1.6, 0, '#ffffff', 1.4); line(g, 29 - pull, -tw * 1.6, 29 - pull, tw * 1.6, '#ffffff', 1.4)
+    }
     blob(g, 15, 0, 3, 3, a.trim); if (p.drawing) blob(g, 9 - pull, 0, 3, 3, a.trim)
     g.restore()
     if (p.ward) { g.strokeStyle = 'rgba(255,240,210,0.75)'; g.lineWidth = 2; g.setLineDash([9, 6]); g.lineDashOffset = -this.t * 24; g.beginPath(); g.arc(x, y - 3, 27, 0, TAU); g.stroke(); g.setLineDash([]) }
@@ -739,5 +781,6 @@ export class Renderer {
     g.globalCompositeOperation = 'multiply'
     g.drawImage(this.light, 0, 0, W, H)
     g.globalCompositeOperation = 'source-over'
+    g.drawImage(this.vig, 0, 0, W, H)
   }
 }

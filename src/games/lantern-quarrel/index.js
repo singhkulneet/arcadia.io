@@ -253,7 +253,12 @@ export default {
       if (e.type === 'toll') say('The snuffer is out', 'Finish it before it finds you', 1.8)
       if (e.type === 'wave') { say(`Wave ${e.wave}`, null, 1.4); if (!stage) noteWave() }
       if (e.type === 'boss') { bossName.textContent = BOSS_NAMES[e.kind]; boss.hidden = false; sound.toll() }
-      if (e.type === 'victory') { wait = 1.5; state = 'won' }
+      if (e.type === 'victory') {
+        wait = 1.7; state = 'won'
+        // every lantern colour goes up at once
+        for (const [i, a] of ARCHERS.entries()) { const x = 200 + i * 290, y = 200 + (i % 2) * 120; renderer.burst(x, y, a.light, 36, 420, { r: 3.5, life: 1.2, up: 160 }); renderer.ring(x, y, a.light, 120) }
+        if (stage?.type !== 'boss') renderer.flash = 0.5
+      }
       if (e.type === 'cleared') { sound.round(); say('Wave cleared', null, 1.4) }
       if (e.type === 'charm') say(CHARMS[e.charm].name, null, 0.9)
       if (e.type === 'dusk') { if (stage) endStage(false); else { noteWave(); finish(null) } }
