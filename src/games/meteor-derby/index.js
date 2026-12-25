@@ -5,15 +5,15 @@ import { View } from './view.js'
 import { createHud } from './hud.js'
 import { createScreens, unlocksAt } from './screens.js'
 import { createSound } from './sound.js'
-import { CARS, PAINTS, TRAILS, ARENAS, CLUBS, MATES, HOME, RIVAL_SKILL, MATE_SKILL, byId, kmh } from './data.js'
+import { CARS, PAINTS, TRAILS, ARENAS, CLUBS, MATES, HOME, RIVAL_SKILL, MATE_SKILL, SCENES, CUP_ROUNDS, leagueOf, byId, kmh } from './data.js'
 import { Tape } from './replay.js'
 import { DRILLS, Drill, drillStars } from './drills.js'
 import { el } from './dom.js'
 import { CSS } from './style.js'
 import * as THREE from 'three'
 
-const newCareer = () => ({ games: 0, wins: 0, goals: 0, assists: 0, saves: 0, shots: 0, flips: 0, airGoals: 0, flipGoals: 0, fastest: 0, bestMargin: 0, bestGoals: 0, streak: 0, bestStreak: 0, cleanSheets: 0, overtimeWins: 0, hardWins: 0, titles: 0 })
-const newSave = () => ({ car: 'pip', paint: 'signal', trail: 'ember', ballCam: true, replays: true, minutes: 3, hints: 0, drills: {}, quick: { size: 2, arena: 'cinder', minutes: 3 }, ladder: CLUBS.map(() => 0), career: newCareer() })
+const newCareer = () => ({ games: 0, wins: 0, goals: 0, assists: 0, saves: 0, shots: 0, flips: 0, airGoals: 0, flipGoals: 0, fastest: 0, bestMargin: 0, bestGoals: 0, streak: 0, bestStreak: 0, cleanSheets: 0, overtimeWins: 0, hardWins: 0, titles: 0, wrecks: 0, cupWins: 0 })
+const newSave = () => ({ car: 'pip', paint: 'signal', trail: 'ember', ballCam: true, replays: true, minutes: 3, hints: 0, drills: {}, story: 0, cup: null, cups: 0, quick: { size: 2, arena: 'cinder', minutes: 3 }, ladder: CLUBS.map(() => 0), career: newCareer() })
 const SKILL = [0, 1, 2].map(i => ({ rival: RIVAL_SKILL[i], mate: MATE_SKILL[i] }))
 
 const controls = {
@@ -21,7 +21,8 @@ const controls = {
     play: {
       actions: {
         jump: { keys: ['Space'], pad: ['A'], label: 'Jump, and flip in the air' },
-        boost: { keys: ['ShiftLeft', 'ShiftRight'], pad: ['B', 'RB', 'X'], label: 'Boost' },
+        boost: { keys: ['ShiftLeft', 'ShiftRight'], pad: ['B', 'RB'], label: 'Boost' },
+        slide: { keys: ['KeyE', 'KeyX'], pad: ['X', 'LB'], label: 'Powerslide' },
         gas: { keys: ['ArrowUp', 'KeyW'], pad: ['RT'], label: 'Drive' },
         brake: { keys: ['ArrowDown', 'KeyS'], pad: ['LT'], label: 'Brake and reverse' },
         cam: { keys: ['KeyC'], pad: ['Y'], label: 'Swap camera' },
@@ -32,7 +33,7 @@ const controls = {
       },
       touch: {
         left: { type: 'stick', x: 'steer', y: 'pitch' },
-        right: [{ action: 'jump', label: 'Jump', size: 'l' }, { action: 'boost', label: 'Boost', size: 'l' }],
+        right: [{ action: 'jump', label: 'Jump', size: 'l' }, { action: 'boost', label: 'Boost', size: 'l' }, { action: 'slide', label: 'Slide' }],
       },
     },
     menu: { ui: true },
@@ -75,6 +76,14 @@ async function create(ctx) {
     mates: n => MATES.slice(0, n),
   })
 
+  /** Three different clubs for the cup, weakest first, drawn from those already met and the next one up. */
+  function drawCup() {
+    const pool = CLUBS.map((_, i) => i).filter(i => i <= Math.min(CLUBS.length - 1, nextClub())), picks = []
+    let seed = (Date.now() ^ (save.career.games * 2654435761)) >>> 0
+    while (picks.length < 3 && pool.length) { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; picks.push(pool.splice(seed % pool.length, 1)[0]) }
+    return picks.sort((a, b) => a - b)
+  }
+
   function swapCam() { save.ballCam = !save.ballCam; view.ballCam = save.ballCam; hud.cam(save.ballCam); ctx.audio.play('click') }
 
   /** The car on the centre spot behind the menus. */
@@ -100,6 +109,13 @@ async function create(ctx) {
     if (name === 'title') return screens.title(save, wins(), nextClub())
     if (name === 'help') return screens.help()
     if (name === 'ladder') return screens.ladder(save, i => go('fixture', i))
+    if (name === 'fixture') {
+      // The pit chief has a word the first time each league is reached.
+      const scene = arg === 0 ? SCENES.start : arg === 4 ? SCENES.lantern : arg === 8 ? SCENES.night : null
+      if (scene && !(save.story & scene.bit)) return screens.story(scene, () => { save.story |= scene.bit; ctx.save.commit(); go('fixture', arg) })
+    }
+    if (name === 'story') return screens.story(arg, () => { save.story |= arg.bit; ctx.save.commit(); go('title') })
+    if (name === 'cup') return screens.cup(save, wins(), null, () => { const at = save.cup.round, club = CLUBS[save.cup.clubs[at]]; start({ kind: 'cup', club: save.cup.clubs[at], size: club.size, arena: club.arena, minutes: save.minutes, edge: CUP_ROUNDS[at].edge }) }, () => { save.cup = { round: 0, clubs: drawCup() }; ctx.save.commit(); go('cup') })
     if (name === 'fixture') { const club = CLUBS[arg]; return screens.fixture(club, arg, save, byId(ARENAS, club.arena), () => start({ kind: 'ladder', club: arg, size: club.size, arena: club.arena, minutes: save.minutes })) }
     if (name === 'quick') return screens.quick(save.quick, change => { Object.assign(save.quick, change); go('quick') }, () => start({ kind: 'quick', club: (save.career.games * 5 + 3) % CLUBS.length, ...save.quick }))
     if (name === 'free') return start({ kind: 'free', club: 0, size: 1, arena: save.quick.arena, minutes: 99 })
@@ -123,7 +139,7 @@ async function create(ctx) {
     if (!free) for (let i = 0; i < opts.size; i++) add(1, i ? CARS[(CARS.indexOf(byId(CARS, club.car)) + i * 3) % CARS.length] : byId(CARS, club.car), false, club.drivers[i], { color: theirs, metal: 0.5, rough: 0.35 }, theirs, '#ffffff', theirs)
     const random = seeded((Date.now() ^ (save.career.games * 7919)) >>> 0)
     sim = new Sim({ cars: defs, seconds: opts.minutes * 60, random, assist: ctx.difficulty.assist, practice: free })
-    bots = sim.cars.filter(c => !c.human).map(c => new Bot(sim, c, skillFor(c, club), random))
+    bots = sim.cars.filter(c => !c.human).map(c => new Bot(sim, c, skillFor(c, club, opts.edge || 0), random))
     match = { ...opts, clubDef: club, names, colors: [mine, theirs], left: def ? def.count : opts.size === 1 ? 'YOU' : HOME.short, right: def ? 'BALL' : free ? '' : club.short, air: 0, flip: 0, fastest: 0, done: false }
     stopReplay()
     drill = def ? new Drill(sim, def) : null
@@ -148,19 +164,20 @@ async function create(ctx) {
     }
   }
 
-  const skillFor = (c, club) => skillSet(c.team === 0 ? skill.mate : Math.max(0.02, Math.min(1, skill.rival + club.edge)))
+  const skillFor = (c, club, edge = 0) => skillSet(c.team === 0 ? skill.mate : Math.max(0.02, Math.min(1, skill.rival + club.edge + edge)))
   ctx.difficulty.onChange(d => {
     if (!sim) return
     sim.assist = d.assist
-    for (const b of bots) { b.skill = skillFor(b.car, match.clubDef); b.car.aim = b.skill.aim; b.car.power = b.skill.power }
+    for (const b of bots) { b.skill = skillFor(b.car, match.clubDef, match.edge || 0); b.car.aim = b.skill.aim; b.car.power = b.skill.power }
   })
 
   function finish() {
     const c = save.career, me = sim.cars[0].stats, free = match.kind === 'free'
     const won = sim.winner === 0, margin = sim.score[0] - sim.score[1]
     const before = wins()
-    let starCount = null, title = false
-    c.games++; c.goals += me.goals; c.assists += me.assists; c.saves += me.saves; c.shots += me.shots; c.flips += me.flips
+    let starCount = null, title = false, note = '', cupNext = false
+    const club = match.clubDef
+    c.games++; c.goals += me.goals; c.assists += me.assists; c.saves += me.saves; c.shots += me.shots; c.flips += me.flips; c.wrecks += me.wrecks
     c.airGoals += match.air; c.flipGoals += match.flip; c.fastest = Math.max(c.fastest, match.fastest); c.bestGoals = Math.max(c.bestGoals, me.goals)
     if (won) {
       c.wins++; c.streak++; c.bestStreak = Math.max(c.bestStreak, c.streak); c.bestMargin = Math.max(c.bestMargin, margin)
@@ -172,7 +189,13 @@ async function create(ctx) {
         save.ladder[match.club] = Math.max(save.ladder[match.club] || 0, starCount)
         if (match.club === CLUBS.length - 1) { title = before < CLUBS.length; c.titles = Math.max(c.titles, 1) }
       }
+      if (match.kind === 'ladder' && (match.club === 3 || match.club === 7) && before === match.club) note = `That is the ${leagueOf(match.club).name} won. The ${leagueOf(match.club + 1).name} is next.`
     } else { c.streak = 0; if (match.kind === 'ladder') starCount = 0 }
+    if (match.kind === 'cup' && save.cup) {
+      if (!won) { save.cup = null; note = 'Out of the cup. Enter again whenever you like.' }
+      else if (save.cup.round + 1 >= CUP_ROUNDS.length) { save.cup = null; save.cups++; c.cupWins++; note = 'The Meteor Cup is yours.' }
+      else { save.cup.round++; cupNext = true; note = `Through to the ${CUP_ROUNDS[save.cup.round].name.toLowerCase()}.` }
+    }
     save.hints++
     ctx.save.commit()        // earned: write it before any ceremony
     const now = wins(), gifts = now > before ? unlocksAt(now) : []
@@ -181,8 +204,11 @@ async function create(ctx) {
     hud.show(false)
     ctx.setControls('menu')
     const opts = { kind: match.kind, club: match.club, size: match.size, arena: match.arena, minutes: match.minutes }
-    const up = match.kind === 'ladder' && won && match.club + 1 < CLUBS.length ? { label: `Next: ${CLUBS[match.club + 1].name}`, run: () => go('fixture', match.club + 1) } : null
-    screens.result({ won, title, score: sim.score, names: [match.left === 'YOU' ? 'You' : HOME.name, match.clubDef.name], overtime: sim.overtime, stars: starCount, gifts, table, again: () => start(opts) }, up)
+    const up = cupNext ? { label: 'On to the next round', run: () => go('cup') }
+      : title && !(save.story & SCENES.end.bit) ? { label: 'Back to the pit', run: () => go('story', SCENES.end) }
+      : match.kind === 'ladder' && won && match.club + 1 < CLUBS.length ? { label: `Next: ${CLUBS[match.club + 1].name}`, run: () => go('fixture', match.club + 1) } : null
+    const quote = free ? null : { text: won ? club.beaten : club.gloats, who: `${club.drivers[0]}, ${club.name}` }
+    screens.result({ won, title, score: sim.score, names: [match.left === 'YOU' ? 'You' : HOME.name, match.clubDef.name], overtime: sim.overtime, stars: starCount, gifts, table, note, quote, cup: match.kind === 'cup', again: match.kind === 'cup' ? () => go('cup') : () => start(opts) }, up)
     void free
   }
 
@@ -264,6 +290,12 @@ async function create(ctx) {
     else if (e.type === 'pad') { if (mine) { sound.pad(e.pad.big); hud.pulse() } }
     else if (e.type === 'save') { sound.save(); if (mine) hud.note('Save!') }
     else if (e.type === 'tick') sound.tick()
+    else if (e.type === 'wreck') {
+      const d = Math.hypot(e.x - sim.cars[0].x, e.z - sim.cars[0].z)
+      sound.bump(40 * Math.max(0.4, 1 - d / 70)); sound.hit(34 * Math.max(0.3, 1 - d / 70), true)
+      if (mine) { hud.call('Wrecked!', `${match.names[e.by]} got you. Back in a moment.`, '#ff7a5c', 2.2); ctx.input.rumble(1, 350) }
+      else if (e.by === 0) { hud.note('Wreck  +25'); ctx.input.rumble(0.8, 160) }
+    }
     else if (e.type === 'overtime') hud.call('Extra time', 'Next goal wins', '#ffd76a', 2.4)
     else if (e.type === 'goal' && drill) { /* the drill says how it went */ }
     else if (e.type === 'goal') {
@@ -301,7 +333,7 @@ async function create(ctx) {
         me.throttle = sy > 0.6 && Math.abs(sx) < 0.55 ? -1 : m > 0.12 ? Math.max(0.5, m) : 0
         if (me.throttle < 0) me.steer = sx
       } else me.throttle = inp.value('gas') - inp.value('brake')
-      me.boost = inp.down('boost'); me.jump = inp.down('jump')
+      me.boost = inp.down('boost'); me.jump = inp.down('jump'); me.slide = inp.down('slide')
       if (inp.pressed('jump')) sim.cars[0].jumpLatch = false   // a fresh press always counts, however quick the tap before it
       if (me.boost && sim.cars[0].boost <= 0) { if (!dry) { dry = true; sound.dry() } } else dry = false
       prev = snap(sim)
@@ -345,7 +377,7 @@ async function create(ctx) {
       const items = [{ label: save.ballCam ? 'Camera: watch the ball' : 'Camera: look ahead', run: swapCam }]
       if (drill) items.push({ label: 'Start the drill again', run() { start({ kind: 'drill', drill: drill.def.id, club: 0, size: 1, arena: match.arena, minutes: 99 }) } })
       else if (sim.practice) items.push({ label: 'Put the ball back', run() { sim.kickoff(); sim.timer = 0.6 } })
-      else items.push({ label: 'Restart match', run() { start({ kind: match.kind, club: match.club, size: match.size, arena: match.arena, minutes: match.minutes }) } })
+      else if (match.kind !== 'cup') items.push({ label: 'Restart match', run() { start({ kind: match.kind, club: match.club, size: match.size, arena: match.arena, minutes: match.minutes }) } })
       if (!sim.practice) items.push({ label: save.replays ? 'Goal replays: on' : 'Goal replays: off', run() { save.replays = !save.replays; if (!save.replays) stopReplay(); ctx.save.commit() } })
       items.push({ label: drill ? 'Leave training' : 'Leave match', run() { go(drill ? 'training' : 'title') } })
       return items

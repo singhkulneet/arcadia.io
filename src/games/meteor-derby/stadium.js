@@ -257,6 +257,11 @@ export function buildStadium(theme, colors, quality) {
     ring(340, 40, 120, '#0e2a44', '#cfeeff', 46); ring(240, 8, 30, '#0a1c30', '#3a7a9a', 16)
     const spire = keep(new THREE.ConeGeometry(5, 46, 5)), ice = keep(new THREE.MeshBasicMaterial({ color: '#9fe6ff', transparent: true, opacity: 0.75, fog: false }))
     for (let i = 0; i < (quality.level >= 2 ? 16 : 8); i++) { const a = rnd() * 6.28, d = 150 + rnd() * 60, m = new THREE.Mesh(spire, ice); m.position.set(Math.cos(a) * d, 16 + rnd() * 8, Math.sin(a) * d); m.scale.setScalar(0.6 + rnd() * 1.2); m.rotation.z = (rnd() - 0.5) * 0.3; group.add(m) }
+  } else if (theme.prop === 'moon') {
+    ring(350, 14, 40, '#0c0d1f', '#2a2c52', 10)
+    const mesa = keep(new THREE.CylinderGeometry(1, 1.25, 1, 7)), rock = keep(new THREE.MeshBasicMaterial({ color: '#15142b', fog: false }))
+    for (let i = 0; i < (quality.level >= 2 ? 12 : 6); i++) { const a = rnd() * 6.28, d = 170 + rnd() * 90, m = new THREE.Mesh(mesa, rock), h = 22 + rnd() * 34; m.position.set(Math.cos(a) * d, h / 2 - 1, Math.sin(a) * d); m.scale.set(16 + rnd() * 26, h, 16 + rnd() * 26); group.add(m) }
+    glows.push([-140, 150, -330, 150, '#f4f6ff'], [-140, 150, -330, 110, '#ffffff'], [-140, 150, -330, 420, '#6f7cff'])
   } else {
     ring(360, 20, 60, '#6aa37a', '#9fc7c9', 18); ring(250, 10, 28, '#2f6a35', '#4f9a4a', 12)
     const trunk = keep(new THREE.CylinderGeometry(3, 5, 70, 7)), leaf = keep(new THREE.IcosahedronGeometry(26, 1))

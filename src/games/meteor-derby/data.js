@@ -47,6 +47,8 @@ export const ARENAS = [
     sky: ['#020617', '#0b2a4a', '#1c6a7a'], fog: '#0a2038', sun: '#bfe6ff', sunDir: [0.4, 0.8, -0.3], ambient: ['#a8d8ff', '#0a1428'], turf: ['#2a6f86', '#256579'], line: '#e8fbff', glass: '#8fe0ff', stand: '#12233c', crowd: ['#8fe0ff', '#e8fbff', '#5b8cff', '#b48cff', '#7af0c9'], prop: 'ice' },
   { id: 'canopy', name: 'Canopy Park', text: 'A clearing among trees older than the league.',
     sky: ['#2f8fd8', '#8fd0f2', '#f6f1c9'], fog: '#b9e0e8', sun: '#fff4d6', sunDir: [0.3, 0.85, 0.4], ambient: ['#e8f6ff', '#3a5a2a'], turf: ['#2f8a34', '#27792e'], line: '#ffffff', glass: '#dff6ff', stand: '#5a4632', crowd: ['#ff6a5c', '#ffd23f', '#5cc8ff', '#ffffff', '#8adf5c'], prop: 'trees' },
+  { id: 'saltpan', name: 'Saltpan Moon', text: 'A dry lake bed under a moon too big to be true.',
+    sky: ['#04040f', '#161a3a', '#4a4470'], fog: '#1a1c38', sun: '#dfe6ff', sunDir: [-0.35, 0.8, -0.45], ambient: ['#c9d2ff', '#14122a'], turf: ['#6f7391', '#646884'], line: '#fff6d8', glass: '#cfd6ff', stand: '#1c1b33', crowd: ['#ffe9a8', '#cfd6ff', '#ff8a5c', '#8f7aff', '#f2efe6'], prop: 'moon' },
 ]
 
 /**
@@ -54,19 +56,51 @@ export const ARENAS = [
  * `gift` is what beating them the first time unlocks, shown on the results screen.
  */
 export const CLUBS = [
-  { id: 'puddle', name: 'Puddle Jumpers', short: 'PUD', colors: ['#4fc3ff', '#0b3a66'], size: 1, arena: 'canopy', car: 'pip', edge: -0.1, drivers: ['Dob', 'Wicket', 'Marlo'], motto: 'Happy to be here.' },
-  { id: 'lantern', name: 'Tin Lanterns', short: 'TIN', colors: ['#ffd23f', '#5a3a00'], size: 1, arena: 'cinder', car: 'pip', edge: -0.07, drivers: ['Fenn', 'Quill', 'Osk'], motto: 'Slow, bright, stubborn.' },
-  { id: 'gravel', name: 'Gravel Saints', short: 'GRV', colors: ['#c9c2b3', '#3a3630'], size: 2, arena: 'canopy', car: 'bulwark', edge: -0.05, drivers: ['Brann', 'Ottoline', 'Rusk'], motto: 'They push. That is the plan.' },
-  { id: 'moth', name: 'Moth Signal', short: 'MTH', colors: ['#d9a8ff', '#3a1a66'], size: 2, arena: 'glacier', car: 'dart', edge: -0.02, drivers: ['Lux', 'Vesper', 'Nim'], motto: 'Always near the light.' },
-  { id: 'kettle', name: 'Copper Kettles', short: 'COP', colors: ['#ff8a4c', '#5a2408'], size: 1, arena: 'cinder', car: 'dart', edge: 0.01, drivers: ['Simmer', 'Tamsin', 'Boyle'], motto: 'Coming to the boil.' },
-  { id: 'heron', name: 'Night Herons', short: 'HRN', colors: ['#7af0c9', '#0a3a34'], size: 3, arena: 'glacier', car: 'mantis', edge: 0.03, drivers: ['Wade', 'Sorrel', 'Pike'], motto: 'Patient, then sudden.' },
-  { id: 'static', name: 'Static Bloom', short: 'STB', colors: ['#ff5fb8', '#4a0a3a'], size: 2, arena: 'canopy', car: 'orbit', edge: 0.06, drivers: ['Fizz', 'Ampere', 'Dahl'], motto: 'Noise with a purpose.' },
-  { id: 'salt', name: 'Salt Foxes', short: 'SLT', colors: ['#f2efe6', '#7a2a1a'], size: 3, arena: 'cinder', car: 'mantis', edge: 0.08, drivers: ['Brine', 'Kit', 'Reyna'], motto: 'Quick, and they know it.' },
-  { id: 'ironwood', name: 'Ironwood', short: 'IRN', colors: ['#8adf5c', '#1a3a0a'], size: 2, arena: 'canopy', car: 'tusk', edge: 0.11, drivers: ['Bole', 'Hazel', 'Knot'], motto: 'Nothing gets past twice.' },
-  { id: 'comet', name: 'Pale Comets', short: 'CMT', colors: ['#e9eef5', '#2a3a66'], size: 3, arena: 'glacier', car: 'orbit', edge: 0.13, drivers: ['Halley', 'Tycho', 'Vega'], motto: 'Seen once, remembered.' },
-  { id: 'glass', name: 'Glasshouse', short: 'GLS', colors: ['#39e0d0', '#083a3a'], size: 1, arena: 'glacier', car: 'dart', edge: 0.17, drivers: ['Pane', 'Lumen', 'Shard'], motto: 'One driver. One chance each.' },
-  { id: 'dark', name: 'The Long Dark', short: 'DRK', colors: ['#b48cff', '#16062e'], size: 3, arena: 'cinder', car: 'tusk', edge: 0.2, drivers: ['Nox', 'Umbra', 'Vigil'], motto: 'Champions. Ask anyone.' },
+  { id: 'puddle', says: 'We only signed up for the free oranges. Go easy.', beaten: 'That was brilliant! Can we have a photo with the car?', gloats: 'We won? We WON. Nobody tell the league.', name: 'Puddle Jumpers', short: 'PUD', colors: ['#4fc3ff', '#0b3a66'], size: 1, arena: 'canopy', car: 'pip', edge: -0.1, drivers: ['Dob', 'Wicket', 'Marlo'], motto: 'Happy to be here.' },
+  { id: 'lantern', says: 'We are slow. We are also still here. Think about that.', beaten: 'Fine. You are quick. Quick burns out.', gloats: 'Slow and bright wins it. Told you.', name: 'Tin Lanterns', short: 'TIN', colors: ['#ffd23f', '#5a3a00'], size: 1, arena: 'cinder', car: 'pip', edge: -0.07, drivers: ['Fenn', 'Quill', 'Osk'], motto: 'Slow, bright, stubborn.' },
+  { id: 'gravel', says: 'Two of us, one plan: lean on you until you fold.', beaten: "You don't fold. Noted. Respect.", gloats: 'Folded. Next.', name: 'Gravel Saints', short: 'GRV', colors: ['#c9c2b3', '#3a3630'], size: 2, arena: 'canopy', car: 'bulwark', edge: -0.05, drivers: ['Brann', 'Ottoline', 'Rusk'], motto: 'They push. That is the plan.' },
+  { id: 'moth', says: "Wherever that ball glows, we're already circling.", beaten: "You got to the light first. That's new.", gloats: 'Drawn in and burned. Happens to everyone.', name: 'Moth Signal', short: 'MTH', colors: ['#d9a8ff', '#3a1a66'], size: 2, arena: 'glacier', car: 'dart', edge: -0.02, drivers: ['Lux', 'Vesper', 'Nim'], motto: 'Always near the light.' },
+  { id: 'kettle', says: 'One on one. No friends to hide behind. Feel the heat yet?', beaten: 'Off the boil today. You earned the next league.', gloats: "Whistling already? That's us, winning.", name: 'Copper Kettles', short: 'COP', colors: ['#ff8a4c', '#5a2408'], size: 1, arena: 'saltpan', car: 'dart', edge: 0.01, drivers: ['Simmer', 'Tamsin', 'Boyle'], motto: 'Coming to the boil.' },
+  { id: 'heron', says: "We wait. You'll make a mistake. Then all three of us move.", beaten: 'No mistake came. We waited for nothing.', gloats: 'There it was. Patience pays.', name: 'Night Herons', short: 'HRN', colors: ['#7af0c9', '#0a3a34'], size: 3, arena: 'glacier', car: 'mantis', edge: 0.03, drivers: ['Wade', 'Sorrel', 'Pike'], motto: 'Patient, then sudden.' },
+  { id: 'static', says: "Loud is a tactic. You'll be too rattled to aim.", beaten: 'You played like the volume was off. Annoying. Well done.', gloats: "Can't hear you over the scoreboard!", name: 'Static Bloom', short: 'STB', colors: ['#ff5fb8', '#4a0a3a'], size: 2, arena: 'canopy', car: 'orbit', edge: 0.06, drivers: ['Fizz', 'Ampere', 'Dahl'], motto: 'Noise with a purpose.' },
+  { id: 'salt', says: "We'll be past you before the crowd sits down.", beaten: "Quick isn't enough against you. Lesson taken.", gloats: "Told you. Blink and it's three nil.", name: 'Salt Foxes', short: 'SLT', colors: ['#f2efe6', '#7a2a1a'], size: 3, arena: 'cinder', car: 'mantis', edge: 0.08, drivers: ['Brine', 'Kit', 'Reyna'], motto: 'Quick, and they know it.' },
+  { id: 'ironwood', says: 'Nothing gets past us twice. You get one look.', beaten: 'Twice. Three times. We need to talk, Hazel.', gloats: 'One look was all you got.', name: 'Ironwood', short: 'IRN', colors: ['#8adf5c', '#1a3a0a'], size: 2, arena: 'canopy', car: 'tusk', edge: 0.11, drivers: ['Bole', 'Hazel', 'Knot'], motto: 'Nothing gets past twice.' },
+  { id: 'comet', says: 'People remember the night they played the Comets.', beaten: "We'll remember this one instead. Go on up.", gloats: 'A night to remember. For us.', name: 'Pale Comets', short: 'CMT', colors: ['#e9eef5', '#2a3a66'], size: 3, arena: 'saltpan', car: 'orbit', edge: 0.13, drivers: ['Halley', 'Tycho', 'Vega'], motto: 'Seen once, remembered.' },
+  { id: 'glass', says: 'One driver. No excuses. I like those odds better than you do.', beaten: "Shattered. Clean, too. The Dark won't know what to do with you.", gloats: 'Alone, and still too many for you.', name: 'Glasshouse', short: 'GLS', colors: ['#39e0d0', '#083a3a'], size: 1, arena: 'glacier', car: 'dart', edge: 0.17, drivers: ['Pane', 'Lumen', 'Shard'], motto: 'One driver. One chance each.' },
+  { id: 'dark', says: "Six seasons at the top. You're a paint job and a rumour.", beaten: "...Keep the crown warm. We'll want it back.", gloats: 'Six seasons. Make it seven.', name: 'The Long Dark', short: 'DRK', colors: ['#b48cff', '#16062e'], size: 3, arena: 'cinder', car: 'tusk', edge: 0.2, drivers: ['Nox', 'Umbra', 'Vigil'], motto: 'Champions. Ask anyone.' },
 ]
+
+/** The ladder is climbed in three leagues of four clubs. Odette runs your pit and has opinions. */
+export const LEAGUES = [
+  { id: 'backlot', name: 'Backlot League', from: 0, text: 'Car parks, borrowed floodlights, a crowd that came for the food. Everybody starts here.' },
+  { id: 'lantern', name: 'Lantern League', from: 4, text: 'Proper stands, proper cameras, and teams that practise.' },
+  { id: 'night', name: 'Night League', from: 8, text: 'Four clubs who have never been sent back down. The Long Dark sit at the top.' },
+]
+export const leagueOf = club => LEAGUES[Math.min(LEAGUES.length - 1, Math.floor(club / 4))]
+
+/** Short scenes between matches. `bit` marks each as seen in the save. */
+export const SCENES = {
+  start: { bit: 1, title: 'A van, a car, a ladder', who: 'Odette, your pit chief', lines: [
+    'So this is the rocket car you bought off a man in a lay-by. It leaks, it rattles, and the burner is from a different car. I love it.',
+    'Here is the deal. Twelve clubs on the ladder, three leagues. We start at the bottom, in the Backlot, against people who do this for fun.',
+    'You drive. I keep it in one piece. Hit the ball harder than they do. Start with the Puddle Jumpers. Be nice, they bring oranges.' ] },
+  lantern: { bit: 2, title: 'Up to the Lantern League', who: 'Odette', lines: [
+    'Four from four. The Backlot wants its trophy back already, but it is a traffic cone, so they can whistle.',
+    'These next four have sponsors and a physio. They will hit you flat out to wreck the car if you drift across them, so keep your speed up and your eyes open.',
+    'I have fitted a new burner. Well, a newer one. Go and show the Copper Kettles.' ] },
+  night: { bit: 4, title: 'Into the Night League', who: 'Odette', lines: [
+    'Eight. Do you know how many crews climb out of the Lantern League in a first season? Me neither, I never looked, I did not think we would.',
+    'Nobody up here gives you a second touch. Ironwood, the Comets, Glasshouse, and then The Long Dark, six seasons unbeaten at the top.',
+    'They have started mentioning us on the radio. They get the name wrong. Let us fix that.' ] },
+  end: { bit: 8, title: 'Top of the ladder', who: 'Odette', lines: [
+    'Nox shook my hand. Did not say a word, just shook it and walked off. I think that was the nicest thing that has ever happened to me.',
+    'The lay-by car. Champions. I am going to have that traffic cone gilded.',
+    'The Meteor Cup is still out there, and every club on the ladder will want another go at you now. Same again next week?' ] },
+}
+
+/** The Meteor Cup: three knockout rounds against clubs drawn from the ladder, each sharper than in the league. */
+export const CUP_ROUNDS = [{ name: 'Quarter-final', edge: 0.03 }, { name: 'Semi-final', edge: 0.06 }, { name: 'Final', edge: 0.1 }]
+export const CUP_NEED = 4
 
 export const MATES = ['Juno', 'Tack', 'Bramble', 'Ivo', 'Sable', 'Pim']
 /** Your side's colours in team games, picked to stand apart from the club you face. */

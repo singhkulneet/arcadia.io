@@ -9,6 +9,7 @@ export const TUNE = {
   grip: 10, turnLow: 3.3, turnHigh: 1.55, jump: 11.5, jumpHold: 26, jumpHoldTime: 0.2, airJump: 9.5, dodge: 11,
   flipTime: 0.62, flipHit: 0.45, boostBurn: 30, boostStart: 34, ride: 0.8, bodyR: 1.15, carR: 1.45,
   pitch: 5.2, yaw: 3.6, hitBounce: 0.35, punch: 0.3, punchMax: 11,
+  slideGrip: 3.2, slideTurn: 1.55, wreckSpeed: 30, wreckLead: 9, wreckTime: 3,
 }
 export const CAR_BOX = { l: 2.0, h: 0.62, w: 1.08, lift: 0.12 }
 
@@ -62,11 +63,11 @@ function newCar(def, i) {
     top: def.top || 1, accel: def.accel || 1, turn: def.turn || 1, thrust: def.thrust || 1, weight: def.weight || 1,
     x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, fx: 1, fy: 0, fz: 0, ux: 0, uy: 1, uz: 0,
     grounded: true, boost: TUNE.boostStart, boosting: false, jumpLatch: false, jumpT: 0, airJumps: 0, flip: null, flipT: 0, air: 0,
-    pitchRate: 0, yawRate: 0, steer: 0, wheel: 0, hitCool: 0, aim: 0, aimZ: 0, power: 1,
-    stats: { goals: 0, assists: 0, saves: 0, shots: 0, touches: 0, aerials: 0, points: 0, pads: 0, flips: 0, airTime: 0, topSpeed: 0 },
+    pitchRate: 0, yawRate: 0, steer: 0, wheel: 0, hitCool: 0, aim: 0, aimZ: 0, power: 1, sliding: false, dead: 0,
+    stats: { goals: 0, assists: 0, saves: 0, shots: 0, touches: 0, aerials: 0, points: 0, pads: 0, flips: 0, airTime: 0, topSpeed: 0, wrecks: 0 },
   }
 }
-export const newInput = () => ({ throttle: 0, steer: 0, pitch: 0, boost: false, jump: false })
+export const newInput = () => ({ throttle: 0, steer: 0, pitch: 0, boost: false, jump: false, slide: false })
 
 export class Sim {
   /**
@@ -102,7 +103,7 @@ export class Sim {
       c.vx = c.vy = c.vz = 0
       const len = Math.hypot(c.x, c.z)
       c.fx = -c.x / len; c.fy = 0; c.fz = -c.z / len; c.ux = 0; c.uy = 1; c.uz = 0
-      c.grounded = true; c.boost = TUNE.boostStart; c.flip = null; c.airJumps = 0; c.jumpT = 0; c.pitchRate = c.yawRate = 0; c.boosting = false
+      c.grounded = true; c.boost = TUNE.boostStart; c.flip = null; c.airJumps = 0; c.jumpT = 0; c.pitchRate = c.yawRate = 0; c.boosting = false; c.sliding = false; c.dead = 0
     }
     for (const p of this.pads) p.wait = 0
     this.touches.length = 0
@@ -196,7 +197,7 @@ export class Sim {
       if (p.wait > 0) { p.wait -= STEP; if (p.wait <= 0) this.events.push({ type: 'padBack', pad: p }); continue }
       const reach = p.big ? 3.4 : 2.3
       for (const c of this.cars) {
-        if (c.boost >= 100 || c.y > 3.2) continue
+        if (c.boost >= 100 || c.y > 3.2 || c.dead > 0) continue
         const dx = c.x - p.x, dz = c.z - p.z
         if (dx * dx + dz * dz < reach * reach) {
           c.boost = p.big ? 100 : Math.min(100, c.boost + 14)
@@ -210,6 +211,7 @@ export class Sim {
   }
 
   carStep(c, inp, dt) {
+    if (c.dead > 0) { if ((c.dead -= dt) <= 0) this.revive(c); return }
     let rx = c.fy * c.uz - c.fz * c.uy, ry = c.fz * c.ux - c.fx * c.uz, rz = c.fx * c.uy - c.fy * c.ux
     const jumpNow = inp.jump && !c.jumpLatch
     c.jumpLatch = inp.jump
@@ -233,13 +235,18 @@ export class Sim {
         if (vf > 0) vf = Math.max(0, vf + TUNE.brake * th * dt)
         else vf = Math.max(-TUNE.reverse, vf + TUNE.accel * 0.7 * th * dt)
       } else vf -= Math.sign(vf) * Math.min(Math.abs(vf), TUNE.coast * dt)
-      vl *= Math.exp(-TUNE.grip * dt)
+      // A powerslide lets the back step out: the nose turns faster than the car changes direction.
+      const sliding = c.sliding = !!inp.slide && c.uy > 0.6 && Math.abs(vf) > 5
+      vl *= Math.exp(-(sliding ? TUNE.slideGrip : TUNE.grip) * dt)
+      if (sliding) vf *= Math.exp(-0.3 * dt)
+      const wx = c.fx * vf + rx * vl, wy = c.fy * vf + ry * vl, wz = c.fz * vf + rz * vl
       // Steering turns the nose around the surface it stands on.
       const speed = Math.abs(vf)
-      const rate = (TUNE.turnLow + (TUNE.turnHigh - TUNE.turnLow) * clamp((speed - 6) / (TUNE.boostTop - 6), 0, 1)) * c.turn * clamp(speed / 4, 0, 1)
+      const rate = (TUNE.turnLow + (TUNE.turnHigh - TUNE.turnLow) * clamp((speed - 6) / (TUNE.boostTop - 6), 0, 1)) * c.turn * clamp(speed / 4, 0, 1) * (sliding ? TUNE.slideTurn : 1)
       const a = c.steer * rate * dt * (vf < -0.5 ? -1 : 1), ca = Math.cos(a), sa = Math.sin(a)
       c.fx = c.fx * ca + rx * sa; c.fy = c.fy * ca + ry * sa; c.fz = c.fz * ca + rz * sa
       rx = c.fy * c.uz - c.fz * c.uy; ry = c.fz * c.ux - c.fx * c.uz; rz = c.fx * c.uy - c.fy * c.ux
+      if (sliding) { vf = wx * c.fx + wy * c.fy + wz * c.fz; vl = wx * rx + wy * ry + wz * rz }   // the car keeps going where it was going
       c.vx = c.fx * vf + rx * vl; c.vy = c.fy * vf + ry * vl; c.vz = c.fz * vf + rz * vl
       // Gravity along the surface: nothing on the floor, a steady pull down a wall.
       const gn = TUNE.gravity * c.uy
@@ -253,6 +260,7 @@ export class Sim {
       } else if (c.uy < -0.25 && speed < 9) { c.grounded = false; c.airJumps = 1; c.vx += c.ux * 3; c.vy += c.uy * 3; c.vz += c.uz * 3 } // too slow to stay on the ceiling
       else if (c.uy < 0.45 && speed < (Math.abs(th) < 0.1 && !wantBoost ? 2.5 : 6) && c.vy < 1) { c.grounded = false; c.airJumps = 1; c.vx += c.ux * 3; c.vz += c.uz * 3 } // too slow to hold a wall: let go
     } else {
+      c.sliding = false
       c.air += dt
       c.vy -= TUNE.gravity * dt
       if (c.jumpT > 0) {
@@ -340,6 +348,17 @@ export class Sim {
     }
   }
 
+  /** A wrecked car comes back in front of its own goal. */
+  revive(c) {
+    const side = c.team === 0 ? -1 : 1
+    c.dead = 0
+    c.x = side * 38; c.z = (c.i % 2 ? 1 : -1) * (8 + (c.i >> 1) * 6); c.y = TUNE.ride
+    c.vx = c.vy = c.vz = 0
+    c.fx = -side; c.fy = 0; c.fz = 0; c.ux = 0; c.uy = 1; c.uz = 0
+    c.grounded = true; c.boost = Math.max(c.boost, TUNE.boostStart); c.flip = null; c.airJumps = 0; c.jumpT = 0; c.pitchRate = c.yawRate = 0
+    this.events.push({ type: 'revive', car: c.i })
+  }
+
   /** Against a wall that is not a ramp: slide along it. */
   wall(c) {
     const push = TUNE.bodyR - S.d
@@ -363,6 +382,7 @@ export class Sim {
 
   /** Car against ball. */
   strike(c) {
+    if (c.dead > 0) return
     const b = this.ball
     const cx = c.x + c.ux * CAR_BOX.lift, cy = c.y + c.uy * CAR_BOX.lift, cz = c.z + c.uz * CAR_BOX.lift
     const dx = b.x - cx, dy = b.y - cy, dz = b.z - cz
@@ -417,6 +437,7 @@ export class Sim {
     const cs = this.cars, R = TUNE.carR * 2
     for (let i = 0; i < cs.length; i++) for (let k = i + 1; k < cs.length; k++) {
       const a = cs[i], b = cs[k]
+      if (a.dead > 0 || b.dead > 0) continue
       let nx = b.x - a.x, ny = b.y - a.y, nz = b.z - a.z
       const d2 = nx * nx + ny * ny + nz * nz
       if (d2 >= R * R || d2 < 1e-8) continue
@@ -425,6 +446,18 @@ export class Sim {
       a.x -= nx * push; a.y -= ny * push; a.z -= nz * push; b.x += nx * push; b.y += ny * push; b.z += nz * push
       const vn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny + (b.vz - a.vz) * nz
       if (vn >= 0) continue
+      // Flat out into a rival who isn't: a wreck. They are back a few seconds later.
+      if (a.team !== b.team && !this.practice && this.phase === 'play') {
+        const an = a.vx * nx + a.vy * ny + a.vz * nz, bn = -(b.vx * nx + b.vy * ny + b.vz * nz)
+        const hit = an > TUNE.wreckSpeed && an > bn + TUNE.wreckLead ? a : bn > TUNE.wreckSpeed && bn > an + TUNE.wreckLead ? b : null
+        const victim = hit === a ? b : a
+        if (hit && !(victim.human && this.assist > 0.5)) {
+          victim.dead = TUNE.wreckTime; victim.boosting = victim.sliding = false; victim.flip = null
+          hit.stats.wrecks++; hit.stats.points += 25
+          this.events.push({ type: 'wreck', car: victim.i, by: hit.i, x: victim.x, y: victim.y, z: victim.z })
+          continue
+        }
+      }
       const wa = a.weight, wb = b.weight, j = -(1.3) * vn / (1 / wa + 1 / wb)
       a.vx -= nx * j / wa; a.vy -= ny * j / wa; a.vz -= nz * j / wa
       b.vx += nx * j / wb; b.vy += ny * j / wb; b.vz += nz * j / wb

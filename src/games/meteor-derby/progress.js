@@ -21,6 +21,8 @@ export default {
     { id: 'flips', label: 'Flips', of: n('flips') },
     { id: 'clubs', label: 'Ladder clubs beaten', of: d => ladder(d).filter(x => x > 0).length },
     { id: 'drill-stars', label: 'Training stars', of: drills },
+    { id: 'wrecks', label: 'Rivals wrecked', of: n('wrecks') },
+    { id: 'cups', label: 'Meteor Cups won', of: n('cupWins') },
   ],
   goals: [
     { id: 'first-goal', title: 'Off the mark', text: 'Score a goal', of: n('goals'), goal: 1 },
@@ -37,6 +39,8 @@ export default {
     { id: 'half', title: 'Halfway up', text: 'Beat 6 clubs on the ladder', of: d => ladder(d).filter(x => x > 0).length, goal: 6 },
     { id: 'champ', title: 'Top of the ladder', text: 'Beat The Long Dark', of: n('titles'), goal: 1 },
     { id: 'hard', title: 'The hard way', text: 'Win 5 matches on Hard or above', of: n('hardWins'), goal: 5 },
+    { id: 'cup', title: 'Silverware', text: 'Win the Meteor Cup', of: n('cupWins'), goal: 1 },
+    { id: 'wrecker', title: 'Coming through', text: 'Wreck 10 rivals by hitting them flat out', of: n('wrecks'), goal: 10 },
     { id: 'drills', title: 'Homework done', text: 'Earn 6 stars in training', of: drills, goal: 6 },
   ],
   daily: [

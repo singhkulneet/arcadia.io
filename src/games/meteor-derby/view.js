@@ -209,6 +209,10 @@ export class View {
         if (sim.cars[e.car].human) this.shake = Math.max(this.shake, Math.min(0.5, e.power / 70))
       } else if (e.type === 'bounce' && e.power > 9) this.burst(e.x, e.y - 1, e.z, C.set('#cfe6ff'), 5, 5, 0.9, 0.35)
       else if (e.type === 'bump') { this.burst(e.x, e.y, e.z, C.set('#ffd9a0'), 10, 9, 1, 0.4); if (sim.cars[e.a].human || sim.cars[e.b].human) this.shake = Math.max(this.shake, 0.3) }
+      else if (e.type === 'wreck') {
+        this.burst(e.x, e.y + 0.4, e.z, C.set('#ff8a2a'), 60, 20, 2.6, 0.9, 10); this.burst(e.x, e.y + 0.4, e.z, C.copy(this.cars[e.car].accent), 36, 13, 1.8, 0.8, 14); this.burst(e.x, e.y + 0.6, e.z, WHITE, 16, 7, 3.4, 0.3, 0)
+        if (sim.cars[e.car].human || sim.cars[e.by].human) this.shake = Math.max(this.shake, 0.8)
+      } else if (e.type === 'revive') this.cars[e.car].fresh = true
       else if (e.type === 'land') { const c = sim.cars[e.car]; this.burst(c.x, c.y - 0.6, c.z, C.set('#c9c2b3'), 6, 4, 1.4, 0.5, 2) }
       else if (e.type === 'jump') { const c = sim.cars[e.car]; this.burst(c.x, c.y - 0.5, c.z, C.set(e.second ? '#bfe9ff' : '#c9c2b3'), e.second ? 10 : 5, 4, 1.1, 0.35, 2) }
       else if (e.type === 'dodge') { const c = sim.cars[e.car]; this.burst(c.x, c.y, c.z, C.copy(this.cars[e.car].accent), 12, 7, 1.1, 0.4, 2) }
@@ -288,6 +292,8 @@ export class View {
       M.makeBasis(V, V2, V3); Q.setFromRotationMatrix(M)
       if (v.fresh) { v.q.copy(Q); v.fresh = false } else v.q.slerp(Q, Math.min(1, dt * (c.grounded ? 22 : 30)))
       v.group.position.copy(v.pos); v.group.quaternion.copy(v.q)
+      const gone = c.dead > 0
+      v.group.visible = !gone
       // Body language: lean in bends, squat under power, tumble in a flip.
       const vf = c.vx * c.fx + c.vy * c.fy + c.vz * c.fz
       const wantLean = c.grounded ? -c.steer * Math.min(1, Math.abs(vf) / 24) * 0.13 : 0
@@ -300,7 +306,7 @@ export class View {
       }
       v.tilt.position.y = Math.sin(t * 31 + i) * 0.006 * Math.min(1, Math.abs(vf) / 10)
       // Flame
-      v.burn += ((c.boosting ? 1 : 0) - v.burn) * Math.min(1, dt * 16)
+      v.burn += ((c.boosting && !gone ? 1 : 0) - v.burn) * Math.min(1, dt * 16)
       const on = v.burn > 0.03
       v.f1.visible = v.f2.visible = on
       if (on) {
@@ -315,14 +321,15 @@ export class View {
           }
         }
       }
-      // Dust off the tyres in hard bends.
-      if (c.grounded && Math.abs(c.steer) > 0.75 && Math.abs(vf) > 17 && Math.random() < 0.5 * this.quality.particles) { V.set(-1.2, -0.7, (Math.random() - 0.5) * 2).applyQuaternion(v.q).add(v.pos); this.spark(V.x, V.y, V.z, c.vx * 0.2, 1.5, c.vz * 0.2, C.set('#8a8578'), 3, 0.5, -1) }
+      // Smoke off the back tyres in a powerslide, dust in hard bends.
+      if (c.sliding && !gone && Math.random() < this.quality.particles) for (const side of [-1, 1]) { V.set(-1.2, -0.7, side * 0.95).applyQuaternion(v.q).add(v.pos); this.spark(V.x, V.y, V.z, c.vx * 0.25 + (Math.random() - 0.5) * 2, 1.2 + Math.random(), c.vz * 0.25 + (Math.random() - 0.5) * 2, C.set('#77736b'), 4.2, 0.6, -1.5) }
+      else if (c.grounded && Math.abs(c.steer) > 0.75 && Math.abs(vf) > 17 && Math.random() < 0.5 * this.quality.particles) { V.set(-1.2, -0.7, (Math.random() - 0.5) * 2).applyQuaternion(v.q).add(v.pos); this.spark(V.x, V.y, V.z, c.vx * 0.2, 1.5, c.vz * 0.2, C.set('#8a8578'), 3, 0.5, -1) }
       // Flat out: thin white streaks off the back wheels.
       if (c.grounded && vf > 33 && Math.random() < this.quality.particles) for (const side of [-1, 1]) { V.set(-1.3, -0.55, side * 0.95).applyQuaternion(v.q).add(v.pos); this.spark(V.x, V.y, V.z, c.vx * 0.55, c.vy * 0.55, c.vz * 0.55, WHITE, 1.1, 0.22) }
-      v.marker.visible = !v.spec.human
+      v.marker.visible = !v.spec.human && !gone
       if (v.tag) {
         const far = this.camPos.distanceTo(v.pos), k = Math.max(0.75, Math.min(3.4, far * 0.042))
-        v.tag.visible = far > 5
+        v.tag.visible = far > 5 && !gone
         v.tag.position.set(v.pos.x, v.pos.y + 3.3, v.pos.z); v.tag.scale.set(3.6 * k, 0.9 * k, 1)
         v.tag.material.opacity = far > 70 ? 0.55 : 0.95
       }
@@ -333,10 +340,10 @@ export class View {
         Q.copy(v.q)
         if (wh.front) Q.multiply(Q2.setFromAxisAngle(V2.set(0, 1, 0), -c.steer * 0.42))
         Q.multiply(Q2.setFromAxisAngle(Z, -c.wheel))
-        M.compose(V, Q, V3.set(wh.r, wh.r, 1))
+        M.compose(V, Q, gone ? V3.set(0, 0, 0) : V3.set(wh.r, wh.r, 1))
         this.wheels.setMatrixAt(w++, M)
       }
-      if (shadowsOff && c.y < 9 && Math.abs(c.x) < ARENA.hx) { const k = 1 + c.y * 0.12; M.compose(V.set(v.pos.x, 0.05, v.pos.z), Q.setFromAxisAngle(X, -Math.PI / 2), V3.set(5.2 * k, 5.2 * k, 1)); this.blobs.setMatrixAt(blob++, M) }
+      if (shadowsOff && !gone && c.y < 9 && Math.abs(c.x) < ARENA.hx) { const k = 1 + c.y * 0.12; M.compose(V.set(v.pos.x, 0.05, v.pos.z), Q.setFromAxisAngle(X, -Math.PI / 2), V3.set(5.2 * k, 5.2 * k, 1)); this.blobs.setMatrixAt(blob++, M) }
     }
     if (shadowsOff && !hide && Math.abs(bx) < ARENA.hx) { const k = 1 + by * 0.1; M.compose(V.set(bx, 0.05, bz), Q.setFromAxisAngle(X, -Math.PI / 2), V3.set(4.6 * k, 4.6 * k, 1)); this.blobs.setMatrixAt(blob++, M) }
     this.wheels.instanceMatrix.needsUpdate = true

@@ -46,6 +46,8 @@ export const CSS = `
 .md-intro i{font-size:clamp(13px,4vh,20px);opacity:.8}
 .md-intro small{flex-basis:100%;text-align:center;font-style:normal;font-size:12px;font-weight:600;letter-spacing:.06em;opacity:.9}
 .md-screen td small{margin-left:7px;padding:1px 6px;border-radius:6px;background:#ffd76a;color:#1a1200;font-size:10px;font-weight:800;letter-spacing:.08em}
+.md-quote{font-style:italic;border-left:4px solid #ffd76a;padding-left:10px}
+.md-quote small{display:block;font-style:normal;opacity:.75;font-size:12px}
 .md-drill{display:grid!important;grid-template-columns:1fr auto;gap:10px;align-items:center}
 .md-drill em{font-style:normal;color:#ffd76a;letter-spacing:.1em;white-space:nowrap;text-align:right}
 .md-drill em small{color:#f4f6ff}

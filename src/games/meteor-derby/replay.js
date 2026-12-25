@@ -1,9 +1,9 @@
 // Keeps the last few seconds of play so a goal can be shown again. Fixed memory, nothing allocated while playing.
 const KEEP = 200            // steps: a little over three seconds
 const PER = 18              // numbers kept for each car
-const SHOWN = { hit: 1, bounce: 1, bump: 1, jump: 1, dodge: 1, land: 1 }
+const SHOWN = { hit: 1, bounce: 1, bump: 1, jump: 1, dodge: 1, land: 1, wreck: 1 }
 
-const blank = () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, fx: 1, fy: 0, fz: 0, ux: 0, uy: 1, uz: 0, steer: 0, wheel: 0, flipT: 0, flip: null, grounded: true, boosting: false, human: false, hold: { fwd: 0, side: 0 } })
+const blank = () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, fx: 1, fy: 0, fz: 0, ux: 0, uy: 1, uz: 0, steer: 0, wheel: 0, flipT: 0, flip: null, grounded: true, boosting: false, sliding: false, dead: 0, human: false, hold: { fwd: 0, side: 0 } })
 
 export class Tape {
   constructor(sim) {
@@ -28,7 +28,7 @@ export class Tape {
       d[o + 6] = c.fx; d[o + 7] = c.fy; d[o + 8] = c.fz; d[o + 9] = c.ux; d[o + 10] = c.uy; d[o + 11] = c.uz
       d[o + 12] = c.steer; d[o + 13] = c.wheel % 6.2832; d[o + 14] = c.flipT
       d[o + 15] = c.flip ? c.flip.fwd : 0; d[o + 16] = c.flip ? c.flip.side : 0
-      d[o + 17] = (c.grounded ? 1 : 0) + (c.boosting ? 2 : 0) + (c.flip ? 4 : 0)
+      d[o + 17] = (c.grounded ? 1 : 0) + (c.boosting ? 2 : 0) + (c.flip ? 4 : 0) + (c.sliding ? 8 : 0) + (c.dead > 0 ? 16 : 0)
     }
     const list = this.events[this.head]; list.length = 0
     for (const e of sim.events) if (SHOWN[e.type]) list.push(e)
@@ -57,7 +57,7 @@ export class Tape {
       c.fx = d[a + o + 6]; c.fy = d[a + o + 7]; c.fz = d[a + o + 8]; c.ux = d[a + o + 9]; c.uy = d[a + o + 10]; c.uz = d[a + o + 11]
       c.steer = d[a + o + 12]; c.wheel = d[a + o + 13]; c.flipT = d[a + o + 14]
       const flags = d[a + o + 17]
-      c.grounded = (flags & 1) > 0; c.boosting = (flags & 2) > 0
+      c.grounded = (flags & 1) > 0; c.boosting = (flags & 2) > 0; c.sliding = (flags & 8) > 0; c.dead = flags & 16 ? 1 : 0
       if (flags & 4) { c.hold.fwd = d[a + o + 15]; c.hold.side = d[a + o + 16]; c.flip = c.hold } else c.flip = null
     }
     return out

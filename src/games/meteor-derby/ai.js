@@ -125,6 +125,7 @@ export class Bot {
   update() {
     const { sim, car, skill, random } = this, inp = sim.inputs[car.i], b = sim.ball
     inp.throttle = 0; inp.steer = 0; inp.pitch = 0; inp.boost = false; inp.jump = false
+    if (car.dead > 0) return
     if (sim.phase !== this.lastPhase) {
       this.lastPhase = sim.phase
       if (sim.phase === 'play') { this.wait = skill.late * (0.5 + random()); this.plan = null; this.seq = null }

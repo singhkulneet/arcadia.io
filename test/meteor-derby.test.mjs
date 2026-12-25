@@ -245,6 +245,49 @@ test('the replay tape gives back what was played, in order, and forgets at a kic
   tape.record(sim); tape.read(0, out); assert.ok(near(out.ball.x, sim.ball.x))
 })
 
+test('a powerslide brings the nose round sooner, and only a flat-out hit on a rival wrecks a car', () => {
+  const bend = slide => {
+    const sim = new Sim({ cars: [{ team: 0, human: true }], practice: true }); sim.phase = 'play'; sim.place(40, BALL_R, 28)
+    const c = sim.cars[0], inp = sim.inputs[0]; Object.assign(c, { x: -25, z: 0, vx: 24 })
+    let far = c.x, turned = 0, slid = false, ticks = 0
+    for (; ticks < 150 && turned < Math.PI * 0.95; ticks++) {
+      inp.throttle = 1; inp.steer = 1; inp.slide = slide
+      const h = Math.atan2(c.fz, c.fx); sim.step()
+      let d = Math.atan2(c.fz, c.fx) - h; if (d < -Math.PI) d += Math.PI * 2; if (d > Math.PI) d -= Math.PI * 2
+      turned += Math.abs(d); far = Math.max(far, c.x); slid = slid || c.sliding
+      assert.ok(room(c) > 0 && c.grounded && c.uy > 0.99, 'the car left the floor')
+    }
+    return { reach: far + 25, turned, slid, ticks, c, sim, inp }
+  }
+  const grip = bend(false), slide = bend(true)
+  assert.ok(grip.turned > 2.9 && slide.turned > 2.9, 'neither car got round')
+  assert.ok(slide.slid && !grip.slid)
+  assert.ok(slide.ticks < grip.ticks * 0.65, `sliding took ${slide.ticks} steps to face back, gripping ${grip.ticks}`)
+  assert.ok(slide.reach < grip.reach * 1.3, `sliding used ${slide.reach.toFixed(1)} of road, gripping ${grip.reach.toFixed(1)}`)
+  // Let go and the car grips again within half a second.
+  for (let i = 0; i < 30; i++) { slide.inp.slide = false; slide.inp.steer = 0; slide.sim.step() }
+  const c = slide.c, side = Math.abs(c.vx * -c.fz + c.vz * c.fx)
+  assert.ok(!c.sliding && side < 1.5, `still going sideways at ${side.toFixed(1)}`)
+
+  const crash = (teams, speed, assist = 0, human = false) => {
+    const sim = new Sim({ cars: [{ team: teams[0] }, { team: teams[1], human }], assist }); sim.phase = 'play'; sim.place(0, BALL_R, 25)
+    const [a, b] = sim.cars
+    Object.assign(a, { x: -12, z: 0, vx: speed, fx: 1, fz: 0 }); Object.assign(b, { x: 0, z: 0, vx: 0, fx: 0, fz: 1 })
+    const seen = []
+    for (let i = 0; i < 60 * 5; i++) { sim.inputs[0].throttle = i < 40 ? 1 : 0; sim.inputs[0].boost = i < 40 && speed > 30; sim.step(); for (const e of sim.events) if (e.type === 'wreck' || e.type === 'revive') seen.push({ ...e, tick: sim.tick }); sim.events.length = 0 }
+    return { sim, seen }
+  }
+  let r = crash([0, 1], 36)
+  assert.deepEqual(r.seen.map(e => [e.type, e.car]), [['wreck', 1], ['revive', 1]])
+  assert.ok(Math.abs((r.seen[1].tick - r.seen[0].tick) / 60 - TUNE.wreckTime) < 0.1)
+  assert.equal(r.sim.cars[0].stats.wrecks, 1); assert.equal(r.sim.cars[1].dead, 0)
+  assert.ok(r.sim.cars[1].x > 30 && r.sim.cars[1].grounded, 'the wrecked car did not come back in its own half')
+  assert.equal(crash([0, 1], 20).seen.length, 0, 'a bump at ordinary speed wrecked a car')
+  assert.equal(crash([0, 0], 36).seen.length, 0, 'a teammate was wrecked')
+  assert.equal(crash([0, 1], 36, 1, true).seen.length, 0, 'a person on Fun was wrecked')
+  assert.equal(crash([0, 1], 36, 0.4, true).seen.length, 2, 'a person on Hard cannot be wrecked')
+})
+
 // ---- the real page, with real fingers
 const FILE = 'file://' + resolve('dist/dev.html')
 let browser
@@ -271,6 +314,10 @@ for (const [name, viewport] of [['an iPhone held sideways', { width: 844, height
     // Every menu button can be reached by a thumb and sits on the screen.
     for (const b of await page.locator('.md-screen button').all()) { const box = await b.boundingBox(); assert.ok(box.height >= 44 && box.x >= 0 && box.x + box.width <= W, 'a menu button is too small or off screen') }
     await page.tap('.md-screen button.go')
+    // The first time, the pit chief has a word before the fixture.
+    await page.waitForSelector('.md-screen h3:has-text("Odette")')
+    await page.tap('.md-screen button.go')
+    await page.waitForSelector('.md-quote')
     await page.tap('.md-screen button.go')
     await playing()
     const start = await car()
@@ -278,13 +325,28 @@ for (const [name, viewport] of [['an iPhone held sideways', { width: 844, height
     await touch('touchMove', [[130, H - 180, 1]])
     await page.waitForFunction(x => Math.abs(__shell.session.instance.sim.cars[0].x - x) > 4, start.x, { timeout: 8000 })
     // A second thumb holds Boost while the first keeps driving.
-    const boost = await page.locator('.tbtn', { hasText: 'Boost' }).boundingBox(), jump = await page.locator('.tbtn', { hasText: 'Jump' }).boundingBox()
-    assert.ok(boost && jump, 'Boost and Jump buttons are on screen')
-    for (const b of [boost, jump]) assert.ok(b.width >= 56 && b.x + b.width <= W && b.y + b.height <= H, 'a touch button is too small or off screen')
+    const boost = await page.locator('.tbtn', { hasText: 'Boost' }).boundingBox(), jump = await page.locator('.tbtn', { hasText: 'Jump' }).boundingBox(), slide = await page.locator('.tbtn', { hasText: 'Slide' }).boundingBox()
+    assert.ok(boost && jump && slide, 'Boost, Jump and Slide buttons are on screen')
+    // The buttons are round, so it is their circles that must not touch.
+    const apart = (p, q) => Math.hypot(p.x + p.width / 2 - q.x - q.width / 2, p.y + p.height / 2 - q.y - q.height / 2) >= (Math.min(p.width, p.height) + Math.min(q.width, q.height)) / 2 - 1
+    assert.ok(apart(boost, jump) && apart(boost, slide) && apart(jump, slide), 'touch buttons overlap')
+    const gauge = await page.locator('.md-boost').boundingBox()
+    assert.ok(apart(gauge, slide) && apart(gauge, boost), 'the boost gauge sits under a button')
+    for (const b of [boost, jump, slide]) assert.ok(b.width >= 56 && b.x + b.width <= W && b.y + b.height <= H, 'a touch button is too small or off screen')
     const mid = b => [b.x + b.width / 2, b.y + b.height / 2]
     await touch('touchStart', [[130, H - 180, 1], [...mid(boost), 2]])
     await page.waitForFunction(b => __shell.session.instance.sim.cars[0].boost < b - 5, start.boost, { timeout: 8000 })
     await touch('touchEnd', [[...mid(boost), 2]])
+    // The stick pushed across with a thumb on Slide: the back steps out.
+    await page.evaluate(() => { __shell.step(1); const s = __shell.session.instance.sim; s.kickoff(); s.phase = 'play'; Object.assign(s.cars[0], { vx: 22, fx: 1, fz: 0 }) })
+    await touch('touchMove', [[190, H - 150, 1]])
+    await touch('touchStart', [[190, H - 150, 1], [...mid(slide), 5]])
+    await page.evaluate(() => __shell.step(12))
+    assert.equal(await page.evaluate(() => __shell.session.instance.sim.cars[0].sliding), true, 'Slide did nothing')
+    await touch('touchEnd', [[...mid(slide), 5]])
+    await page.evaluate(() => __shell.step(3))
+    assert.equal(await page.evaluate(() => __shell.session.instance.sim.cars[0].sliding), false, 'the slide went on after the thumb lifted')
+    await touch('touchMove', [[130, H - 180, 1]])
     // Jump, then jump again with the stick still pushed forward: a flip. The clock is stepped by hand between the real
     // touches, so a slow test machine can't land the car before the second tap.
     // By now the car could be anywhere, so it goes back to its kickoff spot first.
@@ -313,7 +375,7 @@ test('keys on a computer: a match is won, saved and counted, and the next club o
   page.on('pageerror', e => errors.push(e.message))
   await page.goto(`${FILE}#play=meteor-derby`)
   await page.waitForFunction(() => window.__shell && __shell.session && __shell.session.running)
-  await page.keyboard.press('Enter'); await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter'); await page.keyboard.press('Enter'); await page.keyboard.press('Enter')
   await page.waitForFunction(() => __shell.session.instance.sim && __shell.session.instance.sim.phase === 'play', null, { timeout: 20000 })
   const x0 = await page.evaluate(() => __shell.session.instance.sim.cars[0].x)
   await page.keyboard.down('KeyW'); await page.keyboard.down('ShiftLeft')
@@ -337,7 +399,7 @@ test('keys on a computer: a goal is shown again, Space skips it, and it can be s
   page.on('pageerror', e => errors.push(e.message))
   await page.goto(`${FILE}#play=meteor-derby`)
   await page.waitForFunction(() => window.__shell && __shell.session && __shell.session.running)
-  await page.keyboard.press('Enter'); await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter'); await page.keyboard.press('Enter'); await page.keyboard.press('Enter')
   await page.waitForFunction(() => __shell.session.instance.sim && __shell.session.instance.sim.phase === 'play', null, { timeout: 20000 })
   const state = () => page.evaluate(() => { const r = __shell.session.instance, s = r.sim; return { phase: s.phase, tick: s.tick, score: s.score.join(), mode: r.view.mode, badge: !document.querySelector('.md-film').hidden, shown: [r.view.ball.position, ...r.view.cars.map(c => c.pos)].map(p => p.x.toFixed(2) + ' ' + p.z.toFixed(2)).join() } })
   // Two seconds of play, then the ball is sent into the far goal.
@@ -392,6 +454,54 @@ test('touch on an iPhone: Training opens from the menu, a drill counts a goal, e
   await page.waitForSelector('text=Best 1 of 8')
   await page.tap('button:has-text("Free play")')
   assert.deepEqual(await page.evaluate(() => { __shell.step(240); const s = __shell.session.instance.sim; return [s.practice, s.phase, s.tag || ''] }), [true, 'play', ''])
+  assert.deepEqual(errors, [])
+  await ctx.close()
+})
+
+test('keys on a computer: the story is told once, and the cup is entered, advanced through and lost', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } })
+  const page = await ctx.newPage(), errors = []
+  page.on('pageerror', e => errors.push(e.message))
+  await page.goto(`${FILE}#play=meteor-derby`)
+  await page.waitForFunction(() => window.__shell && __shell.session && __shell.session.running)
+  const data = () => page.evaluate(() => __shell.session.ctx.save.data)
+  // Closed until four clubs are beaten.
+  await page.click('button:has-text("Meteor Cup")')
+  await page.waitForSelector('text=You have 0')
+  await page.click('button:text-is("Back")')
+  // The opening scene shows once.
+  await page.click('.md-screen button.go'); await page.waitForSelector('text=A van, a car, a ladder')
+  await page.click('.md-screen button.go'); await page.waitForSelector('text=Ladder match 1')
+  assert.equal((await data()).story & 1, 1)
+  await page.click('button:text-is("Back")'); await page.click('.md-screen button.go'); await page.waitForSelector('text=Ladder match 1')
+  // Four wins on the ladder open the cup, and a new league brings a new scene.
+  await page.evaluate(() => { const d = __shell.session.ctx.save.data; for (let i = 0; i < 4; i++) d.ladder[i] = 1 })
+  await page.click('button:text-is("Back")'); await page.click('.md-screen button.go')
+  await page.waitForSelector('text=Up to the Lantern League')
+  await page.click('.md-screen button.go'); await page.waitForSelector('text=Lantern League · Ladder match 5')
+  await page.click('button:text-is("Back")')
+  await page.click('button:has-text("Meteor Cup")'); await page.click('text=Enter the cup')
+  let d = await data()
+  assert.equal(d.cup.round, 0); assert.equal(new Set(d.cup.clubs).size, 3); assert.ok(d.cup.clubs.every(c => c >= 0 && c <= 4))
+  const play = async win => {
+    await page.click('.md-screen button.go')
+    await page.evaluate(win => { const s = __shell.session.instance.sim; __shell.step(200); s.score[win ? 0 : 1] = 2; s.clock = 0.5; __shell.step(60 * 4) }, win)
+    await page.waitForSelector('.md-score')
+  }
+  await play(true)
+  await page.waitForSelector('text=Through to the semi-final'); await page.waitForSelector('.md-quote')
+  assert.equal((await data()).cup.round, 1)
+  await page.click('text=On to the next round'); await page.waitForSelector('text=Play the semi-final')
+  await play(true); await page.click('text=On to the next round')
+  await play(true)
+  await page.waitForSelector('text=The Meteor Cup is yours')
+  d = await data()
+  assert.equal(d.cup, null); assert.equal(d.cups, 1); assert.equal(d.career.cupWins, 1)
+  // Enter again and lose: out at once.
+  await page.click('.md-screen button:has-text("Meteor Cup")'); await page.click('text=Enter the cup')
+  await play(false)
+  await page.waitForSelector('text=Out of the cup')
+  assert.equal((await data()).cup, null)
   assert.deepEqual(errors, [])
   await ctx.close()
 })
