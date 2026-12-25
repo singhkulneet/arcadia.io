@@ -152,7 +152,7 @@ async function create(ctx) {
         speaker = id === '' ? -1 : id.endsWith('*') ? 1 : id === a.id ? 0 : id === b.id ? 1 : -1 // anyone else is heard, not seen
         const def = id === '' ? null : fighterById(id.replace('*', ''))
         screens.talk({
-          who: id.endsWith('*') ? 'Echo' : def ? def.name : 'The Circuit', colour: def ? def.colour : '#b794ff', text, last: n === lines.length - 1,
+          who: id.endsWith('*') ? 'Echo' : def ? def.name : 'The Circuit', colour: def ? def.colour : '#b794ff', text, last: n === lines.length - 1, instant: id === '',
           onNext: () => { if (++n >= lines.length) end(); else screen() },
           onSkip: end, blip: () => sfx.blip(def ? 0.7 + FIGHTERS.indexOf(def) * 0.11 : 0.5),
         })

@@ -82,6 +82,8 @@ export const CSS = `
 .ic-talk{position:absolute;left:calc(14px + var(--sl,0px));right:calc(14px + var(--sr,0px));bottom:calc(12px + var(--sb,0px));pointer-events:auto;max-width:760px;margin:0 auto;padding:10px 14px 12px;border-radius:14px;background:rgba(14,7,30,.93);border:2px solid var(--c,#b794ff);box-shadow:0 8px 30px rgba(0,0,0,.5)}
 .ic-talk h3{margin:0 0 4px;font-size:clamp(14px,4vh,19px);font-style:italic;color:var(--c,#ffd23f)}
 .ic-talk p{margin:0 0 8px;font-size:clamp(14px,4vh,18px);line-height:1.35;min-height:2.7em}
+.ic-talk p.ic-fade{animation:ic-fade .5s ease-out;font-style:italic}
+@keyframes ic-fade{from{opacity:0}}
 .ic-talk button{font:inherit;font-weight:700;color:#f6f2ff;background:rgba(52,30,92,.88);border:2px solid rgba(190,150,255,.4);border-radius:10px;padding:6px 16px;min-height:40px;cursor:pointer}
 .ic-talk button:hover,.ic-talk button:focus{border-color:#ffd23f;outline:none;box-shadow:0 0 14px rgba(255,210,63,.45)}
 .ic-talk button.go{background:linear-gradient(90deg,#d6246e,#7b2cc9);border-color:#ff9ac4;min-width:120px}

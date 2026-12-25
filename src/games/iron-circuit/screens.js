@@ -106,7 +106,7 @@ export function createScreens(ui, app) {
     },
 
     /** One line of a story scene, typed out. Tapping Next first finishes the line, then moves on. */
-    talk({ who, text, colour, last, onNext, onSkip, blip }) {
+    talk({ who, text, colour, last, instant, onNext, onSkip, blip }) {
       clear()
       box = node('div', 'ic-talk hit')
       box.style.setProperty('--c', colour)
@@ -114,7 +114,8 @@ export function createScreens(ui, app) {
       let n = 0
       const done = () => { clearInterval(timer); timer = 0; p.textContent = text }
       clearInterval(timer)
-      timer = setInterval(() => { n += 2; p.textContent = text.slice(0, n); if (n % 6 === 0) blip(); if (n >= text.length) done() }, 28)
+      if (instant) { p.textContent = text; p.className = 'ic-fade' } // the narrator's lines arrive whole, so one tap moves on
+      else timer = setInterval(() => { n += 2; p.textContent = text.slice(0, n); if (n % 6 === 0) blip(); if (n >= text.length) done() }, 28)
       const next = button(last ? 'Fight' : 'Next', () => (timer ? done() : onNext()), { cls: 'go', first: true })
       box.append(h, p, row(button('Skip', onSkip, { sound: 'back' }), next))
       ui.append(box)
