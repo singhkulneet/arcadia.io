@@ -4,7 +4,8 @@ import { makeBrain, think, SKILL } from './ai.js'
 import { Renderer } from './render.js'
 import { Screens } from './screens.js'
 import { SONGS } from './music.js'
-import { TOUR, ARENAS, ARENA_IDS, INKS, HATS, FOE_INKS, WEAPONS, RULES } from './data.js'
+import { STORY } from './story.js'
+import { TOUR, ARENAS, ARENA_IDS, INKS, HATS, FOE_INKS, WEAPONS, RULES, SMUDGELING } from './data.js'
 
 const solo = {
   actions: {
@@ -63,7 +64,7 @@ export default {
     let seed = (Date.now() % 100000) + 1
 
     const screens = new Screens(ctx, {
-      tour: i => startTour(i),
+      tour: (i, talk) => talk ? openTour(i) : startTour(i),
       brawl: () => startBrawl(),
       survival: () => startSurvival(),
     })
@@ -90,7 +91,7 @@ export default {
       const [x, y] = where
       const boss = !!spec.boss
       const f = world.addFighter({
-        x, y, team, weapon: spec.weapon, hp: Math.round(spec.hp * rules.foeHp), size: spec.size, boss: spec.boss,
+        x, y, team, weapon: spec.weapon, hp: Math.round(spec.hp * rules.foeHp), size: spec.size, boss: spec.boss, move: spec.move, invuln: spec.invuln,
         color: spec.ink || FOE_INKS[i % FOE_INKS.length], hat: boss ? (spec.boss === 'The Shredder' ? 7 : spec.boss === 'The Smudge King' ? 6 : spec.boss === 'The Headmaster' ? 5 : 2) : spec.hat || 0,
       })
       f.power = rules.foePower; f.speedScale = rules.foeSpeed; f.rest = rules.foeRest
@@ -110,6 +111,14 @@ export default {
       match.world = world
       screens.updateHud(match)
       ctx.audio.song(SONGS[ARENAS[world.arenaId].song]); ctx.audio.intensity(0.85)
+    }
+
+    /** From the menu or "Next page": the story's lines first, if the person has them on. */
+    function openTour(i) {
+      if (save.story === false || !STORY[i]) return startTour(i)
+      if (match) { match = null; screens.clearHud(); ctx.setControls('menu'); ctx.audio.song(SONGS.menu) }
+      startAttract(TOUR[i].arena) // the talk happens on the page it is about
+      screens.show('story', { i, done: () => startTour(i) })
     }
 
     function startTour(i) {
@@ -166,7 +175,7 @@ export default {
       for (let k = 0; k < count; k++) {
         const side = k % 2 ? 0.2 + rng() * 0.2 : 0.6 + rng() * 0.2
         const at = [1600 * side, -40 - k * 90]
-        const spec = boss && k === 0 ? { weapon: ['hammer', 'pencil', 'ruler', 'umbrella'][n / 5 % 4 | 0], hp: 180 + n * 14, boss: ['Big Blot', 'Sir Staples', 'Foreman Thud', 'The Shredder'][n / 5 % 4 | 0], size: 1.65, ink: '#ffb020' } : { weapon: pool[Math.floor(rng() * pool.length)], hp: 40 + Math.min(40, n * 3) }
+        const spec = boss && k === 0 ? { weapon: ['hammer', 'stapler', 'pencil', 'umbrella'][n / 5 % 4 | 0], hp: 180 + n * 14, boss: ['Big Blot', 'Sir Staples', 'The Headmaster', 'The Shredder'][n / 5 % 4 | 0], move: ['quake', 'barrage', 'charge', 'storm'][n / 5 % 4 | 0], size: 1.65, ink: '#ffb020' } : { weapon: pool[Math.floor(rng() * pool.length)], hp: 40 + Math.min(40, n * 3) }
         addFoe(spec, 1, at, k)
       }
       match.label = `Wave ${n}`
@@ -183,8 +192,8 @@ export default {
       ctx.audio.song(SONGS.menu)
     }
 
-    function startAttract() {
-      newWorld(ARENA_IDS[Math.floor(makeRng(seed * 31)() * ARENA_IDS.length)], { drops: 3, assist: 0 })
+    function startAttract(arena) {
+      newWorld(arena || ARENA_IDS[Math.floor(makeRng(seed * 31)() * ARENA_IDS.length)], { drops: 3, assist: 0 })
       for (let k = 0; k < 4; k++) {
         const [x, y] = spawnAt(k)
         const f = world.addFighter({ x, y, team: k, color: ['#38d6ff', '#ff6b5e', '#8ee64b', '#b48cff'][k], weapon: k === 1 ? 'ruler' : k === 2 ? 'pencil' : 'fists' })
@@ -232,9 +241,10 @@ export default {
           const pages = save.stars.filter(Boolean).length
           const unlocked = [...INKS, ...HATS].filter(x => x.need > before && x.need <= pages).map(x => x.name)
           if (unlocked.length) out.lines.push(`Unlocked: ${unlocked.join(', ')}. Find it under Ink and hats.`)
-          if (i === TOUR.length - 1) out.lines.push('The Shredder is scrap. You finished the tour.')
-          else if (i === 11) out.lines.push('The Smudge King is wiped off the page. The library is open.')
-          out.buttons = i < TOUR.length - 1 ? [['Next page', () => startTour(i + 1)], ['Again', () => startTour(i)], menu] : [['Tour', () => toMenu('tour')], menu]
+          if (STORY[i] && STORY[i].outro) out.lines.unshift(STORY[i].outro)
+          if (i === TOUR.length - 1) out.lines.push('You finished the tour.')
+          const ending = () => { toMenu(); screens.show('ending', { done: () => screens.show('tour') }) }
+          out.buttons = i < TOUR.length - 1 ? [['Next page', () => openTour(i + 1)], ['Again', () => startTour(i)], menu] : [[STORY.length === TOUR.length ? 'Continue' : 'Tour', STORY.length === TOUR.length ? ending : () => toMenu('tour')], menu]
         }
       } else if (m.mode === 'survival') {
         const reached = m.wave
@@ -271,6 +281,11 @@ export default {
       const quiet = !match || match.over ? 0 : 1
       if (!quiet) return
       switch (e.type) {
+        case 'summon': for (let k = 0; k < e.n; k++) addFoe({ ...SMUDGELING, invuln: 0.6 }, e.team, [Math.max(80, Math.min(1520, e.x + (k ? 150 : -150))), -40 - k * 60], k + 3); a.synth({ type: 'sawtooth', from: 90, to: 320, time: 0.5, volume: 0.22, filter: 900 }); screens.banner('Smudgelings!', '#b48cff', 1.2); break
+        case 'tell': a.synth({ type: 'square', from: 300, to: 620, time: 0.28, volume: 0.2, filter: 1800, pan }); a.play('countdown', { pan, volume: 0.35, rate: 1.4 }); break
+        case 'enrage': a.synth({ type: 'sawtooth', from: 110, to: 60, time: 0.7, volume: 0.3, filter: 700 }); screens.banner(`${e.name} is furious!`, '#ff6b5e', 1.3); break
+        case 'poof': a.synth({ type: 'sine', from: 700, to: 180, time: 0.2, noise: 0.8, volume: 0.2, pan }); break
+        case 'gale': a.play('whoosh', { pan, volume: 0.8, rate: 0.5 }); break
         case 'hit': {
           a.play(e.big ? 'bighit' : 'hit', { pan, volume: e.big ? 0.8 : 0.55, rate: 0.85 + Math.random() * 0.35 })
           const mine = match.humans.find(f => f.id === e.f)

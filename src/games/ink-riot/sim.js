@@ -2,6 +2,8 @@
 import { WEAPONS, DROP_TABLE, ARENAS, PERKS } from './data.js'
 
 const GRAV = 2200
+// How long each boss move is announced before anything can hurt.
+export const BOSS_TELL = { barrage: 0.7, charge: 0.75, quake: 0.55, vanish: 0.6, storm: 0.75 }
 export const PARRY = 0.2 // seconds after raising a guard in which a blow is turned aside
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v
 const lerp = (a, b, t) => a + (b - a) * t
@@ -55,6 +57,7 @@ export class World {
       attack: null, combo: 0, cool: 0, down: 0, dead: false, deadFor: 0, stagger: 0, hurt: 0, flash: 0, invuln: o.invuln ?? 0.8,
       duck: 0, drop: 0, phase: this.rng() * 6, squash: 0, lastHitBy: null, kos: 0,
       meter: 0, shield: 0, haste: 0, guard: 0, guardCool: 0, guardWear: 0, flung: null, splat: false, bowled: new Set(), dashT: 0, dashCool: 0, dashDir: 0, tapDir: 0, tapAt: -9, flicked: false, chain: 0, chainAt: -9,
+      move: o.move || '', sp: o.move ? { name: '', t: 0, next: 3.2, step: 0, dir: 1 } : null, summoned: false, fade: 0,
       pts: [],
     }
     for (let i = 0; i < 11; i++) f.pts.push({ x: o.x, y: o.y - 40 * size, px: o.x, py: o.y - 40 * size })
@@ -234,6 +237,7 @@ export class World {
 
   // ---------------- fighters
   stepFighter(f, dt) {
+    if (f.sp) this.stepBoss(f, dt)
     const i = f.input, was = f.prev
     const jumpP = i.jump && !was.jump, attackP = i.attack && !was.attack, throwP = i.throw && !was.throw
     f.prev = { ...i }
@@ -296,13 +300,14 @@ export class World {
       f.vx *= 1 - 6 * dt
       if (f.attack.t >= f.attack.wind) f.vy = 1150
     } else {
-      const target = move * speed * (acting && f.grounded ? 0.45 : 1) * (duck ? 0 : 1)
+      const target = move * speed * (acting && f.grounded ? 0.45 : 1) * (duck ? 0 : 1) + (f.pull || 0)
       const rate = f.grounded ? (move ? 3400 : 3000) : (move ? 1900 : 300)
       // Knockback isn't cancelled at once: steering wins it back over time.
       const limit = rate * dt * (f.hurt > 0 ? 0.25 : 1)
       f.vx += clamp(target - f.vx, -limit, limit)
       if (move && !acting) f.facing = Math.sign(move)
     }
+    f.pull = 0
     if (f.on && f.on.gone) f.on = null
 
     if (f.grounded) { f.coyote = 0.09; f.jumps = 1 } else f.coyote -= dt
@@ -340,6 +345,97 @@ export class World {
       }
     }
     this.pose(f, dt)
+  }
+
+  // ---------------- bosses: one signature move each, always announced before it lands
+  stepBoss(f, dt) {
+    const sp = f.sp
+    f.fade = Math.max(0, f.fade - dt * 3)
+    if (f.dead || f.down > 0) { if (sp.name) { sp.name = ''; sp.next = 2.5 } return }
+    const foes = this.fighters.filter(o => !o.dead && o.team !== f.team)
+    let target = null, near = 1e9
+    for (const o of foes) { const d = Math.hypot(o.x - f.x, o.y - f.y); if (d < near) { near = d; target = o } }
+    if (!f.raged && f.hp < f.maxHp * 0.4) { f.raged = true; this.emit('enrage', { x: f.x, y: f.y - 100 * f.size, f: f.id, name: f.boss }) }
+    if (!sp.name) {
+      // Half way down, the Smudge King calls for help, once.
+      if (f.move === 'vanish' && !f.summoned && f.hp < f.maxHp * 0.5) { f.summoned = true; this.emit('summon', { x: f.x, y: f.y, team: f.team, by: f.id, n: 2 }) }
+      if ((sp.next -= dt) > 0 || !target) return
+      const ground = this.groundBelow(target.x, target.y - 30, 400)
+      const ok = f.grounded && !f.attack && (f.move === 'storm' ? near < 620 : f.move === 'barrage' ? near < 900 : !!ground && !ground.crumble)
+      if (!ok) { sp.next = 0.4; return }
+      sp.name = f.move; sp.t = 0; sp.step = 0; sp.dir = Math.sign(target.x - f.x) || f.facing; sp.hit = new Set(); sp.tx = target.x; sp.ground = ground
+      f.facing = sp.dir
+      this.emit('tell', { x: f.x, y: f.y - 96 * f.size, f: f.id, move: f.move })
+      return
+    }
+    // Committed: the move plays out whatever the computer wanted to press.
+    const i = f.input
+    i.x = 0; i.y = 0; i.jump = false; i.attack = false; i.throw = false
+    f.cool = Math.max(f.cool, 0.12)
+    sp.t += dt
+    const tell = BOSS_TELL[sp.name], t = sp.t - tell
+    const done = rest => { sp.name = ''; sp.next = (4.2 + (f.rest ?? 0.5) * 3) * (f.hp < f.maxHp * 0.4 ? 0.65 : 1); f.cool = rest }
+    if (t < 0) { if (sp.name !== 'quake' && target) f.facing = sp.dir = Math.sign(target.x - f.x) || sp.dir; return }
+    if (sp.name === 'barrage') {
+      // A fan of staples, low to high.
+      while (sp.step < 5 && t >= sp.step * 0.1) {
+        const sh = this.shoulder(f), w = WEAPONS.stapler
+        const aim = target ? clamp(Math.atan2((target.y - 45 * target.size) - sh.y, (target.x - sh.x) * sp.dir), -0.7, 0.7) : 0
+        const ang = aim + (sp.step - 2) * 0.13, dx = Math.cos(ang) * sp.dir, dy = Math.sin(ang)
+        this.shots.push({ x: sh.x + dx * 50 * f.size, y: sh.y + dy * 50 * f.size, px: sh.x, py: sh.y, vx: dx * 900, vy: dy * 900, g: 140, dmg: w.dmg, kb: w.kb, team: f.team, owner: f, life: 1.3, homing: 0, weapon: 'stapler' })
+        this.emit('shot', { x: sh.x + dx * 50, y: sh.y + dy * 50, weapon: 'stapler', dx, dy })
+        sp.step++
+      }
+      if (t > 0.6) done(0.5)
+    } else if (sp.name === 'charge') {
+      // Straight across the floor behind the point of whatever he holds. Stops at an edge; wide open afterwards.
+      const edge = !this.groundBelow(f.x + sp.dir * 60, f.y - 30, 120)
+      if (t > 0.55 || edge || !f.grounded) { f.vx *= 0.2; return done(1) }
+      f.vx = sp.dir * 860; f.facing = sp.dir
+      // The line that hurts runs at chest height of an ordinary fighter, whatever the size of the boss.
+      this.sweepHit(f, { name: 'charge', body: true, angle: -0.25, hit: sp.hit }, [{ x: f.x, y: f.y - 48 }, { x: f.x + sp.dir * (50 + 40 * f.size), y: f.y - 48 }], 20, 760)
+    } else if (sp.name === 'quake') {
+      // Up, over, and down on top of where you were standing.
+      if (sp.step === 0) {
+        const g = sp.ground, tx = clamp(sp.tx, g.x + 40, g.x + g.w - 40)
+        sp.step = 1; sp.vx = clamp((tx - f.x) / 1.02, -560, 560)
+        this.jump(f, 1090); f.jumping = false
+        this.emit('jump', { x: f.x, y: f.y })
+      } else if (f.grounded && t > 0.2) {
+        for (const k of [-1, 1]) this.books.push({ x: clamp(f.x + k * (190 + this.rng() * 120), 60, this.arena.w - 60), y: -120, vy: 0, wait: 0.8 + this.rng() * 0.3, spin: 0, hit: new Set(), rubble: true })
+        return done(0.8)
+      } else { f.vx = sp.vx; if (f.y < sp.ground.y - 30) f.drop = 0.05 } // falls past ledges on the way to yours
+    } else if (sp.name === 'vanish') {
+      // Gone in a puff, back behind you, already swinging.
+      if (sp.step === 0) {
+        sp.step = 1
+        const g = target && this.groundBelow(target.x, target.y - 30, 400)
+        if (!g) return done(0.3)
+        this.emit('poof', { x: f.x, y: f.y - 50 * f.size, color: f.color })
+        const side = -(target.facing || 1)
+        f.x = clamp(target.x + side * 95, g.x + 30, g.x + g.w - 30); f.y = g.y; f.vx = 0; f.vy = 0; f.grounded = true; f.on = g
+        f.facing = Math.sign(target.x - f.x) || 1; f.fade = 1; f.invuln = Math.max(f.invuln, 0.25)
+        this.pose(f, 1)
+        this.emit('poof', { x: f.x, y: f.y - 50 * f.size, color: f.color })
+      } else if (t > 0.32) {
+        done(0)
+        this.startAttack(f, blank())
+        if (f.attack) f.cool = 0.7
+      }
+    } else if (sp.name === 'storm') {
+      // Spins and drags everyone in, then lets go of a ring of paper.
+      if (t < 1.1) {
+        for (const o of foes) { const dx = f.x - o.x, d = Math.abs(dx); if (d < 560 && d > 40) o.pull = Math.sign(dx) * 190 }
+      } else {
+        const x = f.x, y = f.y - 44, w = WEAPONS.plane
+        for (let k = 0; k < 9; k++) {
+          const ang = -Math.PI * (k / 8), dx = Math.cos(ang), dy = Math.sin(ang) * 0.9 - 0.03
+          this.shots.push({ x: x + dx * 60, y: y + dy * 60, px: x, py: y, vx: dx * 540, vy: dy * 540, g: 260, dmg: w.dmg * 0.8, kb: w.kb, team: f.team, owner: f, life: 1.6, homing: 0, weapon: 'plane' })
+        }
+        this.emit('gale', { x, y })
+        done(0.7)
+      }
+    }
   }
 
   jump(f, v) { f.vy = -v * (f.size > 1.2 ? 1.08 : 1); f.grounded = false; f.coyote = 0; f.buffer = 0; f.jumping = true; f.on = null; f.squash = 0.6 }
@@ -385,7 +481,7 @@ export class World {
       if (on.bounce) { if (f.attack && f.attack.name === 'dive') f.attack = null; ny = on.y; f.vy = -1250; f.jumps = 1; f.jumping = false; on = null; this.emit('boing', { x: f.x, y: ny }) }
       else {
         const dive = f.attack && f.attack.name === 'dive'
-        if (!f.grounded && f.vy > 500) { f.squash = 1; this.emit('land', { x: f.x, y: on.y, v: f.vy }); if (dive || (f.boss && !f.human && f.hurt <= 0)) this.slam(f, f.x, on.y, dive ? 135 : 165) }
+        if (!f.grounded && f.vy > 500) { f.squash = 1; this.emit('land', { x: f.x, y: on.y, v: f.vy }); if (dive || (f.boss && !f.human && f.hurt <= 0)) this.slam(f, f.x, on.y, dive ? 135 : f.sp && f.sp.name === 'quake' ? 235 : 165) }
         if (dive) { f.attack = null; f.cool = Math.max(f.cool, 0.3) }
         ny = on.y; f.vy = 0; f.jumping = false
         if (on.crumble && on.shake <= 0) { on.shake = 1.1; this.emit('crack', { x: f.x, y: on.y }) }
@@ -495,7 +591,7 @@ export class World {
       if (!hit) continue
       a.hit.add(o.id)
       const ang = a.name === 'kick' ? 0 : a.angle
-      const body = a.name === 'kick' || a.name === 'dive'
+      const body = a.name === 'kick' || a.name === 'dive' || !!a.body
       const finisher = a.name === 'fists' && f.combo === 0
       const power = (finisher ? 1.7 : 1) * (f.size > 1.2 ? 1.35 : 1)
       const dx = Math.cos(ang) * f.facing, dy = Math.sin(ang)
@@ -529,6 +625,7 @@ export class World {
         // Guarded at the last moment: nothing lands, and a fighter in reach is left wide open.
         o.invuln = Math.max(o.invuln, 0.25); o.meter = Math.min(100, o.meter + 20); o.guard = PARRY
         if (by.attack && !by.dead && Math.hypot(by.x - o.x, by.y - o.y) < 190 * Math.max(by.size, 1)) { by.attack = null; by.cool = Math.max(by.cool, by.boss ? 0.6 : 0.9); by.hurt = 0.3; by.vx = Math.sign(by.x - o.x || -o.facing) * 260; by.stagger += 12 }
+        if (by.sp && by.sp.name === 'charge' && !by.dead) { by.sp.name = ''; by.sp.next = 3; by.cool = 1.3; by.hurt = 0.4; by.vx = Math.sign(by.x - o.x || 1) * 320 }
         this.emit('parry', { x, y, f: o.id, by: by.id, color: o.color })
         return
       }
@@ -773,6 +870,17 @@ export class World {
     else handR = [sh[0] + d * 20, sh[1] + 8 + breathe]
 
     let quick = 0
+    const sp = f.sp && f.sp.name ? f.sp : null
+    if (sp) {
+      const telling = sp.t < BOSS_TELL[sp.name], k = clamp(sp.t / BOSS_TELL[sp.name], 0, 1)
+      if (sp.name === 'charge') { handR = telling ? [sh[0] - d * 16, sh[1] + 2] : [sh[0] + d * 33, sh[1] + 6]; handL = [sh[0] + d * (telling ? -8 : 18), sh[1] + 10]; neck[0] += d * (telling ? -9 : 12); head[0] += d * (telling ? -11 : 15) }
+      else if (sp.name === 'barrage') { handR = [sh[0] + d * 30, sh[1] - 2]; handL = [sh[0] + d * 22, sh[1] + 5]; neck[0] -= d * 5 * k }
+      else if (sp.name === 'quake' && telling) { hip[1] += 12 * k; neck[1] += 16 * k; head[1] += 17 * k; handL = [sh[0] - d * 20, sh[1] + 30]; handR = [sh[0] + d * 20, sh[1] + 30] }
+      else if (sp.name === 'quake') { handL = [sh[0] - d * 18, sh[1] - 26]; handR = [sh[0] + d * 18, sh[1] - 26] }
+      else if (sp.name === 'vanish') { handL = [sh[0] - d * 6, sh[1] - 8]; handR = [sh[0] + d * 6, sh[1] - 8] }
+      else if (sp.name === 'storm') { const a2 = this.t * (telling ? 9 : 24); handL = [sh[0] + Math.cos(a2) * 30, sh[1] - 6 + Math.sin(a2) * 8]; handR = [sh[0] - Math.cos(a2) * 30, sh[1] - 6 - Math.sin(a2) * 8] }
+      quick = 0.5
+    }
     if (f.guard > 0 && !a) { handL = [sh[0] + d * 15, sh[1] - 9]; handR = [sh[0] + d * 19, sh[1] + 1]; quick = 0.5 }
     if (a && a.name === 'dive') {
       const go = a.t >= a.wind

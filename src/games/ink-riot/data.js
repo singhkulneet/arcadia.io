@@ -83,20 +83,22 @@ const f = (weapon = 'fists', hp = 45, extra = {}) => ({ weapon, hp, ...extra })
 export const TOUR = [
   { name: 'First Scribbles', arena: 'desk', foes: [f(), f()] },
   { name: 'Ruler Fight', arena: 'desk', foes: [f('ruler'), f(), f()] },
-  { name: 'Sir Staples', arena: 'desk', boss: true, foes: [f('stapler', 210, { boss: 'Sir Staples', size: 1.55, ink: '#e8503a' }), f()] },
+  { name: 'Sir Staples', arena: 'desk', boss: true, foes: [f('stapler', 210, { boss: 'Sir Staples', move: 'barrage', size: 1.55, ink: '#e8503a' }), f()] },
   { name: 'Chalk Dust', arena: 'chalk', foes: [f('pencil'), f('fists'), f('ruler')] },
   { name: 'Detention', arena: 'chalk', foes: [f('stapler'), f('ruler'), f('pencil'), f()] },
-  { name: 'The Headmaster', arena: 'chalk', boss: true, foes: [f('pencil', 280, { boss: 'The Headmaster', size: 1.65, ink: '#f4f7ff' }), f('ruler')] },
+  { name: 'The Headmaster', arena: 'chalk', boss: true, foes: [f('pencil', 280, { boss: 'The Headmaster', move: 'charge', size: 1.65, ink: '#f4f7ff' }), f('ruler')] },
   { name: 'Ground Floor', arena: 'blueprint', foes: [f('hammer'), f('ruler'), f('pen')] },
   { name: 'Top Out', arena: 'blueprint', foes: [f('pen'), f('square'), f('pencil'), f('ruler')] },
-  { name: 'Foreman Thud', arena: 'blueprint', boss: true, foes: [f('hammer', 360, { boss: 'Foreman Thud', size: 1.75, ink: '#ffb020' }), f('stapler')] },
+  { name: 'Foreman Thud', arena: 'blueprint', boss: true, foes: [f('hammer', 360, { boss: 'Foreman Thud', move: 'quake', size: 1.75, ink: '#ffb020' }), f('stapler')] },
   { name: 'Golden Hour', arena: 'roof', foes: [f('square'), f('pencil'), f('stapler'), f('ruler')] },
   { name: 'Last Margin', arena: 'roof', foes: [f('pen'), f('hammer'), f('eraser'), f('ruler'), f('pencil')] },
-  { name: 'The Smudge King', arena: 'roof', boss: true, foes: [f('ruler', 460, { boss: 'The Smudge King', size: 1.85, ink: '#b48cff' }), f('pen'), f('square')] },
+  { name: 'The Smudge King', arena: 'roof', boss: true, foes: [f('ruler', 460, { boss: 'The Smudge King', move: 'vanish', size: 1.85, ink: '#b48cff' }), f('pen'), f('square')] },
   { name: 'After Hours', arena: 'library', foes: [f('umbrella'), f('plane'), f('ruler'), f('fists')] },
   { name: 'Long Overdue', arena: 'library', foes: [f('plane'), f('hammer'), f('umbrella'), f('pen'), f('pencil')] },
-  { name: 'The Shredder', arena: 'library', boss: true, foes: [f('umbrella', 540, { boss: 'The Shredder', size: 1.9, ink: '#9fb0c8' }), f('plane'), f('ruler')] },
+  { name: 'The Shredder', arena: 'library', boss: true, foes: [f('umbrella', 540, { boss: 'The Shredder', move: 'storm', size: 1.9, ink: '#9fb0c8' }), f('plane'), f('ruler')] },
 ]
+// What the Smudge King calls in when he is half beaten.
+export const SMUDGELING = { weapon: 'fists', hp: 26, size: 0.82, ink: '#7a5fb8' }
 export const FOE_INKS = ['#ff6b5e', '#ffa14a', '#b48cff', '#ff70c0', '#8ee64b']
 
 // Fun, Hard, Brutal: what changes besides how the computer thinks.

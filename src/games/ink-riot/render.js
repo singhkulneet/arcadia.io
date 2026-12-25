@@ -1,6 +1,6 @@
 // Draws the page: cached backdrops and platforms, ink fighters with light and shadow, weapons and effects.
 import { WEAPONS, ARENAS, PERKS } from './data.js'
-import { HEAD, NECK, HIP, EL, HL, ER, HR, KL, FL, KR, FR, makeRng } from './sim.js'
+import { HEAD, NECK, HIP, EL, HL, ER, HR, KL, FL, KR, FR, makeRng, BOSS_TELL } from './sim.js'
 
 const TAU = Math.PI * 2
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v
@@ -344,6 +344,14 @@ export class Renderer {
         this.burst(e.x, e.y, 46, e.color, 800); this.splat(e.x, e.y, e.color, 26); this.text(e.x, e.y - 90, 'INK BURST!', e.color, 46)
         if (!still) { this.shake = 18; this.flash = 0.14 }
         break
+      case 'tell':
+        this.text(e.x, e.y, { barrage: 'Staples!', charge: 'Charge!', quake: 'Leap!', vanish: 'Vanish!', storm: 'Spin!', copy: 'Copies!', strike: 'Strike-through!', erase: 'Erase!' }[e.move] || '!', '#ff6b5e', 34)
+        this.spark({ kind: 'ring', x: e.x, y: e.y + 60, vx: 0, vy: 0, g: 0, life: 0.4, r: 120, color: '#ff6b5e' })
+        break
+      case 'poof': this.burst(e.x, e.y, 18, e.color, 300); this.burst(e.x, e.y, 14, 'rgba(40,30,60,.7)', 200, 'smoke', { g: -60, drag: 2.5 }); break
+      case 'gale': for (let i = 0; i < 2; i++) this.spark({ kind: 'ring', x: e.x, y: e.y, vx: 0, vy: 0, g: 0, life: 0.35 + i * 0.15, r: 200 + i * 120, color: '#f4f6ff' }); this.burst(e.x, e.y, 24, '#f4f6ff', 520, 'scrap'); if (!still) this.shake = Math.max(this.shake, 10); break
+      case 'enrage': for (let i = 0; i < 3; i++) this.spark({ kind: 'ring', x: e.x, y: e.y + 60, vx: 0, vy: 0, g: 0, life: 0.4 + i * 0.15, r: 110 + i * 60, color: '#ff3b4e' }); if (!still) { this.shake = Math.max(this.shake, 12); this.flash = 0.08 } break
+      case 'summon': this.spark({ kind: 'ring', x: e.x, y: e.y - 60, vx: 0, vy: 0, g: 0, life: 0.5, r: 220, color: '#b48cff' }); this.burst(e.x, e.y - 60, 26, '#7a5fb8', 420); break
       case 'guard': this.spark({ kind: 'ring', x: e.x, y: e.y, vx: 0, vy: 0, g: 0, life: 0.16, r: 30, color: '#ffffff' }); this.burst(e.x, e.y, 4, '#ffffff', 200, 'line'); break
       case 'parry':
         this.spark({ kind: 'star', x: e.x, y: e.y, vx: 0, vy: 0, g: 0, life: 0.18, r: 54, color: '#fff6c8' }); this.spark({ kind: 'ring', x: e.x, y: e.y, vx: 0, vy: 0, g: 0, life: 0.3, r: 80, color: e.color })
@@ -516,6 +524,7 @@ export class Renderer {
         continue
       }
       g.save(); g.translate(b.x, b.y - 22); g.rotate(Math.sin(b.spin) * 0.35)
+      if (b.rubble) { g.fillStyle = '#14101f'; g.beginPath(); for (const [x, y] of [[-34, -8], [-14, -28], [18, -24], [36, -2], [22, 22], [-20, 24]]) g.lineTo(x, y); g.fill(); g.fillStyle = '#8b8fa8'; g.beginPath(); for (const [x, y] of [[-29, -7], [-12, -23], [16, -20], [31, -1], [19, 18], [-17, 20]]) g.lineTo(x, y); g.fill(); line(g, [-12, -23, -2, -2, 19, 18], 'rgba(20,16,31,.45)', 2.5); g.restore(); continue }
       box(g, -36, -24, 72, 48, 6, '#14101f'); box(g, -33, -21, 66, 42, 4, '#8e3c4c'); g.fillStyle = '#f2e8d0'; g.fillRect(-27, 9, 58, 9); g.fillStyle = '#ffd98a'; g.fillRect(-18, -12, 36, 5)
       g.restore()
     }
@@ -568,7 +577,26 @@ export class Renderer {
     const hit = f.flash > 0
     const color = hit ? '#ffffff' : f.color
     g.globalAlpha = f.dead ? clamp(1 - (f.deadFor - 3) / 1.5, 0, 1) : f.invuln > 0 && !f.dead && Math.floor(this.t * 14) % 2 ? 0.55 : 1
-    if (!g.globalAlpha) return
+    if (f.fade > 0) g.globalAlpha *= 1 - f.fade * 0.8
+    const sp = f.sp && f.sp.name && !f.dead ? f.sp : null
+    if (sp) {
+      const tell = BOSS_TELL[sp.name], telling = sp.t < tell, k = clamp(sp.t / tell, 0, 1)
+      const cx = P[HIP].x, cy = P[HIP].y - 14 * s
+      if (telling) {
+        // The warning: a red ring closes in on the boss, and where the move will go is marked.
+        g.strokeStyle = `rgba(255,70,80,${0.35 + 0.5 * k})`; g.lineWidth = 5
+        g.beginPath(); g.arc(cx, cy, (150 - 80 * k) * s * 0.7, 0, TAU); g.stroke()
+        g.fillStyle = `rgba(255,70,80,${0.1 + 0.12 * Math.abs(Math.sin(this.t * 16))})`
+        if (sp.name === 'charge') g.fillRect(sp.dir > 0 ? f.x : f.x - 560, f.y - 86, 560, 80)
+        else if (sp.name === 'quake' && sp.ground) { g.beginPath(); g.ellipse(clamp(sp.tx, sp.ground.x + 40, sp.ground.x + sp.ground.w - 40), sp.ground.y, 235, 26, 0, 0, TAU); g.fill() }
+        else if (sp.name === 'storm') { g.beginPath(); g.ellipse(f.x, f.y - 40, 560, 110, 0, 0, TAU); g.fill() }
+        if (sp.name === 'vanish') g.globalAlpha *= 1 - k * 0.75
+      } else if (sp.name === 'storm') {
+        g.strokeStyle = 'rgba(244,246,255,.7)'; g.lineWidth = 4
+        for (let i = 0; i < 5; i++) { const a0 = this.t * 14 + i * 1.26, r = (60 + i * 38) * (1 + 0.15 * Math.sin(this.t * 9 + i)); g.beginPath(); g.ellipse(cx, cy + 10, r, r * 0.34, 0, a0, a0 + 1.5); g.stroke() }
+      } else if (sp.name === 'charge') for (let i = 0; i < 5; i++) line(g, [cx - sp.dir * (30 + i * 12), cy - 50 + i * 24, cx - sp.dir * (120 + i * 22), cy - 50 + i * 24], 'rgba(255,255,255,.5)', 4)
+    }
+    if (f.raged && !f.dead && !this.reduced && this.rng() < 0.3) this.spark({ kind: 'smoke', x: P[HEAD].x + (this.rng() - 0.5) * 30 * s, y: P[HEAD].y - 16 * s, vx: 0, vy: -90, g: -40, life: 0.5, r: 5, color: 'rgba(255,80,90,.5)' })
     if (q.level > 1 && !f.dead) { g.globalCompositeOperation = 'lighter'; glow(g, P[HIP].x, P[HIP].y - 10 * s, 62 * s, f.color, f.human ? 0.24 : 0.13); g.globalCompositeOperation = 'source-over' }
 
     // Swing trail.

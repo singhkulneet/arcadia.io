@@ -1,5 +1,6 @@
 // Menus, results and the in-fight readout, as DOM over the canvas.
 import { TOUR, ARENAS, ARENA_IDS, INKS, HATS, WEAPONS } from './data.js'
+import { CAST, STORY, ENDING } from './story.js'
 
 const CSS = `
 .ik { position:absolute; inset:0; pointer-events:none; color:#f6f3ea; font-family:ui-rounded, system-ui, sans-serif; }
@@ -24,6 +25,15 @@ const CSS = `
 @media (min-width:720px) { .ik-pages { grid-template-columns:repeat(5, minmax(0, 1fr)); width:min(880px, 100%); } }
 .ik .ik-page { display:grid; gap:2px; text-align:left; padding:6px 10px; font-size:13px; line-height:1.2; min-width:0; } .ik .ik-page i { font-style:normal; color:#ffd23f; letter-spacing:2px; font-size:13px; }
 .ik .ik-page.boss { border-color:#ff6b5e99; }
+.ik-say { display:flex; gap:14px; align-items:center; width:min(620px, 100%); box-sizing:border-box; background:rgba(24,20,44,.94); border:2px solid #f6f3ea55; border-radius:16px; padding:12px 16px; text-align:left; animation:ik-in .18s ease-out; }
+.ik-say p { text-align:left; font-size:clamp(14px, 2.6vmin, 17px); opacity:1; line-height:1.35; max-width:none; } .ik-say b { display:block; font-size:13px; letter-spacing:.04em; margin-bottom:3px; }
+.ik-face { flex:none; width:52px; height:52px; border-radius:50%; border:4px solid #14101f; position:relative; box-shadow:0 3px 0 #14101f; }
+.ik-face.drop { border-radius:50% 50% 50% 50% / 68% 68% 36% 36%; }
+.ik-face::before, .ik-face::after { content:''; position:absolute; top:19px; width:8px; height:8px; border-radius:50%; background:#14101f; }
+.ik-face::before { left:15px; } .ik-face::after { left:31px; }
+.ik-face.angry::before { height:5px; border-radius:1px 1px 5px 5px; transform:rotate(22deg); } .ik-face.angry::after { height:5px; border-radius:1px 1px 5px 5px; transform:rotate(-22deg); }
+.ik-step { font-size:12px; opacity:.6; }
+@keyframes ik-in { from { transform:translateY(8px); opacity:0 } }
 .ik-swatch { display:inline-block; width:16px; height:16px; border-radius:50%; margin-right:6px; vertical-align:-2px; border:2px solid #14101f; }
 .ik-hud { position:absolute; top:calc(var(--st) + 8px); left:calc(var(--sl) + 12px); display:flex; gap:8px; }
 .ik-chip { background:rgba(14,11,28,.7); border-radius:10px; padding:4px 10px 6px; min-width:112px; font-size:12px; font-weight:700; border-left:5px solid; }
@@ -111,9 +121,36 @@ export class Screens {
     const d = this.ctx.save.data
     return [
       el('h2', {}, d.players === 2 ? 'Tour, two players together' : 'Tour'),
-      el('div', { class: 'ik-pages' }, TOUR.map((t, i) => this.btn([el('b', {}, `${i + 1}. ${t.name}`), el('i', {}, i < d.unlocked ? stars(d.stars[i]) : 'Locked')], () => this.act.tour(i),
+      el('div', { class: 'ik-pages' }, TOUR.map((t, i) => this.btn([el('b', {}, `${i + 1}. ${t.name}`), el('i', {}, i < d.unlocked ? stars(d.stars[i]) : 'Locked')], () => this.act.tour(i, true),
         { class: 'ik-page' + (t.boss ? ' boss' : ''), disabled: i >= d.unlocked, 'data-first': i === Math.min(d.unlocked, TOUR.length) - 1 }))),
-      this.btn('Back', () => this.show('home'), { sound: 'back' }),
+      el('div', { class: 'ik-row' }, this.btn('Back', () => this.show('home'), { sound: 'back' }), this.btn(d.story === false ? 'Story: off' : 'Story: on', () => { d.story = d.story === false; this.ctx.save.commit(); this.redraw() }, { 'aria-pressed': String(d.story !== false) })),
+    ]
+  }
+
+  /** The talk before a page: one line at a time. o: { i, n, done } */
+  story(o) {
+    const lines = STORY[o.i].intro, n = o.n || 0, [who, text] = lines[n], c = CAST[who], last = n === lines.length - 1
+    return [
+      el('h2', {}, `Page ${o.i + 1}: ${TOUR[o.i].name}`),
+      this.say(c, text),
+      el('div', { class: 'ik-row' },
+        this.btn(last ? 'Fight!' : 'Next', () => last ? o.done() : this.show('story', { ...o, n: n + 1 }), { class: 'go', 'data-first': true, sound: last ? 'confirm' : 'click' }),
+        last ? null : this.btn('Skip', () => o.done(), { sound: 'back' }),
+        el('span', { class: 'ik-step' }, `${n + 1} of ${lines.length}`)),
+    ]
+  }
+
+  say(c, text) {
+    return el('div', { class: 'ik-say' }, el('div', { class: 'ik-face' + (c.shape ? ' ' + c.shape : '') + (c.angry ? ' angry' : ''), style: `background:${c.color}` }), el('div', {}, el('b', { style: `color:${c.color}` }, c.name), el('p', {}, text)))
+  }
+
+  /** After the last page. o: { n, done } */
+  ending(o) {
+    const n = o.n || 0, last = n === ENDING.length - 1
+    return [
+      el('h2', {}, last ? 'The End' : 'Morning'),
+      el('div', { class: 'ik-say' }, el('p', {}, ENDING[n])),
+      el('div', { class: 'ik-row' }, this.btn(last ? 'Close the notebook' : 'Next', () => last ? o.done() : this.show('ending', { ...o, n: n + 1 }), { class: 'go', 'data-first': true })),
     ]
   }
 

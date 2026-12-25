@@ -1,9 +1,9 @@
 // Ink Riot's fights run without a screen, so physics, reach, balance and the new moves are checked headless.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { World, makeRng, PARRY } from '../src/games/ink-riot/sim.js'
+import { World, makeRng, PARRY, BOSS_TELL } from '../src/games/ink-riot/sim.js'
 import { makeBrain, think, SKILL } from '../src/games/ink-riot/ai.js'
-import { ARENAS, ARENA_IDS, TOUR, RULES, WEAPONS, PERKS } from '../src/games/ink-riot/data.js'
+import { ARENAS, ARENA_IDS, TOUR, RULES, WEAPONS, PERKS, SMUDGELING } from '../src/games/ink-riot/data.js'
 
 const DT = 1 / 60
 const run = (w, seconds, stop) => {
@@ -23,7 +23,7 @@ function page(index, level, seed, person) {
   const me = w.addFighter({ ...spawn(w, 0), team: 0, color: '#fff', human: true }); me.power = rules.humanPower; me.armor = rules.humanArmor
   p.foes.forEach((s, k) => {
     const at = spawn(w, k + 1)
-    const f = w.addFighter({ x: at.x + (k > 2 ? 60 : 0), y: at.y - (k > 2 ? 220 : 0), team: 1, color: '#f00', weapon: s.weapon, hp: Math.round(s.hp * rules.foeHp), size: s.size, boss: s.boss })
+    const f = w.addFighter({ x: at.x + (k > 2 ? 60 : 0), y: at.y - (k > 2 ? 220 : 0), team: 1, color: '#f00', weapon: s.weapon, hp: Math.round(s.hp * rules.foeHp), size: s.size, boss: s.boss, move: s.move })
     f.power = rules.foePower; f.speedScale = rules.foeSpeed; f.rest = rules.foeRest; f.ai = makeBrain(SKILL[level], w.rng)
     if (s.boss && WEAPONS[s.weapon].ammo) f.ammo = 99
   })
@@ -32,7 +32,13 @@ function page(index, level, seed, person) {
   while (n < 120 * 60 && !me.dead && w.fighters.some(f => !f.human && !f.dead)) {
     drive(n)
     for (const f of w.fighters) if (f.ai && f !== me) think(w, f, DT)
-    w.step(DT); w.events.length = 0; n++
+    w.step(DT)
+    // The game adds the Smudge King's helpers when the fight asks for them; so does this.
+    for (const e of w.events) if (e.type === 'summon') for (let k = 0; k < e.n; k++) {
+      const f = w.addFighter({ x: Math.max(80, Math.min(1520, e.x + (k ? 150 : -150))), y: -40 - k * 60, team: e.team, color: '#f0f', hp: Math.round(SMUDGELING.hp * rules.foeHp), size: SMUDGELING.size, invuln: 0.6 })
+      f.power = rules.foePower; f.speedScale = rules.foeSpeed; f.rest = rules.foeRest; f.ai = makeBrain(SKILL[level], w.rng)
+    }
+    w.events.length = 0; n++
     for (const f of w.fighters) assert.ok(Number.isFinite(f.x + f.y + f.pts[0].x + f.pts[10].y), 'a body stays on the page or falls off it')
   }
   return { won: !me.dead && !w.fighters.some(f => !f.human && !f.dead), seconds: n / 60 }
@@ -63,6 +69,7 @@ test('balance: every page is winnable on Fun, and Brutal is much harder', () => 
   let easy = 0, hard = 0
   for (let i = 0; i < TOUR.length; i++) {
     const fun = rate(i, 0, computer(1), 12)
+    if (process.env.RATES) console.log(`    page ${i + 1} ${TOUR[i].name}: Fun ${fun.toFixed(2)}, Hard ${rate(i, 1, computer(1), 12).toFixed(2)}, Brutal ${rate(i, 2, computer(1), 12).toFixed(2)}, clumsy on Fun ${rate(i, 0, clumsy, 12).toFixed(2)}`)
     assert.ok(fun >= 0.6, `page ${i + 1} on Fun: ${Math.round(fun * 100)}%`)
     easy += fun; hard += rate(i, 2, computer(1), 12)
   }
@@ -200,4 +207,43 @@ test('new moves stay rare enough: crashes and strikes are highlights, not the wh
   console.log(`    hits ${hits}, crashes ${crunch}, strikes ${bowl}`)
   assert.ok(crunch > 0 && crunch < hits * 0.2, `crashes ${crunch} of ${hits} hits`)
   assert.ok(bowl < hits * 0.2, `strikes ${bowl} of ${hits} hits`)
+})
+
+test('bosses: every signature move is announced first, lands on the page, and can be answered', () => {
+  const boss = (move, weapon, arena = 'desk') => {
+    const w = new World(arena, { seed: 11 })
+    const me = w.addFighter({ x: 420, y: 700, team: 0, color: '#fff', human: true, invuln: 0, hp: 500 })
+    const b = w.addFighter({ x: 620, y: 700, team: 1, color: '#f00', invuln: 0, hp: 400, size: 1.7, boss: 'Test', move, weapon })
+    b.sp.next = 0.1
+    return { w, me, b }
+  }
+  for (const [move, weapon] of [['barrage', 'stapler'], ['charge', 'pencil'], ['quake', 'hammer'], ['vanish', 'ruler'], ['storm', 'umbrella']]) {
+    const { w, me, b } = boss(move, weapon)
+    let told = -1, hurt = -1, n = 0
+    for (; n < 60 * 5; n++) {
+      w.step(DT)
+      if (w.events.some(e => e.type === 'tell')) told = n
+      if (hurt < 0 && me.hp < 500) hurt = n
+      w.events.length = 0
+      assert.ok(!b.dead && b.y <= 701 && Number.isFinite(b.x), `${move}: the boss stays on the desk (${b.x}, ${b.y})`)
+      if (told >= 0 && !b.sp.name && n > told + 5) break
+    }
+    assert.ok(told >= 0, `${move} was announced`)
+    assert.ok(!b.sp.name, `${move} finished`)
+    if (move !== 'vanish') assert.ok(hurt > told + BOSS_TELL[move] * 60 - 2, `${move} hurt someone standing still, but only after the warning (told ${told}, hurt ${hurt})`)
+  }
+  // A charge stops at the edge of the desk rather than running off it.
+  let { w, me, b } = boss('charge', 'pencil')
+  me.x = 1000; me.y = 700; b.x = 560
+  for (let n = 0; n < 150; n++) w.step(DT)
+  assert.ok(b.x < 690 && !b.dead && b.grounded, `stopped at ${b.x}`)
+  // A parry stops it dead.
+  ;({ w, me, b } = boss('charge', 'pencil'))
+  for (let n = 0; n < 200 && me.hp === 500 && !w.events.some(e => e.type === 'parry'); n++) { me.input.y = b.sp.name && b.sp.t > BOSS_TELL.charge - 0.05 ? 1 : 0; w.step(DT) }
+  assert.equal(me.hp, 500); assert.ok(w.events.some(e => e.type === 'parry') && b.cool > 0.8 && !b.sp.name)
+  // The Smudge King calls for help once, at half health.
+  ;({ w, me, b } = boss('vanish', 'ruler'))
+  b.hp = 150
+  for (let n = 0; n < 30; n++) w.step(DT)
+  assert.equal(w.events.filter(e => e.type === 'summon').length, 1)
 })
