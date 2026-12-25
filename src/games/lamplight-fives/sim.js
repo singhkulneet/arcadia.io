@@ -40,7 +40,8 @@ const newStats = () => ({ shots: 0, onTarget: 0, saves: 0, tackles: 0, passes: 0
 
 export class Sim {
   /** teams: two of { ...club, squad: [five players, keeper first] }. human: 0 or null. decide: a drawn game goes to next goal wins. */
-  constructor({ teams, halfSec = 120, tune = tuning(0), human = null, random = Math.random, decide = false, kick = 0 }) {
+  constructor({ teams, halfSec = 120, tune = tuning(0), human = null, random = Math.random, decide = false, kick = 0, grip = 1 }) {
+    this.grip = grip // how much the turf slows a rolling ball: under 1 on a wet night, over 1 in snow
     this.teams = teams; this.tune = tune; this.human = human; this.rand = random; this.decide = decide
     this.halfSec = halfSec; this.half = 1; this.clock = halfSec; this.time = 0
     this.score = [0, 0]; this.stats = [newStats(), newStats()]; this.goals = []; this.events = []
@@ -777,7 +778,7 @@ export class Sim {
       b.y = r
       if (b.vy < -2) { b.vy = -b.vy * 0.5; if (b.vy > 2.5) this.emit('bounce', { speed: b.vy }); if (b.back) { b.back = false; b.vx *= 0.62; b.vz *= 0.62 } b.spin *= 0.5 } else b.vy = 0
       const speed = hyp(b.vx, b.vz)
-      if (speed > 0) { const k = Math.max(0, speed - (1.9 + speed * 0.3) * dt) / speed; b.vx *= k; b.vz *= k }
+      if (speed > 0) { const k = Math.max(0, speed - (1.9 + speed * 0.3) * this.grip * dt) / speed; b.vx *= k; b.vz *= k }
     }
     if (b.y > PITCH.wallH) { b.y = PITCH.wallH; b.vy = -Math.abs(b.vy) * 0.3 }
     const inGoal = Math.abs(b.x) > L - r

@@ -5,6 +5,7 @@ import { buildGround, LAMPS } from './ground.js'
 import { Footballer } from './rig.js'
 import { PITCH, BALL_R } from './sim.js'
 import { kits, seeded } from './data.js'
+import { Night } from './night.js'
 
 const { L, W } = PITCH
 const MAX_BITS = 420
@@ -83,6 +84,7 @@ export class View {
     this.points.frustumCulled = false; this.points.renderOrder = 5
     this.scene.add(this.points)
 
+    this.exposure = this.renderer.toneMappingExposure; this.sweep = 0
     this.excite = 0; this.shake = 0; this.zoom = 0; this.focus = null; this.time = 0; this.cut = -1; this.passHint = null
     this.v = new THREE.Vector3(); this.m = new THREE.Matrix4(); this.q2 = new THREE.Quaternion(); this.s = new THREE.Vector3()
   }
@@ -93,9 +95,17 @@ export class View {
     if (this.ground) { this.scene.remove(this.ground.root); this.ground.dispose() }
     this.ground = buildGround(host, host === home ? away : home, this.ctx.quality)
     this.scene.add(this.ground.root)
+    this.weather(host)
     this.teams = [home, away]; this.kits = kits(home, away); this.host = host
     this.bits = []; this.cut = -1; this.builtAt = this.ctx.quality.level
     this.setQuality(this.ctx.quality)
+  }
+
+  /** The night at this ground: its weather, the lamp light and how far you can see. */
+  weather(host) {
+    if (this.night) this.night.dispose()
+    this.night = new Night(this.scene, host, this.ctx.quality)
+    this.scene.fog.near = this.night.fog[0]; this.scene.fog.far = this.night.fog[1]
   }
 
   clearPlayers() {
@@ -153,6 +163,7 @@ export class View {
       this.scene.remove(this.ground.root); this.ground.dispose()
       this.ground = buildGround(this.host, this.host === away ? home : away, q)
       this.scene.add(this.ground.root); this.builtAt = q.level
+      this.weather(this.host)
     }
   }
 
@@ -259,11 +270,17 @@ export class View {
       const dist = 1 - z * 0.45
       this.camDist += (dist - this.camDist) * (snap ? 1 : 1 - Math.exp(-dt * 3))
       const sh = this.shake * this.shake * 0.5
-      cam.position.set(this.cam.x + (Math.random() - 0.5) * sh, 9.6 * this.camDist + 1.2 + (Math.random() - 0.5) * sh, this.cam.z + 19 * this.camDist + 2)
+      // Before the first whistle the camera comes down from high over the corner.
+      this.sweep = still ? 0 : Math.max(0, this.sweep - dt)
+      const sw = this.sweep * this.sweep * 0.4
+      cam.position.set(this.cam.x + (Math.random() - 0.5) * sh + sw * 12, 9.6 * this.camDist + 1.2 + (Math.random() - 0.5) * sh + sw * 7, this.cam.z + 19 * this.camDist + 2 + sw * 9)
       this.look.set(this.cam.x, 0.9, this.cam.z - 2.2)
       cam.lookAt(this.look)
     }
     this.ground.update(this.time, still ? this.excite * 0.3 : this.excite, dt)
+    this.night.update(this.time, dt, this.excite, this.cam.x, still)
+    // The lamps seem to flare when the place erupts.
+    this.renderer.toneMappingExposure = this.exposure * (1 + (still ? 0 : this.excite * 0.1))
     this.renderer.render(this.scene, cam)
   }
 
@@ -276,6 +293,7 @@ export class View {
   dispose() {
     this.clearPlayers()
     if (this.ground) this.ground.dispose()
+    if (this.night) this.night.dispose()
     for (const m of [this.marker, this.target, this.arrow, this.points, this.ball]) { m.geometry.dispose(); m.material.dispose() }
     this.shadows.dispose(); this.shadows.material.dispose(); this.long.dispose(); this.long.material.dispose(); this.flat.dispose(); this.shadowMap.dispose(); this.spark.dispose(); this.ballMap.dispose(); this.material.dispose()
     this.renderer.dispose()

@@ -9,6 +9,7 @@ import { newSeason, nextGame, finishGame, simulate, newCup, cupNext, cupFinish, 
 import { el } from './dom.js'
 import { CSS } from './style.js'
 import { seeded } from './data.js'
+import { nightOf, NIGHT_NAMES, GRIP } from './night.js'
 import { ensure, preview, report, review, chapter, OBJECTIVES } from './story.js'
 
 const newCareer = () => ({ games: 0, wins: 0, goals: 0, tackles: 0, clean: 0, bestMargin: 0, bestGoals: 0, streak: 0, bestStreak: 0, titles: 0, cups: 0, hardWins: 0, hatTricks: 0, longGoals: 0, lateGoals: 0, headers: 0, volleys: 0, curlers: 0, skills: 0, targets: 0, derbies: 0 })
@@ -178,7 +179,7 @@ async function create(ctx) {
     match = setup
     fiveTeam = ''
     const teams = [setup.home, setup.away].map((id, i) => ({ ...teamById(id), squad: squad(id, i === 0 ? save.boosts : null) }))
-    sim = new Sim({ teams, halfSec: setup.half * 60, tune: tune(), human: 0, decide: !!setup.decide, kick: setup.host === setup.home ? 0 : 1 })
+    sim = new Sim({ teams, halfSec: setup.half * 60, tune: tune(), human: 0, decide: !!setup.decide, kick: setup.host === setup.home ? 0 : 1, grip: GRIP[nightOf(teamById(setup.host))] })
     view.setMatch(teamById(setup.home), teamById(setup.away), teamById(setup.host))
     view.resize(ctx.view)
     hud.teams(sim.teams[0], sim.teams[1])
@@ -186,7 +187,8 @@ async function create(ctx) {
     sim.events.length = 0
     painted = ''; tape = []; replay = null; replayAt = 0; view.replay = 0; hud.replay(false)
     play()
-    hud.big(snap ? 'PLAY ON' : 'KICK OFF', teamById(setup.host).ground)
+    hud.big(snap ? 'PLAY ON' : 'KICK OFF', `${teamById(setup.host).ground} · ${NIGHT_NAMES[nightOf(teamById(setup.host))]}`)
+    view.sweep = snap ? 0 : 1.5
     say('kickoff', null, sim.teams[sim.side])
     sound.whistle()
   }
