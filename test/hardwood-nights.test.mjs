@@ -1,7 +1,7 @@
 // Hardwood Nights' rules and season, run without a browser.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Sim } from '../src/games/hardwood-nights/sim.js'
+import { Sim, tuning, rimDist } from '../src/games/hardwood-nights/sim.js'
 import { TEAMS, roster, seeded } from '../src/games/hardwood-nights/data.js'
 import { newSeason, nextGame, finishGame, schedule, standings } from '../src/games/hardwood-nights/season.js'
 
@@ -122,4 +122,211 @@ test('letting go of the stick on defence stops your player', () => {
     assert.ok(Math.hypot(p.x - from.x, p.z - from.z) < 0.6, `seed ${seed}: drifted ${Math.hypot(p.x - from.x, p.z - from.z).toFixed(1)} m`); tried++
   }
   assert.ok(tried > 8)
+})
+
+// ---- physics, reach and balance
+
+const HOLD = { x: 0, z: 0, turbo: false, shootDown: false, shootPressed: false, pass: false, passDown: false, move: false }
+
+/** Our point guard alone at a spot, taking a jump shot let go `at` of the way up the bar. Returns what happened. */
+function shootFrom(x, z, at, seed) {
+  // Small seeds start this generator off with small numbers, so spread them out.
+  const sim = open(seed * 104729 + 7), p = sim.controlled
+  for (const q of sim.court[1]) Object.assign(q, { x: -12, z: 6 })
+  for (const q of sim.court[0]) if (q !== p) Object.assign(q, { x: -11, z: -6 })
+  Object.assign(p, { x, z })
+  const seen = []
+  let frames = 0
+  sim.step(1 / 60, { ...HOLD, shootPressed: true, shootDown: true })
+  while (p.act === 'shoot' && !p.released && frames++ < 90) sim.step(1 / 60, { ...HOLD, shootDown: p.t < at * 0.75 })
+  let top = 0, speed = 0
+  for (let i = 0; i < 240 && !seen.some(e => ['score', 'grab', 'oob'].includes(e.type)); i++) {
+    sim.step(1 / 60, HOLD)
+    const b = sim.ball
+    assert.ok(Number.isFinite(b.x + b.y + b.z), 'the ball is somewhere')
+    assert.ok(b.y > 0.05, `the ball stays above the floor (${b.y.toFixed(2)})`)
+    if (b.state === 'loose') { top = Math.max(top, b.y); speed = Math.max(speed, Math.hypot(b.vx, b.vz)) }
+    seen.push(...sim.events.splice(0))
+  }
+  return { sim, p, seen, types: seen.map(e => e.type), top, speed }
+}
+
+test('a perfect release goes in far more often than a poor one, and a wild one hits nothing', () => {
+  let green = 0, poor = 0, air = 0, wild = 0
+  for (let seed = 1; seed <= 60; seed++) {
+    if (shootFrom(6, 0, 0.72, seed).types.includes('score')) green++
+    if (shootFrom(6, 0, 0.5, seed).types.includes('score')) poor++
+    const w = shootFrom(6, 0, 0.33, seed)
+    if (w.types.includes('score')) wild++
+    if (w.types.includes('airball')) air++
+  }
+  assert.ok(green > 40, `perfect releases made ${green} of 60`)
+  assert.ok(poor < green - 15, `poor releases made ${poor} of 60`)
+  assert.equal(wild, 0, 'a release that early never scores')
+  assert.equal(air, 60, 'and is called an airball')
+})
+
+test('a miss comes off the rim no faster than a real one, and never through the floor or stuck', () => {
+  let misses = 0
+  for (let seed = 1; seed <= 80; seed++) {
+    const r = shootFrom(5 + (seed % 3), (seed % 5) - 2, 0.5, seed)
+    if (r.types.includes('score')) continue
+    misses++
+    assert.ok(r.types.includes('grab') || r.types.includes('oob'), `seed ${seed}: the rebound is won or goes out (${r.types.join(' ')})`)
+    assert.ok(r.top < 5.6, `seed ${seed}: bounced to ${r.top.toFixed(1)} m`)
+    assert.ok(r.speed < 6, `seed ${seed}: came off at ${r.speed.toFixed(1)} m/s`)
+  }
+  assert.ok(misses > 20)
+})
+
+test('every basket goes through the hoop, off the glass or off the iron on the way', () => {
+  const sim = new Sim({ teams: [team(4), team(6)], quarterSec: 180, human: null, random: seeded(21) })
+  let scores = 0, glass = 0, rattle = 0
+  for (let i = 0; i < 200000 && sim.phase !== 'over'; i++) {
+    sim.step(1 / 60)
+    if (sim.phase === 'break') sim.nextQuarter()
+    for (const e of sim.events.splice(0)) {
+      if (e.type === 'glass') glass++
+      if (e.type !== 'score') continue
+      scores++
+      if (e.rattle) rattle++
+      const b = sim.ball, d = Math.hypot(Math.abs(b.x) - 12.42, b.z)
+      assert.ok(d < 0.05, `scored ${d.toFixed(2)} m from the middle of the rim`)
+    }
+  }
+  assert.ok(scores > 30 && glass > 0 && rattle > 0, `${scores} baskets, ${glass} off the glass, ${rattle} off the iron`)
+})
+
+test('three in a row makes a shooter hot, and a miss cools them', () => {
+  const made = shootFrom(4.5, 0, 0.72, 3)
+  assert.ok(made.types.includes('score'))
+  assert.equal(made.p.streak, 1)
+  const sim = open(5), p = sim.controlled
+  const cold = sim.greenFor(p)
+  p.streak = 3
+  assert.ok(sim.greenFor(p) > cold * 1.2, 'the green window is wider when hot')
+  let missed = null
+  for (let seed = 1; seed < 40 && !missed; seed++) { const r = shootFrom(7.5, 0, 0.45, seed); r.p.streak = 3; if (r.types.includes('miss')) missed = r }
+  // The streak is counted when the shot lands, so replay one that missed with a hot hand.
+  const again = open(7), q = again.controlled
+  q.streak = 3
+  for (const d of again.court[1]) Object.assign(d, { x: -12, z: 6 })
+  Object.assign(q, { x: 5, z: 0 })
+  again.launch(q, 0, { perfect: false, contest: 0, foulRisk: 0 })
+  for (let i = 0; i < 120; i++) again.step(1 / 60, HOLD)
+  assert.equal(q.streak, 0)
+})
+
+test('a set screen holds up the defender, then the screener rolls to the rim', () => {
+  let set = 0, freed = 0
+  for (let seed = 1; seed <= 12; seed++) {
+    const sim = new Sim({ teams: [team(0), team(1)], quarterSec: 120, human: null, random: seeded(seed) })
+    let before = null
+    for (let i = 0; i < 6000; i++) {
+      sim.step(1 / 60)
+      sim.events.length = 0
+      const k = sim.pick
+      for (const p of sim.onCourt()) assert.ok(!p.screen || (k && k.s === p), 'nobody is left standing as a screen once the play is over')
+      if (k && k.stage === 'set' && !before) { before = k; set++ }
+      if (before && !sim.pick) {
+        if (before.s.ai.cut > 0) freed++
+        break
+      }
+    }
+  }
+  assert.ok(set >= 8, `${set} of 12 games saw a screen set`)
+  assert.ok(freed >= 4, `the screener rolled in ${freed}`)
+})
+
+test('nobody gets stuck: every player keeps moving through whole games and stays on the floor', () => {
+  for (const seed of [3, 8]) {
+    const sim = new Sim({ teams: [team(seed % 8), team((seed + 3) % 8)], quarterSec: 120, human: null, random: seeded(seed) })
+    const far = new Map(), cells = new Set()
+    let quiet = 0
+    for (let i = 0; i < 200000 && sim.phase !== 'over'; i++) {
+      sim.step(1 / 60)
+      if (sim.phase === 'break') sim.nextQuarter()
+      const live = sim.phase === 'live'
+      // No ball lies loose for long, and nobody holds it past the shot clock.
+      quiet = live && sim.ball.state === 'loose' ? quiet + 1 : 0
+      assert.ok(quiet < 60 * 8, 'a loose ball is picked up')
+      for (const p of sim.onCourt()) {
+        assert.ok(Number.isFinite(p.x + p.z + p.y + p.vx + p.vz), 'positions stay real numbers')
+        assert.ok(Math.abs(p.x) <= 13.81 && Math.abs(p.z) <= 7.31 && p.y >= 0 && p.y < 2, `players stay on the floor (${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)}, ${p.act})`)
+        assert.ok(Math.hypot(p.vx, p.vz) < 9.5, `nobody runs at ${Math.hypot(p.vx, p.vz).toFixed(1)} m/s`)
+        const f = far.get(p) || { x: p.x, z: p.z, d: 0 }
+        f.d += Math.hypot(p.x - f.x, p.z - f.z); f.x = p.x; f.z = p.z
+        far.set(p, f)
+        cells.add(`${Math.round(p.x / 2)},${Math.round(p.z / 2)}`)
+      }
+      sim.events.length = 0
+    }
+    assert.equal(sim.phase, 'over')
+    for (const [p, f] of far) if (p.stats.sec > 60) assert.ok(f.d / p.stats.sec > 0.8, `${p.def.last} covered ${f.d.toFixed(0)} m in ${p.stats.sec.toFixed(0)} s`)
+    // Every part of the court gets used: 15 by 8 squares of two metres.
+    assert.ok(cells.size > 85, `${cells.size} squares of the floor were visited`)
+  }
+})
+
+test('balance: neither end of the floor is favoured and no team runs away with the league', () => {
+  const wins = Array(8).fill(0), played = Array(8).fill(0)
+  let home = 0, total = 0, n = 0
+  // Every team hosts every other once.
+  for (let a = 0; a < 8; a++) for (let b = 0; b < 8; b++) {
+    if (a === b) continue
+    const sim = new Sim({ teams: [team(a), team(b)], quarterSec: 120, human: null, random: seeded((a * 8 + b) * 104729 + 977) })
+    play(sim)
+    const w = sim.score[0] > sim.score[1] ? a : b
+    wins[w]++; played[a]++; played[b]++; n++
+    if (w === a) home++
+    total += sim.score[0] + sim.score[1]
+  }
+  assert.ok(home / n > 0.36 && home / n < 0.64, `the left-to-right side won ${home} of ${n}`)
+  assert.ok(total / n > 55 && total / n < 105, `${(total / n).toFixed(0)} points a game`)
+  // Teams are rated differently on purpose, but the best must be beatable and the worst must win sometimes.
+  wins.forEach((w, i) => assert.ok(w / played[i] > 0.14 && w / played[i] < 0.86, `${TEAMS[i].name} won ${w} of ${played[i]}`))
+})
+
+/** Someone new to the game: runs at the basket, shoots when nobody is near with shaky timing, never defends on purpose. */
+function clumsy(a, b, seed, difficulty) {
+  const r = seeded(seed * 7 + 1)
+  const sim = new Sim({ teams: [team(a), team(b)], quarterSec: 120, human: 0, tune: tuning(difficulty), random: seeded(seed) })
+  let until = 0, wait = 0
+  const aim = () => { until = 0.72 * 0.75 + (r() - 0.5) * 0.1 }
+  for (let i = 0; i < 200000 && sim.phase !== 'over'; i++) {
+    const p = sim.controlled, input = { ...HOLD }
+    if (sim.phase === 'ft' && sim.ft.p.team === 0) {
+      if (sim.ft.stage === 'set') { input.shootPressed = input.shootDown = true; aim() } else if (sim.ft.stage === 'aim') input.shootDown = sim.ft.t < until
+    } else if (p && sim.ball.holder === p && sim.phase === 'live') {
+      const far = rimDist(p, 0)
+      if (p.act === 'shoot' && !p.released) input.shootDown = p.t < until
+      else {
+        input.x = 1; input.z = -Math.sign(p.z) * Math.min(1, Math.abs(p.z) / 3); input.turbo = far > 9
+        wait -= 1 / 60
+        const guarded = sim.contest(p)
+        if (far < 3.4) { input.shootPressed = input.shootDown = true; until = 9 }
+        else if ((far < 7.6 && guarded < 0.35 && r() < 0.05) || sim.shotClock < 3) { input.shootPressed = input.shootDown = true; aim() }
+        else if (guarded > 0.6 && wait <= 0 && r() < 0.04) { input.pass = true; wait = 1 }
+      }
+    }
+    sim.step(1 / 60, input)
+    if (sim.phase === 'break') sim.nextQuarter()
+    sim.events.length = 0
+  }
+  return sim
+}
+
+test('easy start: a clumsy newcomer wins more often than not on Fun, and Brutal is far harder', () => {
+  let fun = 0, margin = 0, brutal = 0
+  const games = 24
+  for (let g = 0; g < games; g++) {
+    const s = clumsy(g % 8, (g + 3) % 8, g * 7919 + 31, 0)
+    if (s.score[0] > s.score[1]) fun++
+    margin += s.score[0] - s.score[1]
+    assert.ok(s.score[0] >= 14, `the newcomer scored ${s.score[0]}`)
+  }
+  for (let g = 0; g < 8; g++) { const s = clumsy(g % 8, (g + 3) % 8, g * 7919 + 31, 1); if (s.score[0] > s.score[1]) brutal++ }
+  assert.ok(fun >= games * 0.55, `won ${fun} of ${games} on Fun`)
+  assert.ok(margin > 0, `average margin ${(margin / games).toFixed(1)}`)
+  assert.ok(brutal <= 2, `won ${brutal} of 8 on Brutal`)
 })

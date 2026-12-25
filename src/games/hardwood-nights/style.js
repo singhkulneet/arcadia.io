@@ -26,7 +26,9 @@ export const CSS = `
 .hn-meter i{position:absolute;inset:0;background:#fff;transform-origin:bottom;opacity:.92}
 .hn-meter i.green{background:#3dff72}
 .hn-meter u{position:absolute;left:0;right:0;background:rgba(61,255,114,.75);z-index:1;mix-blend-mode:multiply}
-.hn-verdict{position:absolute;left:0;top:0;font-size:16px;font-style:italic;white-space:nowrap}
+.hn-verdict{position:absolute;left:0;top:0;font-size:16px;line-height:1.15;font-style:italic;white-space:pre;text-shadow:0 1px 3px #000}
+.hn-tag em{display:inline-block;margin-left:5px;padding:0 4px;border-radius:3px;background:linear-gradient(#ffd23f,#ff5a1f);color:#2a0d00;font-style:normal;font-weight:800;font-size:9px;vertical-align:1px}
+.hn-tag em[hidden]{display:none}
 .hn-verdict.green{color:#3dff72}.hn-verdict.early,.hn-verdict.late{color:#ffb14a}
 .hn-screen{position:absolute;inset:0;display:flex;flex-direction:column;gap:9px;box-sizing:border-box;overflow-y:auto;pointer-events:auto;touch-action:pan-y;-webkit-overflow-scrolling:touch;
   padding:calc(12px + var(--st,0px)) calc(70px + var(--sr,0px)) calc(24px + var(--sb,0px)) calc(18px + var(--sl,0px));background:rgba(8,10,22,.9)}

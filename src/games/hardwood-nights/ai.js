@@ -78,6 +78,9 @@ function handler(sim, p, dt) {
     }
   }
   if (back) return goTo(p, d * 4.5, clamp(p.z * 0.6, -4, 4), sim.court[1 - p.team].every(q => q.x * d < p.x * d))
+  // Come off the screen shoulder to shoulder, then turn the corner.
+  const k = sim.pick
+  if (k && k.h === p && k.stage === 'set' && p.x * d < k.s.x * d + 0.4) { ai.drive = 1.1; return goTo(p, k.s.x + d * 0.6, k.s.z + k.side * 1.0, true, 0.3) }
   if (ai.drive > 0) {
     ai.drive -= dt
     // Bend round whoever is in the way.
@@ -143,6 +146,39 @@ function defend(sim, p, man, dt) {
   if (onBall && dist(p, man) < 1.25 && sim.random() < dt * 0.2 * steals * (p.def.stl / 70)) sim.steal(p)
 }
 
+/** Pick and roll: a big comes up to screen the ball handler's defender, holds, then rolls to the rim. */
+function pickAndRoll(sim, dt) {
+  const b = sim.ball, h = b.holder
+  let k = sim.pick
+  const stop = wait => { if (sim.pick) sim.pick.s.screen = false; sim.pick = null; sim.pickAt = sim.time + wait }
+  if (k && (sim.phase !== 'live' || b.state !== 'held' || h !== k.h || !sim.court[h.team].includes(k.s) || !sim.court[1 - h.team].includes(k.q) || sim.time > k.until || k.s.act || ['shoot', 'layup', 'dunk'].includes(h.act))) { stop(7); k = null }
+  if (sim.phase !== 'live' || b.state !== 'held') return
+  const d = dirOf(h.team)
+  if (!k) {
+    if (sim.time < sim.pickAt) return
+    const dr = rimDist(h, h.team), q = sim.nearest(1 - h.team, h)
+    if (h.x * d < 2.5 || dr < 5.4 || dr > 9.6 || dist(h, q) > 2.4 || sim.time - (h.gotAt || 0) < 1.2 || sim.shotClock < 8 || h.act) return
+    const five = sim.court[h.team]
+    const s = [five[4], five[3]].filter(p => p !== h && !p.act && p.y === 0).sort((a, c) => dist(a, h) - dist(c, h))[0]
+    if (!s || dist(s, h) > 9 || sim.random() < 0.4) { sim.pickAt = sim.time + 2.5; return }
+    // Screen on the side with more floor to turn into.
+    const side = Math.abs(h.z) > 1.2 ? -Math.sign(h.z) : sim.random() < 0.5 ? -1 : 1
+    k = sim.pick = { h, s, q, side, stage: 'come', until: sim.time + 5, held: 0 }
+    sim.emit('screen', { p: s, on: q })
+  }
+  const s = k.s
+  if (k.stage === 'come') {
+    const x = k.q.x - d * 0.05, z = k.q.z + k.side * 0.9
+    goTo(s, x, z, true, 0.3)
+    if (Math.hypot(s.x - x, s.z - z) < 0.5) { k.stage = 'set'; s.screen = true }
+  } else {
+    s.want = { x: 0, z: 0 }
+    k.held += dt
+    // Roll once the handler has turned the corner, or the screen has stood long enough.
+    if (k.held > 1.6 || rimDist(h, h.team) < rimDist(s, s.team) - 0.5 || dist(h, s) > 3.6) { s.ai.cut = 1.6; s.ai.until = null; stop(9 + sim.random() * 8) }
+  }
+}
+
 /** Who guards whom: by position, so the matchups stay sensible through substitutions. */
 export const manFor = (sim, p) => sim.court[1 - p.team][sim.court[p.team].indexOf(p)]
 
@@ -160,8 +196,10 @@ export function step(sim, dt) {
     }
     for (let team = 0; team < 2; team++) chasers.push(...sim.court[team].slice().sort((a, c) => dist(a, land) - dist(c, land)).slice(0, 3))
   }
+  pickAndRoll(sim, dt)
   for (const p of all) {
     if (p === sim.controlled && sim.phase === 'live' && (sim.hands > 0 || b.holder === p)) continue
+    if (sim.pick && sim.pick.s === p) continue
     if (sim.phase === 'dead') {
       const d = dirOf(sim.possession), slot = sim.court[p.team].indexOf(p)
       if (p === sim.spot.p) goTo(p, sim.spot.x, sim.spot.z, true)

@@ -12,7 +12,7 @@ export function createHud(root) {
   const bug = el('div.hn-bug', home.node, el('div.hn-clock', q, clock, shot), away.node)
   const tick = el('div.hn-tick'), call = el('div.hn-call'), hint = el('div.hn-hint')
   const fill = el('i'), zone = el('u'), meter = el('div.hn-meter', zone, fill), verdict = el('div.hn-verdict')
-  const who = el('b'), stamina = el('i'), tag = el('div.hn-tag', who, el('span', stamina))
+  const who = el('b'), stamina = el('i'), hot = el('em', 'HOT'), tag = el('div.hn-tag', who, hot, el('span', stamina))
   box.append(bug, tick, call, hint, tag, meter, verdict)
   root.append(box)
   let shown = {}, tickT = 0, callT = 0
@@ -44,6 +44,7 @@ export function createHud(root) {
       tag.hidden = !p || !playing
       if (p && playing) {
         set(who, 'who', `${p.def.num} ${p.def.last}`)
+        hot.hidden = !(p.streak >= 3)
         const at = view.project(p.x, p.def.height + p.y + 0.95, p.z, viewport)
         tag.style.transform = `translate(${at.x}px, ${at.y}px) translate(-50%, -100%)`
         stamina.style.transform = `scaleX(${p.stamina})`
@@ -57,8 +58,8 @@ export function createHud(root) {
         fill.style.transform = `scaleY(${m.v})`
         zone.style.bottom = `${(m.at - m.green) * 100}%`; zone.style.height = `${m.green * 200}%`
         fill.className = m.result === 'green' ? 'green' : ''
-        const word = m.result === 'green' ? 'PERFECT' : m.result === 'early' ? 'Early' : m.result === 'late' ? 'Late' : ''
-        set(verdict, 'v', word)
+        // How the release was, and how well it was guarded.
+        set(verdict, 'v', m.result ? `${m.word || ''}${m.cover ? '\n' + m.cover : ''}` : '')
         verdict.style.transform = `translate(${at.x + 40}px, ${at.y - 78}px)`
         verdict.className = 'hn-verdict ' + (m.result || '')
       }

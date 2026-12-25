@@ -20,7 +20,7 @@ export function isThree(p, team) {
 
 // Everything difficulty changes, as Fun, Hard and Brutal. The shell can blend between the rows.
 export const TUNING = [
-  { cpuShot: 0.8, youShot: 1.2, green: 0.085, react: 0.55, cpuSpeed: 0.91, cpuSteal: 0.35, cpuBlock: 0.45, youSteal: 1.5, cpuTiming: 0.16 },
+  { cpuShot: 0.76, youShot: 1.22, green: 0.085, react: 0.6, cpuSpeed: 0.91, cpuSteal: 0.35, cpuBlock: 0.45, youSteal: 1.5, cpuTiming: 0.16 },
   { cpuShot: 0.97, youShot: 1.03, green: 0.055, react: 0.32, cpuSpeed: 0.99, cpuSteal: 1, cpuBlock: 1, youSteal: 1.05, cpuTiming: 0.1 },
   { cpuShot: 1.12, youShot: 0.95, green: 0.035, react: 0.14, cpuSpeed: 1.04, cpuSteal: 1.7, cpuBlock: 1.45, youSteal: 0.85, cpuTiming: 0.05 },
 ]
@@ -36,11 +36,14 @@ export const IDLE = { x: 0, z: 0, turbo: false, shootDown: false, shootPressed: 
 const makePlayer = (def, team) => ({
   def, team, x: 0, z: 0, y: 0, vx: 0, vz: 0, vy: 0, face: dirOf(team) > 0 ? 0 : Math.PI,
   act: null, t: 0, dur: 0, cool: 0, hand: 1, style: '', stamina: 1, fouls: 0, out: false, ai: {},
-  stats: { pts: 0, reb: 0, ast: 0, stl: 0, blk: 0, tov: 0, fgm: 0, fga: 0, tpm: 0, tpa: 0, ftm: 0, fta: 0, sec: 0 },
+  streak: 0, stats: { pts: 0, reb: 0, ast: 0, stl: 0, blk: 0, tov: 0, fgm: 0, fga: 0, tpm: 0, tpa: 0, ftm: 0, fta: 0, sec: 0 },
 })
 
-/** Seconds a player stands where you left them before they help out by themselves. */
-const HANDS_ON = 4
+// Three makes in a row and a shooter is hot: a wider green window and a little more on every shot, until a miss.
+export const HOT_AT = 3
+/** How a release reads back to the shooter. */
+export const timingWord = (off, early) => off < 0.06 ? `Slightly ${early ? 'early' : 'late'}` : off < 0.16 ? (early ? 'Early' : 'Late') : `Very ${early ? 'early' : 'late'}`
+export const coverWord = c => c < 0.12 ? 'Wide open' : c < 0.38 ? 'Open' : c < 0.72 ? 'Contested' : 'Smothered'
 
 export class Sim {
   /** teams: [{ id, name, roster }], home first. human: the team a person controls, or null. */
@@ -63,6 +66,8 @@ export class Sim {
     this.passHeld = 0
     this.run = [0, 0]
     this.wantSubs = []
+    this.pick = null       // a screen being set for the ball handler: see ai.js
+    this.pickAt = 0
     this.tipoff()
   }
 
@@ -72,7 +77,7 @@ export class Sim {
   onCourt() { return this.court[0].concat(this.court[1]) }
 
   // ---- stoppages
-  setSpot(p, x, z) { Object.assign(p, { x, z, y: 0, vx: 0, vz: 0, vy: 0, act: null, t: 0, handsUp: false, run: null }) }
+  setSpot(p, x, z) { Object.assign(p, { x, z, y: 0, vx: 0, vz: 0, vy: 0, act: null, t: 0, handsUp: false, run: null, screen: false }) }
 
   tipoff() {
     const spots = [[-0.7, 0.0], [-3, -3], [-3, 3], [-1.6, -1.6], [-6, 0]]
@@ -104,8 +109,10 @@ export class Sim {
     const b = this.ball, was = this.possession
     Object.assign(b, { state: 'held', holder: p, vx: 0, vy: 0, vz: 0 })
     this.possession = p.team
-    if (was !== p.team) { this.shotClock = SHOT_CLOCK; this.assistBy = null; for (const q of this.onCourt()) q.ai = {} }
+    // On a change of possession the computer runs your player back until you take the stick again.
+    if (was !== p.team) { this.shotClock = SHOT_CLOCK; this.assistBy = null; this.hands = 0; for (const q of this.onCourt()) q.ai = {} }
     p.ai.held = 0
+    p.gotAt = this.time
     p.ai.think = 0.25 + this.random() * 0.3
     if (p.team === this.human) this.control(p)
     else if (this.human != null && (was === this.human || how === 'rebound')) this.control(this.nearest(this.human, p))
@@ -283,8 +290,8 @@ export class Sim {
     const p = this.controlled, b = this.ball
     if (!p || !this.court[this.human].includes(p)) return this.control(this.nearest(this.human, b))
     const has = b.holder === p && b.state === 'held'
-    // Letting go of the stick stops your player. Leave it alone for a while off the ball and they guard and chase like the others.
-    this.hands = Math.hypot(input.x, input.z) > 0.2 ? HANDS_ON : Math.max(0, (this.hands || 0) - dt)
+    // Letting go of the stick stops your player. Once you have steered them they are yours until you switch or the ball moves on.
+    if (Math.hypot(input.x, input.z) > 0.2) this.hands = 1
     if (has || this.hands > 0) p.want = { x: input.x, z: input.z, turbo: input.turbo }
     if (p.act === 'shoot' && has && !p.released) {
       // A quick tap is a pump fake; holding and letting go shoots.
@@ -330,7 +337,7 @@ export class Sim {
 
   switchPlayer(input) {
     const q = this.switchTarget(input)
-    if (q) { this.control(q); this.emit('switch', { p: q }) }
+    if (q) { this.control(q); this.choseAt = this.time; this.emit('switch', { p: q }) }
   }
 
   passTarget(p, input) {
@@ -420,7 +427,7 @@ export class Sim {
 
   greenFor(p) {
     const skill = isThree(p, p.team) ? p.def.thr : p.def.mid
-    return this.tune.green * (0.6 + skill / 140) * (1 - Math.min(0.4, this.contest(p) * 0.4))
+    return this.tune.green * (0.6 + skill / 140) * (1 - Math.min(0.4, this.contest(p) * 0.4)) * (p.streak >= HOT_AT ? 1.25 : 1)
   }
 
   /** 0 when nobody is near, 1 with a hand in the shooter's face. */
@@ -458,16 +465,18 @@ export class Sim {
     const contest = this.contest(p)
     const side = p.team === this.human ? this.tune.youShot : this.human == null ? 1 : this.tune.cpuShot
     const fade = p.style === 'fade'
-    let k = this.odds(p) * side * (1 - contest * (fade ? 0.36 : 0.52)) * (fade ? 0.93 : 1 - Math.min(0.18, (p.moving || 0) * 0.04))
+    let k = (this.odds(p) + (p.streak >= HOT_AT ? 0.04 : 0)) * side * (1 - contest * (fade ? 0.36 : 0.52)) * (fade ? 0.93 : 1 - Math.min(0.18, (p.moving || 0) * 0.04))
     const perfect = off <= green
     if (perfect) k = Math.min(0.97, k * 1.55 + 0.12 * (1 - contest))
     else k *= clamp(1.12 - (off - green) * 2.6, 0.2, 1.05)
-    if (this.meter && p === this.controlled) Object.assign(this.meter, { result: perfect ? 'green' : timing < 0 ? 'early' : 'late', shown: 1 })
-    this.launch(p, k, { perfect, contest, foulRisk: contest > 0.55 ? 0.09 * contest : 0 })
+    if (this.meter && p === this.controlled) Object.assign(this.meter, { result: perfect ? 'green' : timing < 0 ? 'early' : 'late', shown: 1.25, word: perfect ? 'PERFECT' : timingWord(off - green, timing < 0), cover: coverWord(contest) })
+    // Let go far too soon or far too late and it doesn't reach the rim at all.
+    const air = p === this.controlled && !perfect && off - green > 0.22 && rimDist(p, p.team) > 3.5
+    this.launch(p, air ? 0 : k, { perfect, contest, foulRisk: contest > 0.55 ? 0.09 * contest : 0, air })
   }
 
   /** Sends the ball at the rim. A blocker or a foul can still change what happens. */
-  launch(p, k, { perfect, contest, foulRisk, kind = 'jump' }) {
+  launch(p, k, { perfect, contest, foulRisk, kind = 'jump', air = false }) {
     const b = this.ball, rim = rimOf(p.team), team = p.team
     const points = kind === 'jump' && isThree(p, team) ? 3 : 2
     const from = { x: p.x + Math.cos(p.face) * 0.28, y: p.def.height + p.y + 0.35, z: p.z + Math.sin(p.face) * 0.28 }
@@ -497,15 +506,33 @@ export class Sim {
     const make = this.random() < k
     const d = Math.hypot(rim.x - from.x, rim.z - from.z)
     let tx = rim.x, ty = COURT.rimY + 0.02, tz = rim.z
-    if (!make) {
+    const dir = dirOf(team)
+    // Where on the iron a miss lands decides which way it comes off. `legs` are touches on the way: glass, or a bounce on the rim.
+    let hit = null
+    const legs = []
+    if (air && !make) {
+      // Short and wide of everything.
+      const back = 0.55 + this.random() * 0.5, l = d || 1
+      tx = rim.x + (from.x - rim.x) / l * back; tz = rim.z + (from.z - rim.z) / l * back + (this.random() - 0.5) * 0.5; ty = COURT.rimY - 0.55
+    } else if (!make) {
       const a = this.random() * Math.PI * 2, r = COURT.rimR * (0.95 + this.random() * 0.5)
       tx += Math.cos(a) * r; tz += Math.sin(a) * r; ty += 0.05
+      hit = { a, d }
+    } else if (kind === 'layup' && p.style !== 'floater' && Math.abs(from.x - rim.x) > 0.2) {
+      // Off the glass and in.
+      legs.push({ x: rim.x, y: ty, z: rim.z, T: 0.17 })
+      tx = rim.x + dir * 0.36; ty = COURT.rimY + 0.42; tz = clamp(from.z * 0.35, -0.3, 0.3)
+    } else if (kind === 'jump' && !perfect && this.random() < 0.24) {
+      // In off the iron: one bounce on the rim before it drops.
+      const a = this.random() * Math.PI * 2
+      legs.push({ x: rim.x, y: ty, z: rim.z, T: 0.34, sound: true })
+      tx += Math.cos(a) * COURT.rimR * 0.85; tz += Math.sin(a) * COURT.rimR * 0.85; ty += 0.04
     }
-    const T = kind === 'jump' ? 0.62 + d * 0.062 : kind === 'dunk' ? 0.08 : p.style === 'floater' ? 0.72 : 0.34
+    const T = (kind === 'jump' ? 0.62 + d * 0.062 : kind === 'dunk' ? 0.08 : p.style === 'floater' ? 0.72 : 0.34) - (legs.length && kind === 'layup' ? 0.12 : 0)
     Object.assign(b, from, {
       state: 'shot', holder: null, T, age: 0, make, points, kind, perfect, shooter: p, fouled, assist: this.assistBy && this.assistBy !== p && this.assistBy.team === team && this.time - this.assistAt < 4 ? this.assistBy : null,
       vx: (tx - from.x) / T, vz: (tz - from.z) / T, vy: (ty - from.y + 0.5 * G * T * T) / T,
-      tx, ty, tz, buzzer: this.clock <= 0.6, last: p,
+      tx, ty, tz, buzzer: this.clock <= 0.6, last: p, hit, legs, air: air && !make, rattled: false,
     })
     p.stats.fga++; if (points === 3) p.stats.tpa++
     this.emit('shot', { p, make, points, kind, perfect })
@@ -552,7 +579,8 @@ export class Sim {
     if (!tip) { this.begin(from, 'pass', 0.3); from.style = kind; from.face = Math.atan2(to.z - from.z, to.x - from.x); this.emit('pass', { p: from }) }
     if (to.team === this.human) this.control(to)
     // Stay with the ball on defence: if your player is nowhere near the catch, take the one who is.
-    else if (!tip && this.human != null && dist(this.controlled, to) > 5) this.control(this.nearest(this.human, to))
+    // Not while you are steering, and not just after you picked a player yourself: then the choice is yours.
+    else if (!tip && this.human != null && !this.hands && this.time - (this.choseAt || -9) > 3 && dist(this.controlled, to) > 5) this.control(this.nearest(this.human, to))
     to.ai.expect = true
   }
 
@@ -685,7 +713,7 @@ export class Sim {
         const off = Math.abs(clamp(f.t / 0.75, 0, 1) - 0.72)
         const perfect = off <= this.meter.green
         k = perfect ? 0.98 : clamp(skill + 0.15 - (off - this.meter.green) * 2.2, 0.15, 0.93)
-        Object.assign(this.meter, { result: perfect ? 'green' : f.t / 0.75 < 0.72 ? 'early' : 'late', shown: 1 })
+        Object.assign(this.meter, { result: perfect ? 'green' : f.t / 0.75 < 0.72 ? 'early' : 'late', shown: 1, word: perfect ? 'PERFECT' : timingWord(off - this.meter.green, f.t / 0.75 < 0.72), cover: '' })
       }
       const make = this.random() < k, rim = rimOf(p.team)
       const from = { x: p.x + Math.cos(p.face) * 0.25, y: p.def.height + 0.4, z: p.z }
@@ -710,11 +738,24 @@ export class Sim {
     }
   }
 
-  bounceOff(team) {
-    const b = this.ball, rim = rimOf(team)
-    const a = (this.random() - 0.5) * 2.6 + (dirOf(team) > 0 ? Math.PI : 0)
-    const v = 1.2 + this.random() * 2.6
-    Object.assign(b, { x: rim.x, y: COURT.rimY + 0.12, z: rim.z, state: 'loose', holder: null, vx: Math.cos(a) * v, vz: Math.sin(a) * v, vy: 2 + this.random() * 1.8, lock: 0.3, live: true })
+  /** A miss comes off the rim. `hit` is where on the iron it landed and from how far; without it (a free throw) it just drops out. */
+  bounceOff(team, hit) {
+    const b = this.ball, rim = rimOf(team), dir = dirOf(team)
+    // Away from the middle of the hoop where it struck, and always back towards the floor rather than out of bounds.
+    let a = (this.random() - 0.5) * 2.6 + (dir > 0 ? Math.PI : 0), v = 1.2 + this.random() * 2.6, x = rim.x, z = rim.z
+    if (hit) {
+      let ox = Math.cos(hit.a), oz = Math.sin(hit.a)
+      x += ox * COURT.rimR; z += oz * COURT.rimR
+      // The back of the rim and the glass behind it send it out long; the front drops it short.
+      const back = ox * dir > 0
+      if (back) ox = -ox * 0.8
+      ox -= dir * 0.55
+      oz += (this.random() - 0.5) * 0.7
+      a = Math.atan2(oz, ox)
+      // Long shots make long rebounds.
+      v = 0.9 + hit.d * 0.24 * (back ? 1.15 : 0.7) + this.random() * 1.3
+    }
+    Object.assign(b, { x, y: COURT.rimY + 0.12, z, state: 'loose', holder: null, vx: Math.cos(a) * v, vz: Math.sin(a) * v, vy: 1.8 + this.random() * 1.9, lock: 0.3, live: true })
     this.emit('rim', { speed: v + 2 })
   }
 
@@ -766,7 +807,9 @@ export class Sim {
     p.stamina = clamp(p.stamina + dt * (turbo ? -0.075 : speed > 3 ? -0.0035 : 0.022), 0, 1)
     if (!p.act) {
       let aim = null
-      if (speed > (p.ai.guard ? 5 : 1.4)) aim = Math.atan2(p.vz, p.vx)
+      // A defender slides facing the ball; only a flat-out sprint turns them away from it.
+      const guarding = p.ai.guard || (p === this.controlled && this.possession !== p.team && this.ball.state === 'held' && !want.turbo)
+      if (speed > (guarding ? 5 : 1.4)) aim = Math.atan2(p.vz, p.vx)
       else if (has) { const r = rimOf(p.team); aim = Math.atan2(r.z - p.z, r.x - p.x) }
       else aim = Math.atan2(this.ball.z - p.z, this.ball.x - p.x)
       let d = aim - p.face; d = Math.atan2(Math.sin(d), Math.cos(d))
@@ -797,11 +840,17 @@ export class Sim {
       const a = all[i], b = all[j]
       if (a.act === 'dunk' || a.act === 'layup' || b.act === 'dunk' || b.act === 'layup') continue
       const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz)
-      if (d >= 0.62 || d === 0) continue
-      const push = (0.62 - d) / 2 / d
+      // A set screen is a wall for the other side: wider than a body, and it doesn't give.
+      const wall = a.team !== b.team && (a.screen || b.screen)
+      const size = wall ? 0.86 : 0.62
+      if (d >= size || d === 0) continue
+      const push = (size - d) / 2 / d
       // The ball handler is harder to shove, so a defender can't bulldoze them out of position.
-      const wa = this.ball.holder === a ? 0.5 : 1, wb = this.ball.holder === b ? 0.5 : 1
+      let wa = this.ball.holder === a ? 0.5 : 1, wb = this.ball.holder === b ? 0.5 : 1
+      if (wall) { wa = a.screen ? 0 : 2; wb = b.screen ? 0 : 2 }
       a.x -= dx * push * wa; a.z -= dz * push * wa; b.x += dx * push * wb; b.z += dz * push * wb
+      // A shove never puts anyone through the edge of the floor.
+      for (const p of [a, b]) { p.x = clamp(p.x, -13.8, 13.8); p.z = clamp(p.z, -7.3, 7.3) }
     }
   }
 
@@ -945,22 +994,38 @@ export class Sim {
     const b = this.ball, p = b.shooter
     b.age += dt
     if (b.age < b.T) return
+    if (b.legs && b.legs.length) {
+      // A touch on the way in: start the next stretch from exactly where this one was aimed.
+      const leg = b.legs.shift()
+      Object.assign(b, { x: b.tx, y: b.ty, z: b.tz, age: 0, T: leg.T, tx: leg.x, ty: leg.y, tz: leg.z })
+      b.vx = (leg.x - b.x) / leg.T; b.vz = (leg.z - b.z) / leg.T; b.vy = (leg.y - b.y + 0.5 * G * leg.T * leg.T) / leg.T
+      if (leg.sound) b.rattled = true
+      this.emit(leg.sound ? 'rim' : 'glass', { speed: 2.5 })
+      return
+    }
     b.shooterTeam = p.team
+    if (!b.make && !b.fouled) p.streak = 0
     if (b.make) {
       this.addPoints(p, b.points); p.stats.fgm++
+      p.streak++
+      if (p.streak === HOT_AT) this.emit('hot', { p })
       if (b.points === 3) p.stats.tpm++
       if (b.assist) b.assist.stats.ast++
       Object.assign(b, { x: b.tx, z: b.tz, y: COURT.rimY - 0.1, state: 'dead', vx: 0, vy: 0, vz: 0 })
-      this.emit('score', { p, points: b.points, kind: b.kind, perfect: b.perfect, buzzer: b.buzzer, andOne: !!b.fouled })
+      this.emit('score', { p, points: b.points, kind: b.kind, perfect: b.perfect, buzzer: b.buzzer, andOne: !!b.fouled, rattle: b.rattled, hot: p.streak >= HOT_AT })
       if (b.fouled) this.freeThrows(p, 1)
       else this.inbound(this.other(p.team), { x: COURT.rimX * 1.05 * dirOf(p.team), z: 1.2 }, { wait: 1.25 })
     } else if (b.fouled) {
       this.emit('miss', { p })
       this.freeThrows(p, b.points)
+    } else if (b.air) {
+      // Nothing but air: the ball carries on and anyone can run it down.
+      this.emit('airball', { p })
+      Object.assign(b, { state: 'loose', holder: null, lock: 0.12, live: true, vx: b.vx * 0.8, vz: b.vz * 0.8 })
     } else {
       this.emit('miss', { p })
       this.shotClock = 14
-      this.bounceOff(p.team)
+      this.bounceOff(p.team, b.hit)
       b.shooterTeam = p.team
     }
   }

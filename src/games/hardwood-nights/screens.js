@@ -167,9 +167,12 @@ export function createScreens(root, app) {
         el('p', 'Drive at the basket and press Shoot for a layup or dunk; Turbo makes a dunk more likely. Press Moves in mid-air for a euro step.'),
         el('p', 'Moves reads the stick: sideways crosses over, away from the basket steps back, no direction hesitates and bursts, and with Turbo held you spin.'),
         el('p', 'Pass goes where you point. Keep it held for a lob: to a dunker cutting near the rim that is an alley-oop.'),
+        el('p', 'Wait a moment near the top and a big man comes up to screen your defender. Go round him, then shoot, or find him rolling to the rim.'),
+        el('p', 'After each shot you are told how the release was and how open you were. Three makes in a row and a shooter is HOT: the green gets bigger until he misses.'),
         el('h3', 'On defence'),
         el('p', 'Switch takes the player in the blue ring, or the one the stick points at. Your player has a yellow ring.'),
         el('p', 'Block as they go up, or hold it for a hand in their face. Steal from the side the ball is on; a missed swipe can be a foul.'),
+        el('p', 'Your player stays yours while you steer. After the other side gets the ball the computer runs him back until you touch the stick.'),
         table(['', 'Touch', 'Keyboard', 'Controller'], rows.map(cells => ({ cells }))),
         el('div.hn-row', first(back(goBack))))
     },

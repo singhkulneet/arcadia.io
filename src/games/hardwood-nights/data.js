@@ -91,4 +91,8 @@ export const CALLS = {
   oob: ['Out of bounds.', 'That one finds the front row.'],
   run: ['The %t are on a run!', 'This place is shaking for the %t!'],
   buzzer: ['AT THE BUZZER! %s!!', '%s beats the horn!'],
+  hot: ['%s is heating up!', '%s can\'t miss right now!', 'Somebody guard %s!'],
+  airball: ['Airball from %s!', 'That hit nothing at all.', '%s draws nothing but air.'],
+  screen: ['%s comes up to set the screen.', 'Pick and roll, %s the screener.'],
+  rattle: ['%s gets the friendly roll.', 'In and out and in again for %s!'],
 }

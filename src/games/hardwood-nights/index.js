@@ -315,6 +315,10 @@ async function create(ctx) {
       case 'move': sound.squeak(pan(p)); sound.squeak(pan(p)); break
       case 'land': if (Math.random() < 0.4) sound.squeak(pan(p)); break
       case 'rim': sound.rim(Math.min(1.3, e.speed / 4)); break
+      case 'glass': sound.dribble(0); break
+      case 'hot': hud.big('HEATING UP', `${p.def.first} ${p.def.last}`, sim.teams[p.team].main); line('hot', p); excite = Math.max(excite, mine ? 0.8 : 0.3); break
+      case 'airball': line('airball', p); break
+      case 'screen': if (mine) line('screen', p); else if (sim.controlled === e.on) hud.say(`Screen coming from ${p.def.last}!`); break
       case 'score': {
         excite = mine ? 1 : 0.4
         if (e.kind === 'dunk') { sound.slam(); hud.big('SLAM!', `${p.def.first} ${p.def.last}`, sim.teams[p.team].main); line(e.andOne ? 'andone' : 'dunk', p) }
@@ -322,7 +326,7 @@ async function create(ctx) {
           sound.swish()
           if (e.buzzer) { hud.big('BUZZER BEATER!', '', sim.teams[p.team].main); line('buzzer', p) }
           else if (e.points === 3) { hud.big('THREE!', `${p.def.first} ${p.def.last}`, sim.teams[p.team].main); line('three', p) }
-          else line(e.andOne ? 'andone' : e.kind === 'layup' ? 'layup' : e.perfect ? 'swish' : 'bucket', p)
+          else line(e.andOne ? 'andone' : e.rattle ? 'rattle' : e.kind === 'layup' ? 'layup' : e.perfect ? 'swish' : 'bucket', p)
         }
         if (mine) { sound.organ([392, 494, 587, 784]); if (e.kind === 'dunk') { save.career.dunks++; ctx.input.rumble(0.9, 200) } if (e.perfect) save.career.perfect++ }
         break
