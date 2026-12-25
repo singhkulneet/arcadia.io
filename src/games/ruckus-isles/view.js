@@ -242,6 +242,7 @@ export function createView(ctx) {
     else if (f.buff === 'star') u.set(1, 0.85, 0.25, 0.3 + Math.sin(time * 12) * 0.2)
     else if (f.invuln > 0 && (f.invuln / 5 | 0) % 2) u.set(1, 1, 1, 0.45)
     else if (f.state === 'dizzy') u.set(0.6, 0.4, 1, 0.3)
+    else if (f.shade) u.set(0.2, 0.19, 0.34, 0.66 + Math.sin(time * 3 + f.i) * 0.06)
     else u.set(1, 1, 1, 0)
     const gy = ground(x, y)
     a.blob.visible = !dead && gy > -900
@@ -283,6 +284,8 @@ export function createView(ctx) {
     if (!dead && f.state === 'hit' && sp > 11 && f.hitlag === 0) fx.solid.spawn({ x, y: y + f.size, z: -0.2, life: 0.4, size: 0.22 + sp * 0.006, grow: 0.3, color: sp > 22 ? '#ff9a6a' : '#f4f0ff', a: 0.6, shape: 4 })
     if (!dead && f.buff === 'star' && Math.random() < 0.4) fx.sparkle(x, y + f.size, '#ffe566', 1, 0.8)
     if (!dead && f.state === 'dizzy' && Math.random() < 0.15) fx.sparkle(x, y + 2.2 * f.size, '#ffe566', 1, 0.5)
+    // Echoes leak grey fog.
+    if (!dead && f.shade && Math.random() < 0.3 * quality.particles) fx.solid.spawn({ x: x + (Math.random() - 0.5) * f.size, y: y + Math.random() * 2 * f.size, z: -0.3, life: 0.7, size: 0.2 * f.size, grow: 0.5, vy: 1.2, color: '#5a5878', a: 0.45, shape: 4 })
   }
 
   function frameCamera(dt, focus) {
@@ -344,6 +347,7 @@ export function createView(ctx) {
         const model = buildFighter(p.def, p.palette > 0, quality.level > 0)
         const size = (p.def.big || 1) * (p.giant ? 1.3 : 1)
         model.root.scale.setScalar(size)
+        if (p.shade) model.mat.uniforms.uFlash.value.set(0.2, 0.19, 0.34, 0.66)
         showScene.add(model.root)
         return { model, size, i, lead: p.lead, fake: { state: 'idle', t: 0, i: 0, def: p.def, facing: 1, vx: 0, vy: 0, kx: 0, ky: 0, charge: 0 } }
       }).filter(Boolean),

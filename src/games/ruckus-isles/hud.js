@@ -38,7 +38,9 @@ export function createHud(root, portraits) {
         panel.append(card)
         return { card, pct, pips, damage: -1, stocks: -1 }
       })
-      tags = match.fighters.map((f, i) => { const t = el('div', 'ri-tag', f.human ? (match.fighters.filter(o => o.human).length > 1 ? names[i] : 'You') : 'CPU'); t.style.setProperty('--c', TEAM_COLORS[f.team % 4]); layer.append(t); return t })
+      tags = match.fighters.map((f, i) => {
+        const mate = !f.human && match.fighters.some(o => o.human && o.team === f.team)
+        const t = el('div', 'ri-tag', f.human ? (match.fighters.filter(o => o.human).length > 1 ? names[i] : 'You') : mate ? 'Ally' : f.shade ? 'Echo' : 'CPU'); t.style.setProperty('--c', TEAM_COLORS[f.team % 4]); layer.append(t); return t })
       offs = match.fighters.map(f => { const o = el('div', 'ri-off'); o.style.setProperty('--c', TEAM_COLORS[f.team % 4]); o.style.backgroundImage = `url(${portraits[f.def.id + f.palette]})`; o.hidden = true; layer.append(o); return o })
     },
     hide() { layer.replaceChildren(); chain = null; cards = []; if (say) say.remove(); if (help) help.remove(); say = help = null },

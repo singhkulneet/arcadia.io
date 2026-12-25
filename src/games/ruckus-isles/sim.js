@@ -7,7 +7,10 @@ const clamp = (v, a, b) => v < a ? a : v > b ? b : v
 const sign = v => v < 0 ? -1 : 1
 export const noInput = () => ({ x: 0, y: 0, attack: false, special: false, jump: false, shield: false, attackP: false, specialP: false, jumpP: false, shieldP: false, smash: false })
 
-/** opts: { stage, players: [{ id, cpu, team, human, giant, palette }], stocks, items, assist, endless, rand } */
+/**
+ * opts: { stage, players: [{ id, cpu, team, human, giant, palette, frail, start, shade, stocks }], stocks, items, assist, endless, seed,
+ *   horde (rivals drop back in quickly and anywhere), targets: [{ x, y, ax, ay, period }] (lanterns to break; the match ends when all are out) }
+ */
 export function makeMatch(opts) {
   const stage = stageById(opts.stage)
   const m = {
@@ -17,16 +20,18 @@ export function makeMatch(opts) {
     // With hazards off nothing moves and nothing erupts.
     platforms: stage.platforms.map(p => ({ ...p, bx: p.x, by: p.y, dx: 0, dy: 0, move: opts.hazards === false ? null : p.move })),
     vents: stage.vents && opts.hazards !== false ? [{ x: -6, t: 0 }, { x: 6, t: 300 }] : [],
-    fighters: [],
+    fighters: [], horde: !!opts.horde,
+    targets: (opts.targets || []).map(t => ({ bx: t.x, by: t.y, x: t.x, y: t.y, ax: t.ax || 0, ay: t.ay || 0, period: t.period || 0, r: 0.62, alive: true })),
   }
+  m.solo = m.targets.length > 0
   opts.players.forEach((p, i) => {
     const def = fighterById(p.id)
     const size = p.giant ? 1.6 : def.big || 1
     m.fighters.push({
-      i, def, size, giant: !!p.giant, human: !!p.human, cpu: p.cpu ?? 0, team: p.team ?? i, palette: p.palette || 0,
+      i, def, size, giant: !!p.giant, frail: p.frail || 1, shade: !!p.shade, start: p.start || 0, human: !!p.human, cpu: p.cpu ?? 0, team: p.team ?? i, palette: p.palette || 0,
       x: stage.spawns[i], y: 0, vx: 0, vy: 0, kx: 0, ky: 0, facing: stage.spawns[i] > 0 ? -1 : 1,
       grounded: true, ground: null, jumps: def.jumps || 1, techT: 0, cool: 0, stale: [], tired: 0, grabs: 0, flickX: 0, flickY: 0, lastX: 0, lastY: 0, launched: false, holding: null, heldBy: null, usedUp: false, state: 'idle', t: 0, move: null, moveName: '', charge: 0,
-      damage: 0, stocks: opts.stocks || 3, shield: 100, invuln: 60, hitlag: 0, stun: 0, hitDone: new Set(),
+      damage: p.start || 0, stocks: p.stocks || opts.stocks || 3, shield: 100, invuln: 60, hitlag: 0, stun: 0, hitDone: new Set(),
       buff: null, buffT: 0, carry: null, drop: 0, ledgeCool: 0, out: false, kos: 0, falls: 0, dealt: 0, lastHit: -1, flash: 0, combo: 0,
     })
   })
@@ -143,6 +148,8 @@ export function hurt(m, v, src, dir, owner, at) {
   // Launch grows with the victim's damage, more steeply for strong hits, so small ones stay combo starters.
   let speed = 1.14 * (src.kb + src.grow * v.damage / 100 * (0.72 + Math.min(20, dmg) / 34)) / resist * Math.sqrt(fresh)
   if (m.assist && v.human) speed *= 1 - 0.14 * m.assist
+  // Echoes and the like are flimsy: they fly much further.
+  speed *= v.frail
   // The more hurt the attacker, the harder they hit back.
   if (a) speed *= 1 + Math.min(0.16, a.damage * 0.0012)
   const armored = v.state === 'attack' && v.move && v.move.armor && speed < 20 || speed < (v.def.armor || 0)
@@ -173,11 +180,17 @@ export function hurt(m, v, src, dir, owner, at) {
   return true
 }
 
+function smashTarget(m, t, by) {
+  t.alive = false
+  emit(m, 'target', { x: t.x, y: t.y, f: by, left: m.targets.filter(o => o.alive).length })
+}
+
 function hitCircle(m, f, move, hx, hy, r, tag) {
   if (move.dmg >= 3 && !move.grab) for (const s of m.shots) {
     if (s.kind === 'bomb' || s.kind === 'mine' || m.fighters[s.owner].team === f.team || Math.hypot(s.x - hx, s.y - hy) > r + s.size) continue
     s.life = 0; emit(m, 'clank', { x: s.x, y: s.y })
   }
+  if (m.solo && !move.grab) for (const t of m.targets) if (t.alive && Math.hypot(t.x - hx, t.y - hy) <= r + t.r) smashTarget(m, t, f.i)
   for (const v of m.fighters) {
     if (v === f || v.out || v.state === 'dead' || f.hitDone.has(tag + v.i)) continue
     const vy = v.y + 1.0 * v.size, half = 0.55 * v.size
@@ -572,8 +585,10 @@ function ko(m, f) {
 }
 
 function respawn(m, f) {
-  f.x = m.stage.spawns[f.i] * 0.5; f.y = 9; f.vx = f.vy = f.kx = f.ky = 0; f.damage = 0; f.shield = 100
-  f.grounded = false; f.ground = null; f.invuln = 150; f.jumps = maxJumps(f); f.usedUp = false; f.usedSide = false; f.fast = false
+  // In a horde the next one drops in anywhere, and is fair game almost at once.
+  const quick = m.horde && !f.human
+  f.x = quick ? (chance(m) - 0.5) * 11 : m.stage.spawns[f.i] * 0.5; f.y = 9; f.vx = f.vy = f.kx = f.ky = 0; f.damage = f.start; f.shield = 100
+  f.grounded = false; f.ground = null; f.invuln = quick ? 40 : 150; f.jumps = maxJumps(f); f.usedUp = false; f.usedSide = false; f.fast = false
   f.stale.length = 0; f.cool = 0; f.tired = 0; f.grabs = 0
   setState(f, 'air'); f.vy = 2
   emit(m, 'respawn', { f: f.i, x: f.x, y: f.y })
@@ -613,6 +628,7 @@ function items(m) {
 function explode(m, s) {
   s.life = 0
   emit(m, 'explode', { x: s.x, y: s.y })
+  for (const t of m.targets) if (t.alive && Math.hypot(t.x - s.x, t.y - s.y) < 2.3 + t.r) smashTarget(m, t, s.owner)
   for (const v of m.fighters) {
     if (v.out || v.state === 'dead') continue
     if (Math.hypot(v.x - s.x, v.y + v.size - s.y) < 2.3 + 0.4 * v.size) {
@@ -643,6 +659,8 @@ function shots(m) {
       if (s.kind === 'mine') { s.y = p.y + 0.01; s.vy = 0; s.x += p.dx } else if (s.bounce > 0) { s.bounce--; s.y = p.y; s.vy = Math.abs(s.vy) * 0.8 + 3 } else if (s.kind === 'bomb') explode(m, s)
       else if (s.gravity > 0) { s.life = 0; emit(m, 'puff', { x: s.x, y: p.y }) }
     }
+    if (s.life <= 0) continue
+    if (m.solo && s.kind !== 'mine') for (const t of m.targets) if (t.alive && Math.hypot(t.x - s.x, t.y - s.y) <= s.size + t.r) { smashTarget(m, t, s.owner); if (s.kind === 'bomb') explode(m, s); else if (!s.back) s.life = 0; break }
     if (s.life <= 0) continue
     for (const v of m.fighters) {
       if (v.out || v.state === 'dead' || v.i === s.owner || v.team === owner.team) continue
@@ -682,6 +700,7 @@ export function step(m, inputs) {
     const a = m.t / p.move.period * Math.PI * 2, x = p.bx + Math.sin(a) * p.move.ax, y = p.by + Math.sin(a) * p.move.ay
     p.dx = x - p.x; p.dy = y - p.y; p.x = x; p.y = y
   }
+  for (const t of m.targets) if (t.period) { const a = m.t / t.period * Math.PI * 2; t.x = t.bx + Math.sin(a) * t.ax; t.y = t.by + Math.cos(a) * t.ay }
   for (const f of m.fighters) {
     if (f.out) continue
     const inp = f.intent = inputs[f.i] || noInput()
@@ -713,7 +732,10 @@ export function step(m, inputs) {
   shots(m)
   items(m)
   vents(m)
-  if (!m.over && !m.endless) {
+  if (m.solo) {
+    // Lantern runs end when the last lantern goes out.
+    if (!m.over && !m.targets.some(t => t.alive)) { m.over = true; m.winner = 0; emit(m, 'over', { winner: 0 }) }
+  } else if (!m.over && !m.endless) {
     const teams = new Set(m.fighters.filter(f => !f.out).map(f => f.team))
     const humanOut = m.fighters.some(f => f.human) && !m.fighters.some(f => f.human && !f.out)
     if (teams.size <= 1 || humanOut) {

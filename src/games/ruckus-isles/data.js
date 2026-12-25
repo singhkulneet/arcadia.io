@@ -14,13 +14,13 @@ export const NORMALS = {
   dtilt: M('sweep', 5, 3, 11, 6, 5, 6, 75, 1.1, 0.3, 0.75),
   // Smashes: flick a direction and attack together. Slow, chargeable, finishers.
   side: M('punch', 11, 4, 23, 13, 7.5, 16, 35, 1.35, 1.05, 0.8, { lunge: 6, charge: true }),
-  up: M('upper', 8, 6, 17, 10, 9, 14, 88, 0.45, 2.15, 0.95, { charge: true }),
+  up: M('upper', 8, 6, 17, 10, 9, 16.5, 88, 0.45, 2.15, 0.95, { charge: true }),
   down: M('sweep', 7, 5, 18, 9, 7, 12, 25, 1.15, 0.35, 0.85, { both: true, charge: true }),
   dash: M('slide', 6, 12, 18, 9, 8, 9, 55, 0.9, 0.6, 0.85, { lunge: 11 }),
   nair: M('spin', 4, 14, 10, 8, 6, 9, 45, 0.3, 1.0, 1.15, { both: true, lag: 6 }),
   fair: M('airkick', 7, 6, 14, 11, 7, 13, 38, 1.1, 1.0, 0.85, { lag: 10 }),
   bair: M('backkick', 8, 5, 14, 12, 8, 14, 145, -1.15, 1.05, 0.85, { lag: 9 }),
-  uair: M('flip', 6, 7, 13, 9, 7, 12, 85, 0.1, 2.2, 0.95, { lag: 8 }),
+  uair: M('flip', 6, 7, 13, 9, 7, 13.5, 85, 0.1, 2.2, 0.95, { lag: 8 }),
   dair: M('stomp', 10, 9, 18, 12, 6, 13, 275, 0.15, 0.0, 0.85, { dive: -15, lag: 15 }),
   mallet: M('mallet', 14, 6, 22, 18, 12, 20, 48, 1.4, 1.2, 1.25),
   ledge: M('sweep', 8, 6, 18, 8, 9, 5, 45, 1.1, 0.5, 1.2),
@@ -61,7 +61,7 @@ export const FIGHTERS = [
     S('fly', 'rise', { dmg: 2, speed: 9.5, drift: 7.5, start: 10, active: 32, rec: 10, angle: 80, every: 9 }),
     S('burst', 'slam', { dmg: 12, start: 30, active: 5, rec: 28, r: 2.2, hx: 0, hy: 1, angle: 60, kb: 9, grow: 14 }),
     { floaty: 0.72 }),
-  F('marrow', 'Marrow', 'Crab corsair', '#e85d75', 1.03, 7.4, 21.0, 6.6, 0.89, 'One enormous claw, long reach and a counter for the impatient.',
+  F('marrow', 'Marrow', 'Crab corsair', '#e85d75', 1.03, 7.4, 21.0, 6.6, 0.84, 'One enormous claw, long reach and a counter for the impatient.',
     ['Bubble volley', 'Claw charge', 'Cutlass cyclone', 'Shell counter'],
     S('shot', 'cast', { dmg: 3, start: 10, rec: 18, speed: 10, lift: 1.5, gravity: -3, size: 0.48, shot: 'bubble', count: 4, life: 80, kb: 4, grow: 3 }),
     S('lunge', 'shoulder', { dmg: 14, speed: 18, start: 16, active: 14, rec: 20, angle: 40, kb: 9, grow: 15 }),
@@ -89,7 +89,7 @@ export const FIGHTERS = [
     S('fly', 'rise', { dmg: 3, speed: 11, drift: 7, start: 9, active: 36, rec: 8, angle: 82, every: 8, armor: true }),
     S('slam', 'slam', { dmg: 17, start: 20, active: 6, rec: 28, r: 3, hx: 0, hy: 0.3, angle: 78, kb: 10, grow: 14 }),
     { big: 1.3, armor: 6 }),
-  F('inkwell', 'Inkwell', 'Deep-sea painter', '#f267a6', 0.92, 7.6, 19.8, 7.8, 1.06, 'An octopus with a loaded brush. Charge the ink cannon and keep them away.',
+  F('inkwell', 'Inkwell', 'Deep-sea painter', '#f267a6', 0.92, 7.6, 19.8, 7.8, 1.09, 'An octopus with a loaded brush. Charge the ink cannon and keep them away.',
     ['Ink cannon (hold)', 'Splatter', 'Ink jet', 'Blot burst'],
     S('charge', 'cast', { dmg: 8, start: 10, rec: 18, speed: 19, lift: 0, gravity: 0, size: 0.4, shot: 'ink', life: 80, kb: 6, grow: 10 }),
     S('shot', 'throw', { dmg: 5, start: 8, rec: 16, speed: 15, lift: 4, gravity: 18, size: 0.3, shot: 'ink', count: 3, kb: 4, grow: 6 }),
@@ -152,7 +152,7 @@ export const FIGHTERS = [
     S('hook', 'rise', { dmg: 9, speed: 23, drift: 8, start: 8, active: 18, rec: 8, angle: 82 }),
     S('mine', 'slam', { dmg: 13, start: 12, rec: 18, kb: 9, grow: 13, angle: 85 }),
     {}),
-  F('linnet', 'Linnet', 'Hare crossbow', '#ff8fb0', 0.94, 9.8, 21.4, 8.6, 1.06, 'Never stands still. Shoots on the hop and springs away before you arrive.',
+  F('linnet', 'Linnet', 'Hare crossbow', '#ff8fb0', 0.94, 9.8, 21.4, 8.6, 1.11, 'Never stands still. Shoots on the hop and springs away before you arrive.',
     ['Quick bolt', 'Firecracker bolt', 'Spring heels', 'Backflip shot'],
     S('shot', 'draw', { dmg: 5, start: 8, rec: 14, speed: 24, lift: 0, gravity: 3, size: 0.22, shot: 'quarrel', life: 40, kb: 4, grow: 6 }),
     S('shot', 'draw', { dmg: 10, start: 18, rec: 22, speed: 17, lift: 3, gravity: 12, size: 0.3, shot: 'quarrel', kb: 7, grow: 11, boom: true }),
@@ -306,17 +306,26 @@ export const STAGES = [
 ]
 export const stageById = id => STAGES.find(s => s.id === id) || STAGES[0]
 
-// cpu: skill 0..3 before the difficulty setting is added.
+// cpu: skill 0..3 before the difficulty setting is added. style: how they like to fight (see ai.js).
+// foeStocks: lives for everyone but you, when fewer than yours. ally: fights on your side. frail: flies further when hit. shade: a grey echo. id 'self': a copy of whoever you chose.
 export const TOUR = [
   { name: 'First flight', stage: 'meadow', foes: [{ id: 'zibby', cpu: 0 }], stocks: 2 },
   { name: 'Dockside dust-up', stage: 'harbor', foes: [{ id: 'marrow', cpu: 0.4 }], stocks: 2, reward: 'Marrow joins you' },
-  { name: 'Three is a crowd', stage: 'meadow', foes: [{ id: 'gruff', cpu: 0.3 }, { id: 'ember', cpu: 0.3 }], stocks: 2 },
-  { name: 'Hot footing', stage: 'forge', foes: [{ id: 'ember', cpu: 1 }], stocks: 3 },
-  { name: 'Storm warning', stage: 'frost', foes: [{ id: 'volt', cpu: 1 }], stocks: 3, reward: 'Volt joins you' },
-  { name: 'Deck brawl', stage: 'harbor', foes: [{ id: 'tamsin', cpu: 0.8 }, { id: 'zibby', cpu: 0.8 }, { id: 'marrow', cpu: 0.8 }], stocks: 2 },
-  { name: 'Ink and steel', stage: 'harbor', foes: [{ id: 'inkwell', cpu: 1.1 }, { id: 'rook', cpu: 1.1 }], stocks: 2 },
-  { name: 'The mountain walks', stage: 'forge', foes: [{ id: 'gruff', cpu: 1.2, giant: true }], stocks: 2 },
-  { name: 'The smith', stage: 'forge', foes: [{ id: 'bulwark', cpu: 1.4 }, { id: 'juniper', cpu: 1.2 }, { id: 'nim', cpu: 1.2 }], stocks: 2 },
-  { name: 'Ruckus royale', stage: 'frost', foes: [{ id: 'volt', cpu: 1.4 }, { id: 'marrow', cpu: 1.4 }, { id: 'gruff', cpu: 1.4 }], stocks: 3, reward: 'Champion of the Isles' },
+  { name: 'Three is a crowd', stage: 'meadow', foes: [{ id: 'gruff', cpu: 0.3, style: 'wall' }, { id: 'ember', cpu: 0.3, style: 'zone' }], stocks: 2 },
+  { name: 'Hot footing', stage: 'forge', foes: [{ id: 'ember', cpu: 1, style: 'zone' }], stocks: 3 },
+  { name: 'Storm warning', stage: 'frost', foes: [{ id: 'volt', cpu: 1, style: 'rush' }], stocks: 3, reward: 'Volt joins you' },
+  { name: 'Deck brawl', stage: 'harbor', foes: [{ id: 'tamsin', cpu: 0.8, style: 'rush' }, { id: 'zibby', cpu: 0.8 }, { id: 'marrow', cpu: 0.8, style: 'wall' }], stocks: 2 },
+  { name: 'Ink and steel', stage: 'harbor', foes: [{ id: 'inkwell', cpu: 1.1, style: 'zone' }, { id: 'rook', cpu: 1.1, style: 'wall' }], stocks: 2 },
+  { name: 'The mountain walks', stage: 'forge', foes: [{ id: 'gruff', cpu: 1.2, giant: true, style: 'wild' }], stocks: 2 },
+  { name: 'The smith', stage: 'forge', foes: [{ id: 'bulwark', cpu: 1.4, style: 'wall' }, { id: 'juniper', cpu: 1.2 }, { id: 'nim', cpu: 1.2, style: 'rush' }], stocks: 2 },
+  { name: 'Ruckus royale', stage: 'frost', foes: [{ id: 'volt', cpu: 1.4, style: 'rush' }, { id: 'marrow', cpu: 1.4 }, { id: 'gruff', cpu: 1.4, style: 'wall' }], stocks: 3, foeStocks: 2, reward: 'Champion of the Isles' },
+  { name: 'Quiet water', stage: 'wings', foes: [{ id: 'orla', cpu: 1.4, style: 'zone' }, { id: 'hobb', cpu: 1.4, style: 'wall' }], stocks: 2 },
+  { name: 'Keeping time', stage: 'works', foes: [{ id: 'tock', cpu: 1.6 }, { id: 'kestra', cpu: 1.5, style: 'rush' }], stocks: 2 },
+  { name: 'Echoes', stage: 'triad', foes: [{ id: 'tamsin', cpu: 1.3, shade: true, frail: 1.7, style: 'rush' }, { id: 'rook', cpu: 1.3, shade: true, frail: 1.7 }, { id: 'ember', cpu: 1.3, shade: true, frail: 1.7, style: 'zone' }], stocks: 3, foeStocks: 2 },
+  { name: 'The long shot', stage: 'moon', foes: [{ id: 'vesper', cpu: 1.6, style: 'zone' }, { id: 'bracken', cpu: 1.5, style: 'zone' }, { id: 'linnet', cpu: 1.4 }], stocks: 3, foeStocks: 2 },
+  { name: 'Side by side', stage: 'frost', foes: [{ id: 'zibby', alt: 'marrow', cpu: 1.6, ally: true }, { id: 'fennel', cpu: 1.7, style: 'rush' }, { id: 'nim', cpu: 1.6 }, { id: 'kestra', cpu: 1.6, shade: true, frail: 1.5 }], stocks: 3, foeStocks: 2 },
+  { name: 'The Hush', stage: 'flat', foes: [{ id: 'self', cpu: 2, giant: true, shade: true, frail: 1.2, style: 'wild' }], stocks: 3, reward: 'The isles ring again' },
 ]
+/** Who a tour place turns out to be, given the player's own fighter. */
+export const tourFoe = (f, me) => f.id === 'self' ? me : f.id === me && f.alt ? f.alt : f.id
 export const unlocked = (f, save) => !f.unlock || save.tour >= f.unlock

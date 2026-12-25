@@ -52,6 +52,18 @@ export const CSS = `
 .ri-moves { opacity: .85; margin-top: 3px; }
 .ri-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
 .ri-cards button { text-align: left; display: grid; gap: 2px; align-content: start; }
+.ri-acts { display: grid; gap: 8px; } .ri-acts h3 { margin: 6px 0 0; font-size: 17px; font-style: italic; color: #ffd45a; text-shadow: 0 2px 0 #2a1760; } .ri-acts h3 span { color: #fff; font-weight: 400; margin-left: 8px; font-size: 14px; }
+.ri-screen.scene { background: linear-gradient(transparent 30%, rgba(14,10,40,.72)); justify-content: flex-end; }
+.ri-screen.scene .grow { flex: 1; }
+.ri-chapter { align-self: flex-start; display: grid; background: rgba(22,18,52,.82); border-radius: 12px; padding: 6px 14px; border-left: 4px solid #ffd45a; margin-right: 56px; }
+.ri-chapter small { font-size: 12px; opacity: .8; } .ri-chapter b { font-size: clamp(16px, 3.6vmin, 24px); font-style: italic; }
+.ri-talk { align-self: center; width: min(760px, 100%); display: grid; gap: 8px; background: rgba(22,18,52,.93); border: 2px solid rgba(255,255,255,.28); border-radius: 18px; padding: 10px 12px; box-sizing: border-box; }
+.ri-line { display: flex; gap: 12px; align-items: center; text-align: left; min-height: 76px; }
+.ri-line img, .ri-bell { width: 72px; height: 72px; flex: none; border-radius: 50%; background: rgba(255,255,255,.1); }
+.ri-bell { display: grid; place-items: center; font-size: 36px; }
+.ri-line p { margin: 0; font-size: clamp(14px, 2.5vmin, 18px); line-height: 1.38; min-width: 0; } .ri-line b { display: block; color: #ffd45a; font-size: .9em; }
+.ri-line.ri-quote { min-height: 0; background: rgba(255,255,255,.07); border-radius: 12px; padding: 6px 10px; } .ri-quote img, .ri-quote .ri-bell { width: 48px; height: 48px; font-size: 24px; } .ri-quote p { font-size: 14px; }
+.ri-dots { display: flex; gap: 5px; } .ri-dots u { width: 8px; height: 8px; border-radius: 50%; background: rgba(255,255,255,.25); } .ri-dots u.on { background: #ffd45a; }
 .ri-opts { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .ri-code { font: inherit; flex: 1 1 180px; min-width: 0; min-height: 44px; box-sizing: border-box; padding: 6px 10px; border-radius: 10px; border: 2px solid rgba(255,255,255,.35); background: rgba(8,6,26,.85); color: #fff; }
 .ri-info.ri-err { color: #ffb3a6; }
@@ -88,6 +100,7 @@ export const CSS = `
   .ri-roster { grid-template-columns: repeat(6, minmax(0, 1fr)); } .ri-roster img, .ri-roster .ri-q { width: min(100%, 11vh); } .ri-face { width: 30px; height: 30px; } .ri .ri-slot { min-height: 36px; } .ri-isle img { width: 84px; }
   .ri-preview { height: calc(100vh - 100px); max-height: none; }
   .ri-stages { grid-template-columns: repeat(5, minmax(0, 1fr)); } .ri-stages small { display: none; }
+  .ri-line { min-height: 56px; } .ri-line img, .ri-bell { width: 54px; height: 54px; font-size: 28px; } .ri-talk { padding: 6px 10px; gap: 4px; }
   .ri-moves { display: none; } .ri-isle small { display: none; } .ri-info b { font-size: 14px; } .ri-roster button { font-size: 11px; min-height: 0; } .ri-info { font-size: 12px; } .ri-logo { font-size: 38px; }
 }
 @media (orientation: portrait) {

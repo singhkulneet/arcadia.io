@@ -110,9 +110,9 @@ test('no fighter or single move runs away with computer matches', () => {
   const won = {}, played = {}, finishers = {}
   let kos = 0, seed = 100
   const ids = FIGHTERS.map(f => f.id)
-  for (let round = 0; round < 4; round++) for (let a = 0; a < ids.length; a++) for (let b = a + 1; b < ids.length; b++) {
+  for (let round = 0; round < 8; round++) for (let a = 0; a < ids.length; a++) for (let b = a + 1; b < ids.length; b++) {
     const pair = round % 2 ? [ids[b], ids[a]] : [ids[a], ids[b]]
-    const m = makeMatch({ stage: ['meadow', 'flat', 'triad', 'wings'][round], seed: ++seed, stocks: 2, items: false, players: pair.map(id => ({ id })) })
+    const m = makeMatch({ stage: ['meadow', 'flat', 'triad', 'wings'][round % 4], seed: ++seed, stocks: 2, items: false, players: pair.map(id => ({ id })) })
     const brains = [makeBrain(2, seeded(seed * 2)), makeBrain(2, seeded(seed * 2 + 1))]
     for (let i = 0; i < 60 * 240 && !m.over; i++) {
       step(m, m.fighters.map((f, n) => brains[n](m, f)))
@@ -173,4 +173,58 @@ test('every fighter belongs to one class and has its own moves', () => {
   const ids = Object.values(CLASSES).flatMap(c => c.ids)
   assert.deepEqual([...ids].sort(), FIGHTERS.map(f => f.id).sort())
   for (const f of FIGHTERS) assert.ok(f.moves && f.kind, f.id)
+})
+
+// ---- the story tour
+import { tourFoe } from '../src/games/ruckus-isles/data.js'
+import { STORY, VOICE, ACTS } from '../src/games/ruckus-isles/story.js'
+import { hurt } from '../src/games/ruckus-isles/sim.js'
+
+test('every tour match has its story, and everyone who speaks exists', () => {
+  assert.equal(STORY.length, TOUR.length)
+  const ids = FIGHTERS.map(f => f.id)
+  for (const id of ids) assert.ok(VOICE[id] && VOICE[id].length === 2, `${id} has nothing to say`)
+  assert.ok(ACTS.every(a => a.from < TOUR.length))
+  TOUR.forEach((t, i) => {
+    assert.ok(STAGES.some(s => s.id === t.stage), `match ${i + 1}: stage`)
+    for (const f of t.foes) assert.ok(f.id === 'self' || ids.includes(f.id), `match ${i + 1}: ${f.id}`)
+    const lines = [...STORY[i].before, STORY[i].after, ...(STORY[i].ending || [])]
+    assert.ok(STORY[i].before.length >= 2 && STORY[i].before.length <= 4, `match ${i + 1}: two to four lines before the fight`)
+    for (const [who, text] of lines) {
+      if (who === 'you') assert.ok(text === 0 || text === 1)
+      else {
+        assert.ok(who === 'n' || ids.includes(who) || (who === 'ally' && t.foes.some(f => f.ally)), `match ${i + 1}: ${who} speaks`)
+        assert.ok(typeof text === 'string' && text.length > 8 && text.length <= 170, `match ${i + 1}: a line of ${text.length} letters`)
+      }
+    }
+  })
+  assert.ok(STORY[TOUR.length - 1].ending)
+})
+
+test('an echo flies further than the real fighter from the same blow', () => {
+  const fly = frail => {
+    const m = makeMatch({ stage: 'flat', seed: 1, items: false, players: [{ id: 'gruff' }, { id: 'rook', frail }] })
+    for (let i = 0; i < 100; i++) step(m, [noInput(), noInput()])
+    const v = m.fighters[1]; v.damage = 60
+    hurt(m, v, { dmg: 12, kb: 8, grow: 14, angle: 40 }, 1, 0, { x: v.x, y: 1 })
+    return Math.hypot(v.kx, v.ky)
+  }
+  assert.ok(fly(1.7) > fly(undefined) * 1.6)
+})
+
+test('a middling player wins every tour match on the base setting more often than not', () => {
+  const weak = []
+  TOUR.forEach((t, i) => {
+    let wins = 0
+    const me = 'tamsin', runs = 6
+    for (let n = 0; n < runs; n++) {
+      const players = [{ id: me, human: true, team: 0 }, ...t.foes.map(f => ({ id: tourFoe(f, me), cpu: f.cpu * 0.5, team: f.ally ? 0 : 1, giant: f.giant, frail: f.frail, shade: f.shade, style: f.style, stocks: t.foeStocks }))]
+      const m = makeMatch({ stage: t.stage, seed: 1000 + n * 31 + i, stocks: t.stocks, items: i > 0, assist: 1, players })
+      const brains = players.map((p, k) => makeBrain(k ? p.cpu : 1.2, seeded(77 + n * 13 + k * 7 + i), p.style))
+      for (let f = 0; f < 60 * 360 && !m.over; f++) step(m, m.fighters.map((x, k) => brains[k](m, x)))
+      if (m.over && m.winner != null && m.fighters[m.winner].team === 0 && !m.fighters[0].out) wins++
+    }
+    if (wins < runs / 2) weak.push(`match ${i + 1} "${t.name}": ${wins} of ${runs}`)
+  })
+  assert.deepEqual(weak, [])
 })

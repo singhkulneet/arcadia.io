@@ -1,8 +1,15 @@
 // Title, pickers, how to play and results. Plain DOM buttons, so touch, keys and controllers all work.
-import { CLASSES, FIGHTERS, STAGES, TOUR, unlocked, fighterById, stageById } from './data.js'
+import { CLASSES, FIGHTERS, STAGES, TOUR, unlocked, fighterById, stageById, tourFoe } from './data.js'
+import { ACTS, actOf } from './story.js'
 import { el } from './hud.js'
 import { TRACKS, LEVEL_NAMES } from './music.js'
 
+/** One spoken line: a face, a name and the words. */
+const line = (l, cls = '') => {
+  let face = el('span', 'ri-bell', '🔔')
+  if (l.face) { face = el('img'); face.src = l.face; face.alt = '' }
+  return el('div', 'ri-line ' + cls, face, el('p', '', l.name ? el('b', '', l.name) : null, l.text))
+}
 const btn = (label, onclick, cls, sub) => {
   const b = el('button', cls, label, sub ? el('small', '', sub) : null)
   b.type = 'button'; b.onclick = onclick
@@ -34,7 +41,7 @@ export function createScreens(root, app) {
       const next = TOUR[Math.min(save.tour, TOUR.length - 1)]
       const logo = el('h1', 'ri-logo', 'Ruckus', el('span', '', 'Isles'))
       show('title', logo, el('div', 'ri-menu',
-        btn('Isle Tour', () => screens.tour(), 'go', save.tour >= TOUR.length ? 'All eight won. Replay any.' : `Match ${save.tour + 1} of ${TOUR.length}: ${next.name}`),
+        btn('Isle Tour', () => screens.tour(), 'go', save.tour >= TOUR.length ? 'The story is told. Replay any match.' : `${actOf(save.tour).name}, match ${save.tour + 1} of ${TOUR.length}: ${next.name}`),
         btn('Quick brawl', () => screens.pick('quick'), '', 'You against the computer'),
         btn('Two players', () => screens.pick('versus'), '', 'Same screen: keys or controllers'),
         btn('Play online', () => app.online(), '', 'A friend on another device, by link'),
@@ -47,17 +54,21 @@ export function createScreens(root, app) {
     tour() {
       app.showcase(null)
       const save = app.ctx.save.data
-      const cards = el('div', 'ri-cards')
+      const list = el('div', 'ri-acts')
+      let cards = null
+      const label = f => f.id === 'self' ? 'the Hush' : (f.giant ? 'Giant ' : '') + (f.shade ? 'an echo of ' : '') + fighterById(f.id).name
       TOUR.forEach((t, i) => {
+        const act = ACTS.find(a => a.from === i)
+        if (act) { cards = el('div', 'ri-cards'); list.append(el('h3', '', act.name, el('span', '', act.title)), cards) }
         const open = i <= save.tour
-        const foes = t.foes.map(f => (f.giant ? 'Giant ' : '') + fighterById(f.id).name).join(', ')
+        const foes = t.foes.filter(f => !f.ally).map(label).join(', ') + (t.foes.some(f => f.ally) ? ', with a friend at your side' : '')
         const won = i < save.tour ? (save.best[i] ? ' ✓ ' + save.best[i] : ' ✓') : ''
         const b = btn(`${i + 1}. ${t.name}${won}`, () => screens.pick('tour', i), i === Math.min(save.tour, TOUR.length - 1) ? 'go' : '', open ? `${stageById(t.stage).name}, against ${foes}${t.reward && i >= save.tour ? '. Win: ' + t.reward : ''}` : 'Win the match before it')
         b.disabled = !open
         if (i === Math.min(save.tour, TOUR.length - 1)) b.dataset.first = '1'
         cards.append(b)
       })
-      show('dim', bar('Isle Tour', () => screens.title()), cards)
+      show('dim', bar('Isle Tour', () => screens.title()), list)
     },
 
     /**
@@ -77,7 +88,7 @@ export function createScreens(root, app) {
       // Who sits where. Surprise opponents are drawn now, so you can see who is coming.
       const places = () => {
         const list = [{ tag: mode === 'versus' ? 'P1' : 'You', get: () => clean(save.fighter), set: v => { save.fighter = v } }]
-        if (tour) return list.concat(tour.foes.map(f => ({ tag: 'Rival', fixed: f.id, giant: f.giant })))
+        if (tour) return list.concat(tour.foes.map(f => ({ tag: f.ally ? 'Ally' : 'Rival', fixed: f, giant: f.giant, shade: f.shade, self: f.id === 'self' })))
         if (mode === 'versus') list.push({ tag: 'P2', get: () => clean(save.fighter2), set: v => { save.fighter2 = v } })
         const cpus = mode === 'versus' ? save.extra : mode === 'training' ? 1 : save.foes
         for (let i = 0; i < cpus; i++) list.push({ tag: mode === 'training' ? 'Dummy' : 'CPU', cpu: i, get: () => clean(save.picks[i]), set: v => { save.picks[i] = v; rolls[i] = null } })
@@ -90,7 +101,9 @@ export function createScreens(root, app) {
         return rolls[i] && openIds().includes(rolls[i]) ? rolls[i] : (rolls[i] = pool[Math.random() * pool.length | 0])
       }
       /** The fighter to show in a place, or null while it is still anyone's guess. */
-      const shown = p => p.fixed ? fighterById(p.fixed) : p.get() !== 'random' ? fighterById(p.get()) : p.cpu != null ? fighterById(roll(p.cpu)) : null
+      const mine = () => clean(save.fighter)
+      const shown = p => p.fixed ? (p.self && mine() === 'random' ? null : fighterById(tourFoe(p.fixed, mine()))) : p.get() !== 'random' ? fighterById(p.get()) : p.cpu != null ? fighterById(roll(p.cpu)) : null
+      const called = (p, f) => p.self ? 'The Hush' : (p.giant ? 'Giant ' : '') + (p.shade ? 'Echo of ' : '') + f.name
 
       let active = slot
       const paint = () => {
@@ -103,9 +116,9 @@ export function createScreens(root, app) {
           let face = el('span', 'ri-face', '?')
           if (f) { face = el('img', 'ri-face'); face.src = app.portraits[f.id + 0]; face.alt = '' }
           const b = btn(face, () => { active = i; app.ctx.audio.play('click'); paint() }, 'ri-slot')
-          b.append(el('span', '', el('b', '', p.tag), el('small', '', f ? f.name + (!p.fixed && p.get() === 'random' ? ' (random)' : '') : 'Random')))
+          b.append(el('span', '', el('b', '', p.tag), el('small', '', p.self ? 'The Hush' : f ? called(p, f) + (!p.fixed && p.get() === 'random' ? ' (random)' : '') : 'Random')))
           b.setAttribute('aria-pressed', String(i === active))
-          if (i && !p.tag.startsWith('P')) lineup.append(el('i', '', i === 1 ? 'vs' : ''))
+          if (i && !p.tag.startsWith('P')) lineup.append(el('i', '', p.tag === 'Ally' ? '+' : list[i - 1].tag === 'You' || list[i - 1].tag === 'Ally' ? 'vs' : ''))
           else if (i) lineup.append(el('i', '', 'vs'))
           lineup.append(b)
         })
@@ -127,8 +140,8 @@ export function createScreens(root, app) {
           const f = shown(p), palette = f ? seen[f.id] || 0 : 0
           if (f) seen[f.id] = 1
           const surprise = !p.fixed && p.get() === 'random'
-          names.append(el('span', i === active ? 'on' : '', el('b', '', (i && !p.tag.startsWith('P') ? 'vs ' : '') + p.tag), el('small', '', f ? (p.giant ? 'Giant ' : '') + f.name + (surprise ? ' (random)' : '') : 'Random'), f ? null : el('i', '', '?')))
-          return { def: f, palette, giant: p.giant, lead: i === active || (i === 0 && !first) }
+          names.append(el('span', i === active ? 'on' : '', el('b', '', (i && p.tag !== 'Ally' && !p.tag.startsWith('P') ? 'vs ' : '') + p.tag), el('small', '', p.self ? 'The Hush' : f ? called(p, f) + (surprise ? ' (random)' : '') : 'Random'), f ? null : el('i', '', '?')))
+          return { def: f, palette, giant: p.giant, shade: p.shade, lead: i === active || (i === 0 && !first) }
         }), box)
       }
 
@@ -241,6 +254,26 @@ export function createScreens(root, app) {
       show('dim', bar('How to play', () => screens.title()), dl, two)
     },
 
+    /**
+     * A conversation. lines: [{ name, face (picture address or null), text }]. One line at a time; the last button starts
+     * whatever comes next, and Skip goes straight there.
+     */
+    scene(title, lines, done) {
+      app.showcase(null)
+      back = null
+      let i = 0
+      const draw = () => {
+        const last = i >= lines.length - 1
+        const next = btn(last ? (title.fight ? 'Fight ›' : 'Continue ›') : 'Next ›', () => { app.ctx.audio.play('click'); if (last) done(); else { i++; draw() } }, 'go')
+        next.dataset.first = '1'
+        const dots = el('span', 'ri-dots', ...lines.map((l, n) => el('u', n <= i ? 'on' : '')))
+        const skip = last ? null : btn('Skip', () => done())
+        show('scene', el('div', 'ri-chapter', el('small', '', title.small), el('b', '', title.big)), el('span', 'grow'),
+          el('div', 'ri-talk', line(lines[i]), el('div', 'ri-opts', dots, el('span', 'grow'), skip, next)))
+      }
+      draw()
+    },
+
     /** A screen another part of the game fills in, with the usual bar on top. */
     custom(cls, title, onBack, right, ...kids) {
       app.showcase(null)
@@ -257,7 +290,7 @@ export function createScreens(root, app) {
       const menu = r.menu || (() => app.toTitle())
       actions.append(again, btn('Menu', menu))
       back = menu
-      show('dim', el('div', 'ri-result', el('h2', '', r.title), r.note ? el('div', '', r.note) : null, rows, actions))
+      show('dim', el('div', 'ri-result', el('h2', '', r.title), r.quote ? line(r.quote, 'ri-quote') : null, r.note ? el('div', '', r.note) : null, rows, actions))
     },
   }
   return screens

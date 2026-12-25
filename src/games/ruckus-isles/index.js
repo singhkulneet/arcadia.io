@@ -1,5 +1,6 @@
 // Ruckus Isles: the game module the arcade shell loads.
-import { FIGHTERS, STAGES, TOUR, stageById, unlocked } from './data.js'
+import { FIGHTERS, STAGES, TOUR, stageById, unlocked, tourFoe, fighterById } from './data.js'
+import { STORY, VOICE, actOf } from './story.js'
 import { makeMatch, step, noInput } from './sim.js'
 import { makeBrain } from './ai.js'
 import { createView } from './view.js'
@@ -92,9 +93,9 @@ async function create(ctx) {
     const seen = {}
     for (const p of cfg.players) { p.palette = seen[p.id] || 0; seen[p.id] = 1 }
     match = makeMatch({ stage: cfg.stage, players: cfg.players, stocks: cfg.stocks, items: cfg.items, hazards: cfg.hazards, assist: mode === 'online' ? 0 : ctx.difficulty.assist, endless: mode === 'training', seed: cfg.seed })
-    brains = match.fighters.map(f => f.human ? null : mode === 'training' ? null : makeBrain(f.cpu))
+    brains = match.fighters.map(f => f.human ? null : mode === 'training' ? null : makeBrain(f.cpu, Math.random, cfg.players[f.i].style))
     view.load(match)
-    const names = match.fighters.map((f, i) => mode === 'online' ? (i === net.mine ? 'You' : 'Friend') : mode === 'versus' && f.human ? `P${i + 1} ${f.def.name}` : (f.giant ? 'Giant ' : '') + f.def.name)
+    const names = match.fighters.map((f, i) => mode === 'online' ? (i === net.mine ? 'You' : 'Friend') : mode === 'versus' && f.human ? `P${i + 1} ${f.def.name}` : cfg.players[i].name || (f.giant ? 'Giant ' : '') + (f.shade ? 'Echo of ' : '') + f.def.name)
     ctx.setControls(mode === 'versus' ? 'duel' : 'fight')
     hud.show(match, names, ctx.input.device === 'touch')
     ctx.audio.intensity(1)
@@ -109,12 +110,26 @@ async function create(ctx) {
   /** Stronger foes on higher difficulties, on top of each match's own level. */
   const cpuSkill = base => Math.min(3, base * (level() ? 0.6 : 0.5) + ctx.difficulty.mix([0, 1.5, 2.6]))
 
-  function startTour(i) {
-    const t = TOUR[i]
-    start({
-      mode: 'tour', round: i, title: t.name, stage: t.stage, stocks: t.stocks, items: i > 0,
-      players: [{ id: chosen(save.fighter), human: true, team: 0 }, ...t.foes.map(f => ({ id: f.id, cpu: cpuSkill(f.cpu), base: f.cpu, team: 1, giant: f.giant }))],
+  /** Story lines as the screens want them: a name, a face and the words. me: the player's fighter id. */
+  function spoken(lines, t, me) {
+    const ally = t.foes.find(f => f.ally)
+    return lines.map(([who, text]) => {
+      if (who === 'n') return { name: '', face: null, text }
+      const id = who === 'you' ? me : who === 'ally' ? tourFoe(ally, me) : who
+      // If you play the fighter who is speaking, a second one of them says it.
+      return { name: fighterById(id).name + (who === 'you' ? ' (you)' : ''), face: portraits[id + (who !== 'you' && id === me ? 1 : 0)], text: who === 'you' ? VOICE[id][text] : text }
     })
+  }
+
+  function startTour(i) {
+    const t = TOUR[i], me = chosen(save.fighter)
+    const cfg = {
+      mode: 'tour', round: i, title: t.name, stage: t.stage, stocks: t.stocks, items: i > 0, me,
+      players: [{ id: me, human: true, team: 0 }, ...t.foes.map(f => ({ id: tourFoe(f, me), name: f.id === 'self' ? 'The Hush' : null, cpu: cpuSkill(f.cpu), base: f.cpu, team: f.ally ? 0 : 1, giant: f.giant, frail: f.frail, shade: f.shade, style: f.style, stocks: t.foeStocks }))],
+    }
+    const act = actOf(i)
+    ctx.setControls('menu')
+    screens.scene({ small: `${act.name}: ${act.title}`, big: `${i + 1}. ${t.name}`, fight: true }, spoken(STORY[i].before, t, me), () => start(cfg))
   }
 
   const openFighters = () => FIGHTERS.filter(f => unlocked(f, save))
@@ -135,8 +150,9 @@ async function create(ctx) {
   function finish() {
     const winner = match.winner != null ? match.fighters[match.winner] : null
     const me = match.fighters[mode === 'online' ? net.mine : 0]
-    const won = !!winner && winner.team === me.team
-    let title = won ? 'You win!' : 'Knocked out', note = '', next = null
+    // With a friend at your side you still have to be standing at the end.
+    const won = !!winner && winner.team === me.team && !(mode === 'tour' && me.out)
+    let title = won ? 'You win!' : 'Knocked out', note = '', next = null, quote = null, ending = null
     if (mode === 'online' && !winner) title = 'Draw'
     if (mode === 'versus') title = winner ? `${winner.human ? 'Player ' + (winner.i + 1) : 'The computer'} wins` : 'Draw'
     save.fights++; save.kos += me.kos
@@ -147,8 +163,9 @@ async function create(ctx) {
         const grade = ['Fun', 'Hard', 'Brutal'][level()]
         if (['Fun', 'Hard', 'Brutal'].indexOf(save.best[i] || '') < level()) save.best[i] = grade
         if (i >= save.tour) { save.tour = i + 1; if (t.reward) note = t.reward + '!' }
+        quote = spoken([STORY[i].after], t, config.me)[0]
         if (i + 1 < TOUR.length) next = i + 1
-        else { title = 'Champion!'; note = 'You have won the Isle Tour.' }
+        else { title = 'The isles ring again'; note = 'You have finished the Isle Tour. Every match can be replayed, and Hard and Brutal earn more stars.'; ending = spoken(STORY[i].ending, t, config.me) }
       } else note = level() ? 'Try again, or lower the difficulty from Pause.' : 'Tip: shield, then answer. Up + Special brings you back.'
     }
     // Saved before any celebration: people close the app the moment they see they won.
@@ -159,7 +176,8 @@ async function create(ctx) {
     const cfg = config
     ctx.audio.intensity(0.7)
     if (mode === 'online') { net.finished(); return screens.results({ title, note, next, won, rows, again: cfg.again, againLabel: 'Back to the lobby', menu: () => { net.leave(); demo(); screens.title() } }) }
-    screens.results({ title, note, next, won, rows, again: cfg.again || (() => start(cfg)) })
+    const results = () => screens.results({ title, note, next, won, rows, quote, again: cfg.again || (() => start(cfg)) })
+    if (ending) screens.scene({ small: 'Isle Tour', big: 'Bare Summit' }, ending, results); else results()
   }
 
   function read(prefix) {
