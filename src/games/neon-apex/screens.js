@@ -241,7 +241,7 @@ export function createScreens(app) {
     const crew = CREWS.find(c => c.id === e.crew), s = app.save(), grudge = nemesisOf(s);
     const goal = e.type === 'knockout' ? `Six cars. Every ${app.difficulty.mix(DIFFICULTIES).knockout} seconds the one running last is out. Be the only one left.`
       : e.type === 'drift' ? `Bank ${targetOf(e, app.difficulty).toLocaleString('en')} drift points in ${e.laps} lap. Hold Drift while turning. Hitting a wall loses the current chain.`
-      : e.type === 'pursuit' ? 'Get clear of the police. Keep moving and do not let them ram you to a stop.'
+      : e.type === 'pursuit' ? 'Get clear of the police. The longer it runs the more they send: more cars, then roadblocks, then spike strips. Every roadblock has a gap. Ram them while boosting to wreck them.'
       : e.type === 'duel' ? `One on one, ${e.laps} laps. Win it.`
       : `${e.laps} laps. ${app.difficulty.id === 'fun' ? 'Finish in the top three.' : 'Only first place counts.'}`;
     show([

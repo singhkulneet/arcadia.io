@@ -123,11 +123,12 @@ export const EVENTS = [
 ];
 
 // items: how often rivals turn a pickup on you (seconds of hesitation).
+// heat: seconds for a police chase to climb one level, up to heatMax (plus the event's level). gap: metres left open in a roadblock.
 export const DIFFICULTY = {
-  fun:    { id: 'fun',    name: 'Fun',    skill: 0.97, rubberAhead: 0.10, rubberBehind: 0.2, assist: 0.7, wall: 0.15, cash: 1.0, nitroRegen: 0.04, aiNitro: true, block: 0, cops: 2, copSpeed: 0.95, ram: 0.035,
-              rivalPower: 1.015, targetScale: 0.8, knockout: 23, hesitate: 3.5 },
-  hard:   { id: 'hard',   name: 'Hard',   skill: 1.03, rubberAhead: 0.035, rubberBehind: 0.22, assist: 0.3, wall: 0.55, cash: 1.5, nitroRegen: 0.015, aiNitro: true, block: 0.5, cops: 3, copSpeed: 1.05, ram: 0.09, rivalPower: 1.022, targetScale: 1, knockout: 21, hesitate: 1.8 },
-  brutal: { id: 'brutal', name: 'Brutal', skill: 1.12, rubberAhead: 0.0,  rubberBehind: 0.21, assist: 0.0, wall: 1.0, cash: 2.2, nitroRegen: 0.0, aiNitro: true, block: 1.0, cops: 4, copSpeed: 1.10, ram: 0.15, rivalPower: 1.06, targetScale: 1, knockout: 19, hesitate: 0.7 }
+  fun:    { id: 'fun',    name: 'Fun',    skill: 0.97, rubberAhead: 0.10, rubberBehind: 0.2, assist: 0.7, wall: 0.15, cash: 1.0, nitroRegen: 0.04, aiNitro: true, block: 0, cops: 2, copSpeed: 0.95, ram: 0.045,
+              rivalPower: 1.015, targetScale: 0.8, knockout: 23, hesitate: 3.5, heat: 18, heatMax: 3, gap: 9.5 },
+  hard:   { id: 'hard',   name: 'Hard',   skill: 1.03, rubberAhead: 0.035, rubberBehind: 0.22, assist: 0.3, wall: 0.55, cash: 1.5, nitroRegen: 0.015, aiNitro: true, block: 0.5, cops: 3, copSpeed: 1.05, ram: 0.09, rivalPower: 1.022, targetScale: 1, knockout: 21, hesitate: 1.8, heat: 14, heatMax: 4, gap: 8 },
+  brutal: { id: 'brutal', name: 'Brutal', skill: 1.12, rubberAhead: 0.0,  rubberBehind: 0.21, assist: 0.0, wall: 1.0, cash: 2.2, nitroRegen: 0.0, aiNitro: true, block: 1.0, cops: 4, copSpeed: 1.10, ram: 0.15, rivalPower: 1.06, targetScale: 1, knockout: 19, hesitate: 0.7, heat: 12, heatMax: 5, gap: 7 }
 };
 
 export const DIFFICULTIES = [DIFFICULTY.fun, DIFFICULTY.hard, DIFFICULTY.brutal];

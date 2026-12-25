@@ -225,3 +225,91 @@ test('head-to-head records, grudges and reputation', () => {
   assert.equal(junk.rep, 0); assert.equal(junk.flame, 0);
   assert.deepEqual(junk.vs, { Pax: [0, 0] });
 });
+
+// ---- Police chases ----
+// Where a driver who can see would aim: the open part of a roadblock, or the clear lane beside a spike strip.
+function dodge(race) {
+  const p = race.player, half = race.track.half;
+  const ahead = race.blocks.filter(b => b.prog - p.prog > -3 && b.prog - p.prog < 170 && b.wreck <= 0);
+  if (ahead.length) {
+    const edges = [-half, ...ahead.map(b => b.lat).sort((a, b) => a - b), half];
+    let best = 0, at = 0;
+    for (let i = 0; i < edges.length - 1; i++) { const w = edges[i + 1] - edges[i]; if (w > best) { best = w; at = (edges[i] + edges[i + 1]) / 2; } }
+    return clamp(at, -half + 2.2, half - 2.2);
+  }
+  const k = race.spikes.find(k => k.prog - p.prog > -3 && k.prog - p.prog < 150);
+  return k ? (k.from < -half + 1 ? (k.to + half) / 2 : (k.from - half) / 2) : null;
+}
+function chase(event, diff, seed, { clumsy = false, blind = false, carId = 'kestrel', each } = {}) {
+  const car = carStats(carId), rand = rng(seed * 7 + 1);
+  const race = makeRace(event, diff, car, { paint: 0, glow: 0, seed });
+  let wobble = 0;
+  for (let n = 0; n < 60 * 400 && !race.over; n++) {
+    const p = race.player, tr = race.track;
+    if (n % 30 === 0) wobble = clumsy ? (rand() - 0.5) * 0.5 : 0;
+    const ti = tr.pts[(p.idx + Math.round((10 + p.speed * 0.3) / tr.ds)) % tr.count];
+    const aim = blind ? null : dodge(race), lat = aim === null ? (clumsy ? 0 : ti.line) : aim;
+    const steer = clamp(-wrapAngle(Math.atan2(ti.x + ti.rx * lat - p.x, ti.z + ti.rz * lat - p.z) - p.h) * 2.8 + wobble, -1, 1);
+    let top = 99;
+    for (let k = 0; k < 30; k++) { const q = tr.pts[(p.idx + k) % tr.count], v = (car.turn * 0.8) / (Math.abs(q.k) + 1e-5); top = Math.min(top, Math.sqrt(v * v + 48 * k * tr.ds)); }
+    stepRace(race, { steer, throttle: 1, brake: p.speed > top + 3 ? 0.8 : 0, drift: false, nitro: !clumsy && Math.abs(ti.k) < 0.0025 && p.nitro > 0.3 }, 1 / 60);
+    each?.(race);
+    race.events.length = 0;
+  }
+  return race;
+}
+
+test('a chase heats up, and every roadblock and spike strip leaves a way through', () => {
+  for (const track of TRACKS) {
+    let blocks = 0, strips = 0, top = 1, most = 0;
+    const event = { id: 'heat-' + track.id, type: 'pursuit', track: track.id, laps: 4, level: 2 };
+    const race = chase(event, 'brutal', 5, { carId: 'vanta', each(race) {
+      const half = race.track.half;
+      race.integrity = 1;                                  // this run is about what gets built, not about surviving it
+      top = Math.max(top, race.heat); most = Math.max(most, race.cars.length);
+      for (const e of race.events) {
+        if (e.type === 'roadblock') {
+          blocks++;
+          const edges = [-half, ...race.blocks.map(b => b.lat).sort((a, b) => a - b), half];
+          let gap = 0;
+          for (let i = 0; i < edges.length - 1; i++) gap = Math.max(gap, edges[i + 1] - edges[i] - (i ? 2.4 : 0) - (i < edges.length - 2 ? 2.4 : 0));
+          assert.ok(gap >= 6.5, `${track.id}: a roadblock with only ${gap.toFixed(1)} m open`);
+          for (const b of race.blocks) assert.ok(Math.abs(b.lat) < half - 1, `${track.id}: a roadblock car off the road`);
+        }
+        if (e.type === 'spikes') {
+          strips++;
+          const k = race.spikes[race.spikes.length - 1];
+          assert.ok(2 * half - (k.to - k.from) >= 8, `${track.id}: a spike strip across nearly the whole road`);
+        }
+      }
+    } });
+    assert.ok(race.over, track.id + ' chase never ended');
+    assert.equal(top, 5, track.id + ' heat');
+    assert.ok(blocks >= 2 && strips >= 1, `${track.id}: ${blocks} roadblocks, ${strips} spike strips`);
+    assert.ok(most <= 14 + 4 + 2 + 5, `${track.id}: ${most} cars on the road at once`);
+    assert.equal(race.blocks.length <= 5, true);
+  }
+});
+
+test('the first police chase can be escaped on Fun by a beginner, even one who never sees a roadblock', () => {
+  const first = EVENTS.find(e => e.type === 'pursuit');
+  let seeing = 0, blindWins = 0;
+  for (let seed = 1; seed <= 12; seed++) {
+    if (chase(first, 'fun', seed, { clumsy: true }).result.win) seeing++;
+    if (chase(first, 'fun', seed, { clumsy: true, blind: true }).result.win) blindWins++;
+  }
+  assert.ok(seeing >= 11, `seeing beginner escaped ${seeing} of 12`);
+  assert.ok(blindWins >= 9, `blind beginner escaped ${blindWins} of 12`);
+});
+
+test('a careful driver can escape every chase on Hard, and Brutal is possible', () => {
+  for (const e of EVENTS.filter(e => e.type === 'pursuit')) {
+    let hard = 0, brutal = 0;
+    for (let seed = 1; seed <= 10; seed++) {
+      if (chase(e, 'hard', seed, { carId: 'mako' }).result.win) hard++;
+      if (chase(e, 'brutal', seed, { carId: 'lumen' }).result.win) brutal++;
+    }
+    assert.ok(hard >= 7, `${e.id} on Hard: ${hard} of 10`);
+    assert.ok(brutal >= 2, `${e.id} on Brutal: ${brutal} of 10`);
+  }
+});

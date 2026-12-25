@@ -118,6 +118,13 @@ function create(ctx) {
     ctx.setControls('menu'); hud.show(false); sound.quiet(); ctx.audio.song(SONGS.menu);
   }
 
+  // Gives a car its model and colours. Police units can join a chase after it has started.
+  function dress(c) {
+    c.mesh = carMesh(c.stats.body, c.kind === 'cop' || c.kind === 'block');
+    c.paintRgb = c === race.player ? c.paint : hex(c.paint);
+    c.glowRgb = c === race.player ? c.glow : c.glow ? hex(c.glow) : null;
+  }
+
   function start(ev) {
     event = ev;
     screens.clear();
@@ -127,11 +134,7 @@ function create(ctx) {
     loadWorld(race.track, race.features);
     skids.length = 0;
     for (const pod of race.pods) { const at = race.track.at(pod.s, pod.lat); pod.x = at.x; pod.y = at.y; pod.z = at.z; }
-    for (const c of race.cars) {
-      c.mesh = carMesh(c.stats.body, c.kind === 'cop');
-      c.paintRgb = c === race.player ? c.paint : hex(c.paint);
-      c.glowRgb = c === race.player ? c.glow : c.glow ? hex(c.glow) : null;
-    }
+    for (const c of race.cars) dress(c);
     state = 'race'; wrongT = 0; particles.length = 0; prev = new Map(); confetti = 0; trails.clear();
     radioWait = 5; aheadOf.clear(); recorder.restart();
     ghost = ev.type === 'trial' ? save.ghost[ev.track] || null : null;
@@ -236,7 +239,11 @@ function create(ctx) {
       else if (e.type === 'turbo') { hud.message(e.tier > 1 ? 'SUPER TURBO' : 'TURBO', 0.7); ctx.audio.play('whoosh'); }
       else if (e.type === 'takedown') { hud.message(e.cop ? 'COP DOWN' : 'TAKEDOWN', 1.1); ctx.audio.play('explode', { volume: 0.7 }); ctx.input.rumble(0.8, 200); shake = 0.8; ines('takedown', '', false, true); }
       else if (e.type === 'out') { hud.message(`${e.name.toUpperCase()} IS OUT · ${e.left} LEFT`, 1.4); ctx.audio.play('error'); }
-      else if (e.type === 'roadblock') hud.message('POLICE AHEAD', 1.2);
+      else if (e.type === 'roadblock') { hud.message(`ROADBLOCK · GAP ON THE ${e.side > 0 ? 'RIGHT' : 'LEFT'}`, 2.2); ctx.audio.play('error'); ines('block', '', true); }
+      else if (e.type === 'spikes') { hud.message(`SPIKE STRIP · KEEP ${e.side > 0 ? 'RIGHT' : 'LEFT'}`, 2.2); ctx.audio.play('error'); ines('spikes', '', true, true); }
+      else if (e.type === 'spiked') { hud.message('TYRES HIT', 1.2); ctx.audio.play('explode', { volume: 0.7 }); ctx.input.rumble(0.9, 260); shake = 1; flash = 0.8; }
+      else if (e.type === 'heat') { hud.message(`HEAT ${e.level}`, 1.3); ctx.audio.play('power', { volume: 0.5 }); ines('heat', '', true); }
+      else if (e.type === 'rejoin') hud.message('POLICE AHEAD', 1.2);
       else if (e.type === 'win') { hud.message('FINISH!', 2.2); ctx.audio.play('win'); sound.quiet(); confetti = 1.6; }
       else if (e.type === 'lose') { hud.message(String(e.reason).toUpperCase(), 2.2); ctx.audio.play('lose'); sound.quiet(); }
     }
@@ -362,7 +369,7 @@ function create(ctx) {
     wrongT = p.wrongWay || (Math.abs(p.speed) < 2 && race.time > 3 && gas > 0.5) ? wrongT + dt : 0;
     if (wrongT > 0.2 && p.wrongWay) hud.message('WRONG WAY', 0.2);
     if (input.pressed('reset') || (wrongT > 2.5 && ctx.difficulty.assist > 0 && !race.over)) { resetPlayer(race); wrongT = 0; }
-    for (const c of race.cars) prev.set(c, [c.x, c.y, c.z, c.h]);
+    for (const c of race.cars) { if (!c.mesh) dress(c); prev.set(c, [c.x, c.y, c.z, c.h]); }
     stepRace(race, { steer: input.axis('steer'), throttle: gas, brake, drift: input.down('drift'), nitro: input.down('nitro'), item: input.down('item') }, dt);
     radioWait -= dt;
     const lap = race.events.find(e => e.type === 'lap');
@@ -408,6 +415,7 @@ function create(ctx) {
     let target = null;
     if (race) {
       for (const c of race.cars) {
+        if (!c.mesh) dress(c);            // a police unit that joined during the last update
         const b = prev.get(c);
         let x = c.x, y = c.y, z = c.z, h = c.h;
         if (b && Math.abs(b[0] - c.x) < 8 && Math.abs(b[2] - c.z) < 8) {
@@ -452,6 +460,7 @@ function create(ctx) {
       softSprites(push) {
         for (const s of skids) if (Math.abs(s[0] - cam.eye[0]) + Math.abs(s[2] - cam.eye[2]) < 110) push(s[0], s[1], s[2], 0, 0, 0, 0.7, 0.5, true);
         for (const s of shown) push(s.x, s.y - (s.c.air || 0) + 0.04, s.z, 0, 0, 0, 0.75, 2.7, true);
+        if (race && race.spikes) for (const k of race.spikes) for (let i = 0; i <= 14; i++) push(k.ax + (k.bx - k.ax) * i / 14, k.y + 0.03, k.az + (k.bz - k.az) * i / 14, 0.02, 0.02, 0.03, 0.95, 0.75, true);
         for (const q of particles) if (q.soft) push(q.x, q.y, q.z, q.color[0], q.color[1], q.color[2], q.alpha * (q.life / q.max), q.size, false);
       },
       lightSprites(push) {
@@ -469,7 +478,7 @@ function create(ctx) {
             const big = sparks ? s.c.turboTier : 1.5;
             push(s.x - fx * (half - 0.4) - fz * side, s.y + 0.3, s.z - fz * (half - 0.4) + fx * side, big > 1 ? 1 : 0.3, big > 1 ? 0.55 : 0.75, big > 1 ? 0.1 : 1, 0.9, 0.5 + big * 0.2 + Math.random() * 0.25, false);
           }
-          if (s.c.kind === 'cop') push(s.x, s.y + 1.6, s.z, blink ? 1 : 0.1, 0.15, blink ? 0.15 : 1, 0.9, 3.2, false);
+          if (s.c.kind === 'cop' || s.c.kind === 'block') push(s.x, s.y + 1.6, s.z, blink ? 1 : 0.1, 0.15, blink ? 0.15 : 1, 0.9, 3.2, false);
         }
         for (const q of particles) if (!q.soft) push(q.x, q.y, q.z, q.color[0], q.color[1], q.color[2], q.alpha * (q.life / q.max), q.size, false);
         if (!race) return;
@@ -478,6 +487,17 @@ function create(ctx) {
           for (const side of [-0.55, 0.55]) push(t[i] - t[i + 3] * side, t[i + 1], t[i + 2] + t[i + 4] * side, 1, 0.08, 0.14, a, 0.42, false);
         }
         for (const pod of race.pods) if (pod.cool <= 0 && Math.abs(pod.x - cam.eye[0]) + Math.abs(pod.z - cam.eye[2]) < 130) push(pod.x, pod.y + 1.35, pod.z, 1, 0.7, 0.2, 0.28, 2.2, false);
+        if (race.spikes) for (const k of race.spikes) for (let i = 0; i <= 14; i++) {
+          const f = i / 14, on = (i + Math.floor(time * 6)) % 2;
+          push(k.ax + (k.bx - k.ax) * f, k.y + 0.25, k.az + (k.bz - k.az) * f, 1, on ? 0.15 : 0.6, 0.1, on ? 0.95 : 0.5, on ? 1.1 : 0.7, false);
+        }
+        // From heat 4 a helicopter holds its searchlight on you.
+        if (race.heat >= 4 && target && !race.over) {
+          const wx = Math.sin(time * 0.9) * 2.5, wz = Math.cos(time * 0.7) * 2.5;
+          push(target.x + wx, target.y + 0.1, target.z + wz, 0.75, 0.85, 1, 0.16, 9, true);
+          push(target.x + wx * 4 - 18, target.y + 46, target.z + wz * 4 - 12, 1, 0.2, 0.2, blink ? 0.9 : 0.2, 1.6, false);
+          push(target.x + wx * 4 - 18, target.y + 45.4, target.z + wz * 4 - 12, 0.9, 0.95, 1, 0.9, 1.1, false);
+        }
         for (const m of race.mines) push(m.x, m.y + 0.5, m.z, 0.7, 0.25, 1, m.arm > 0 ? 0.25 : 0.45 + 0.3 * Math.sin(time * 9), 2, false);
         for (const d of race.drones) if (d.x !== undefined) push(d.x, d.y, d.z, 1, 0.3, 0.2, 0.8, 1.5, false);
         for (const s of shown) if (s.c.shield > 0) for (let i = 0; i < 10; i++) {

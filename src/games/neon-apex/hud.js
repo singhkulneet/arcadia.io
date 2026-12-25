@@ -66,7 +66,7 @@ export function createHud(root) {
       const laps = Math.ceil(race.laps);
       text('lap', race.type === 'knockout' ? `Last place out in ${Math.max(0, Math.ceil(race.knockIn))}s` : race.type === 'pursuit' ? `Escape ${Math.max(0, Math.ceil((race.laps * race.track.length - p.prog) / 100) / 10).toFixed(1)} km` : `Lap ${Math.min(laps, Math.max(1, Math.floor(p.prog / race.track.length) + 1))}/${laps}`);
       if (race.type === 'drift') text('pos', `${race.drift.score.toLocaleString('en')} / ${race.target.toLocaleString('en')}`);
-      else if (race.type === 'pursuit') text('pos', 'PURSUIT');
+      else if (race.type === 'pursuit') text('pos', 'HEAT ' + '★'.repeat(race.heat) + '☆'.repeat(Math.max(0, race.heatMax - race.heat)));
       else if (race.type === 'trial') text('pos', race.ghostTime ? 'Ghost ' + fmtTime(race.ghostTime) : 'Set a lap');
       else text('pos', `${position(race)} / ${race.rivals.length + 1}`);
       const integ = race.type === 'pursuit';
@@ -79,7 +79,7 @@ export function createHud(root) {
         for (const c of race.cars) {
           if (c.kind === 'traffic') continue;
           const [a, b] = toMap(c.x, c.z);
-          map.fillStyle = c === p ? '#fff' : c.kind === 'cop' ? '#4a7bff' : '#ff2a6d';
+          map.fillStyle = c === p ? '#fff' : c.kind === 'cop' || c.kind === 'block' ? '#4a7bff' : '#ff2a6d';
           map.beginPath(); map.arc(a, b, c === p ? 6 : 4.5, 0, 7); map.fill();
         }
       }

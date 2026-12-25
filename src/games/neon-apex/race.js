@@ -99,13 +99,16 @@ function copInput(cop, race, dt) {
   const gap = p.prog - cop.prog;
   const near = Math.abs(gap) < 30;
   let tx, tz;
-  if (near && gap > -6) { tx = p.x + p.vx * 0.25; tz = p.z + p.vz * 0.25; }
+  // A boxer gets in front and slows down in your lane instead of ramming from behind.
+  if (cop.boxer && near && gap > -9 && gap < 10) { const ti = tr.pts[(cop.idx + 7) % tr.count], lat = clamp(p.lat + (cop.lat > p.lat ? 4.2 : -4.2), -tr.half + 2, tr.half - 2); tx = ti.x + ti.rx * lat; tz = ti.z + ti.rz * lat; }
+  else if (cop.boxer && gap <= -9 && gap > -30) { const ti = tr.pts[(cop.idx + 5) % tr.count]; tx = ti.x + ti.rx * p.lat; tz = ti.z + ti.rz * p.lat; }
+  else if (near && gap > -6) { tx = p.x + p.vx * 0.25; tz = p.z + p.vz * 0.25; }
   else {
     const ti = tr.pts[(cop.idx + 7) % tr.count];
     tx = ti.x + ti.rx * ti.line; tz = ti.z + ti.rz * ti.line;
   }
   const target = gap < -12 ? Math.max(12, p.speed - 14) : Math.min(cop.plan[(cop.idx + 2) % tr.count] + (near ? 12 : 0), cop.stats.speed * 1.3);
-  cop.speedScale = race.diff.copSpeed * (gap > 60 ? 1.22 : 1);
+  cop.speedScale = race.diff.copSpeed * (gap > 60 ? 1.22 : cop.boxer && gap > -9 && gap < 12 ? 1.1 : 1) * (cop.inter ? 1.05 : 1);
   cop.ramCool = Math.max(0, (cop.ramCool || 0) - dt);
   const inp = { steer: steerTo(cop, tx, tz), throttle: 1, brake: 0, drift: false, nitro: false };
   if (cop.speed > target + 2) { inp.throttle = 0; inp.brake = 0.7; }
@@ -116,7 +119,7 @@ function copInput(cop, race, dt) {
     const at = tr.at(p.s + off, ahead ? (race.rand() - 0.5) * 12 : cop.laneBias || 0);
     Object.assign(cop, { x: at.x, z: at.z, y: at.y, h: at.h, idx: at.i, s: ((p.s + off) % tr.length + tr.length) % tr.length, prog: p.prog + off,
       vx: Math.sin(at.h) * v, vz: Math.cos(at.h) * v });
-    if (ahead) race.events.push({ type: 'roadblock' });
+    if (ahead) race.events.push({ type: 'rejoin' });
   }
   return inp;
 }
@@ -171,6 +174,9 @@ export function makeRace(event, diffId, playerStats, opts) {
       cop.plan = speedPlan(track, stats, 1.0);
       race.cops.push(cop);
     }
+    race.copStats = stats;
+    race.heat = 1; race.heatT = 0; race.blocks = []; race.spikes = []; race.blockIn = 4; race.blockNo = 0;
+    race.heatMax = Math.min(5, diff.heatMax + (event.level || 0));
   }
   // Civilian traffic keeps to its lane; skimming past it refills nitro.
   const trafficCount = { pursuit: 14, duel: 9, circuit: diff.id === 'fun' ? 5 : 8 }[event.type] || 0;
@@ -354,6 +360,84 @@ function stepItems(race, dt, pressed) {
   for (let i = race.pulses.length - 1; i >= 0; i--) if ((race.pulses[i].t += dt) > 0.45) race.pulses.splice(i, 1);
 }
 
+// ---- Police heat: the longer a chase runs, the more they send ----
+function spawnCop(race, inter) {
+  const { track, player: p } = race, k = race.cops.length;
+  const stats = Object.assign({}, race.copStats);
+  if (inter) { stats.speed *= 1.04; stats.accel *= 1.15; stats.body = { len: 4.7, wid: 2.1, roof: 1.2, nose: 0.6, tail: 0.9, spoiler: 0.2, cab: -0.1 }; }
+  const cop = makeCar(track, stats, p.s - 70 - k * 8, k % 2 ? 4 : -4, { name: inter ? 'Interceptor' : 'Harbor Police', kind: 'cop', paint: inter ? 0x10131c : 0xf4f6ff, glow: 0x2244ff,
+    mass: inter ? 1.5 : 1.3, laneBias: k % 2 ? 4 : -4, inter, boxer: !inter });
+  cop.prog = p.prog - 70 - k * 8;
+  cop.vx = Math.sin(cop.h) * p.speed; cop.vz = Math.cos(cop.h) * p.speed;
+  cop.plan = speedPlan(track, stats, 1.0);
+  race.cops.push(cop); race.cars.push(cop);
+}
+// A clear stretch ahead of the player for a roadblock or a spike strip: away from ramps and not in a tight bend.
+function clearSpot(race, ahead) {
+  const { track, player: p } = race;
+  for (let t = 0; t < 8; t++) {
+    const s = (p.s + ahead + t * 40) % track.length, i = Math.floor(s / track.ds) % track.count;
+    const bendy = Math.abs(track.pts[i].k) > 0.007;
+    const busy = race.features.some(f => { const d = Math.abs(f.s - s); return Math.min(d, track.length - d) < 45; });
+    if (!bendy && !busy) return { s, off: ahead + t * 40 };
+  }
+  return null;
+}
+function roadblock(race) {
+  const { track, player: p, diff } = race, spot = clearSpot(race, 240);
+  if (!spot) return false;
+  const half = track.half, side = race.rand() < 0.5 ? -1 : 1, gapAt = side * (half - 1.2 - diff.gap / 2);
+  for (let lat = -half + 2.6; lat <= half - 2.5; lat += 4.9) {
+    if (Math.abs(lat - gapAt) < diff.gap / 2 + 2.4) continue;
+    const car = makeCar(track, race.copStats, spot.s, lat, { name: 'Roadblock', kind: 'block', paint: 0xf4f6ff, glow: 0x2244ff, mass: 2.4 });
+    car.h = wrapAngle(car.h + Math.PI / 2 * (lat > 0 ? 1 : -1)); car.prog = p.prog + spot.off; car.lights = true;
+    race.blocks.push(car); race.cars.push(car);
+  }
+  race.events.push({ type: 'roadblock', side });
+  return true;
+}
+function spikeStrip(race) {
+  const { track, player: p } = race, spot = clearSpot(race, 210);
+  if (!spot) return false;
+  const half = track.half, side = race.rand() < 0.5 ? -1 : 1;      // the open lane is on this side
+  const from = side > 0 ? -half + 0.6 : -half * 0.12, to = side > 0 ? half * 0.12 : half - 0.6;
+  const a = track.at(spot.s, from), b = track.at(spot.s, to);
+  race.spikes.push({ s: spot.s, prog: p.prog + spot.off, from, to, ax: a.x, az: a.z, bx: b.x, bz: b.z, y: a.y });
+  race.events.push({ type: 'spikes', side });
+  return true;
+}
+function stepHeat(race, dt) {
+  const { player: p, diff, track } = race;
+  if (race.time > 3 && race.heat < race.heatMax && (race.heatT += dt) >= diff.heat) {
+    race.heatT = 0; race.heat++;
+    if (race.heat === 2 || race.heat === 4) spawnCop(race, race.heat === 4);
+    addStyle(race, 200 * race.heat);
+    race.events.push({ type: 'heat', level: race.heat });
+  }
+  // From heat 3 the road ahead gets closed; at heat 5 every other closure is a spike strip.
+  if (race.heat >= 3 && !race.blocks.length && !race.spikes.length && (race.blockIn -= dt) <= 0) {
+    const left = race.laps * track.length - p.prog;
+    if (left > 420 && p.speed > 20) {
+      const spikes = race.heat >= 5 && race.blockNo % 2 === 1;
+      if (spikes ? spikeStrip(race) : roadblock(race)) { race.blockNo++; race.blockIn = 30 - race.heat * 3.5; } else race.blockIn = 3;
+    }
+  }
+  for (let i = race.blocks.length - 1; i >= 0; i--) {
+    const b = race.blocks[i];
+    if (p.prog - b.prog > 90) { race.blocks.splice(i, 1); race.cars.splice(race.cars.indexOf(b), 1); }
+  }
+  for (let i = race.spikes.length - 1; i >= 0; i--) {
+    const k = race.spikes[i], d = p.prog - k.prog;
+    if (d > -1.6 && d < 1.6 && p.lat > k.from && p.lat < k.to && p.air < 0.3 && p.immune <= 0 && p.wreck <= 0) {
+      spinOut(p, 0.8, 1, race.rand() < 0.5 ? -1 : 1);
+      p.vx *= 0.55; p.vz *= 0.55; p.immune = 3; p.drifting = false; p.turbo = 0;
+      race.integrity -= diff.ram * 1.3;
+      race.events.push({ type: 'spiked' });
+    }
+    if (d > 70) race.spikes.splice(i, 1);
+  }
+}
+
 // Ramming something hard while boosting knocks it out of control.
 function takedown(race, victim, force) {
   const p = race.player;
@@ -363,6 +447,7 @@ function takedown(race, victim, force) {
   victim.vx += Math.sin(p.h) * 6; victim.vz += Math.cos(p.h) * 6; victim.vy = 4.5;
   p.nitro = Math.min(1, p.nitro + 0.3);
   race.takedowns++; addStyle(race, 500);
+  if (race.type === 'pursuit') race.heatT += 5;       // wrecking their cars gets attention
   if (race.type === 'pursuit' && victim.kind === 'cop') race.integrity = Math.min(1, race.integrity + 0.12);
   race.events.push({ type: 'takedown', cop: victim.kind === 'cop' });
   return true;
@@ -456,6 +541,7 @@ export function stepRace(race, input, dt) {
     // Through a long bend a rival hangs the tail out, as a drifting player does. Only the pose: its path is unchanged.
     if (r.sliding && r.wreck <= 0 && !r.air) r.yawOff += (-Math.sign(track.pts[r.idx].k) * (r.me.show ? 0.44 : 0.3) - r.yawOff) * Math.min(1, dt * 16);
   }
+  if (race.blocks) for (const b of race.blocks) stepCar(b, Object.assign({}, idle, { brake: 1 }), track, dt, { wall: 0.2 });
   for (const c of race.cops) if (green) stepCar(c, race.over && !race.result.win ? Object.assign({}, idle, { brake: 0.6 }) : copInput(c, race, dt), track, dt, { wall: 0.2 });
   for (const t of race.traffic) {
     const ti = track.pts[(t.idx + 4) % track.count];
@@ -471,6 +557,11 @@ export function stepRace(race, input, dt) {
     const other = h.a === p ? h.b : h.a;
     if (!race.over && takedown(race, other, h.force)) continue;
     p.hit = Math.max(p.hit, h.force * (diff.id === 'fun' ? 0.7 : 1));
+    if (other.kind === 'block' && !race.over && h.force > 5 && !(other.ramCool > 0)) {
+      other.ramCool = 1.5;
+      race.integrity -= diff.ram * clamp(h.force / 14, 0.6, 2.2);
+      race.events.push({ type: 'ram' });
+    }
     if (other.kind === 'cop' && !race.over && other.wreck <= 0 && h.force > 2 && !(other.ramCool > 0)) {
       other.ramCool = 1.2;
       race.integrity -= diff.ram * clamp(h.force / 8, 0.5, 1.6);
@@ -529,6 +620,8 @@ export function stepRace(race, input, dt) {
 
     if (race.type === 'knockout') knockout(race, dt);
     else if (race.type === 'pursuit') {
+      stepHeat(race, dt);
+      for (const b of race.blocks) b.ramCool = Math.max(0, (b.ramCool || 0) - dt);
       const pinned = p.speed < 7 && race.time > 4 && race.cops.some(c => c.wreck <= 0 && Math.hypot(c.x - p.x, c.z - p.z) < 9);
       if (pinned) race.integrity -= dt * diff.ram * 2.6;
       if (race.integrity <= 0) { race.integrity = 0; endRace(race, false, 'Busted'); }
