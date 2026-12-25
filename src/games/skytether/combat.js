@@ -12,8 +12,9 @@ export const TYPES = {
   heavy:  { name: 'Hauler',    hp: 175, speed: 3.6, reach: 3.4, dmg: 19, scale: 1.45, coat: [0.85, 0.48, 0.12], head: [0.55, 0.4, 0.32],  legs: [0.34, 0.26, 0.2] },
   drone:  { name: 'Drone',     hp: 26,  speed: 8,   reach: 24,  dmg: 7,  scale: 1,    flies: true },
   brakk:  { name: 'Foreman Brakk', hp: 900, speed: 4.6, reach: 4.2, dmg: 22, scale: 2.15, boss: true, coat: [0.95, 0.66, 0.08], head: [0.5, 0.36, 0.3], legs: [0.22, 0.2, 0.22] },
-  magpie: { name: 'Magpie',    hp: 640, speed: 13,  reach: 30,  dmg: 9,  scale: 1.15, boss: true, flies: true, coat: [0.08, 0.09, 0.14], head: [0.9, 0.92, 0.95], legs: [0.85, 0.87, 0.95] },
-  ashe:   { name: 'Director Ashe', hp: 1250, speed: 7.5, reach: 3.4, dmg: 18, scale: 1.35, boss: true, coat: [0.92, 0.9, 0.82], head: [0.75, 0.56, 0.46], legs: [0.8, 0.66, 0.34] },
+  magpie: { name: 'Magpie',    hp: 640, speed: 13,  reach: 30,  dmg: 9,  scale: 1.15, boss: true, flies: true, wings: true, coat: [0.08, 0.09, 0.14], head: [0.9, 0.92, 0.95], legs: [0.85, 0.87, 0.95] },
+  custodian: { name: 'The Custodian', hp: 1100, speed: 14, reach: 30, dmg: 10, scale: 1.5, boss: true, flies: true, wings: true, phases: true, coat: [0.82, 0.88, 0.94], head: [0.15, 0.85, 0.8], legs: [0.45, 0.52, 0.64] },
+  ashe:   { name: 'Director Ashe', hp: 1250, speed: 7.5, reach: 3.4, dmg: 18, scale: 1.35, boss: true, phases: true, coat: [0.92, 0.9, 0.82], head: [0.75, 0.56, 0.46], legs: [0.8, 0.66, 0.34] },
 }
 
 const MODE = [
@@ -220,7 +221,9 @@ export function createCombat(view, city, crowd, difficulty, mods) {
     if (!t) return false
     const ex = t.x - h.x, ez = t.z - h.z
     if ((ex * c.fx + ez * c.fz) / (Math.hypot(ex, ez) || 1) < 0.1 && Math.hypot(ex, ez) > 12) return false
-    startAttack(h, t.stun > 0 && !t.d.boss ? 'bind' : 'yank', t)
+    // somebody who has not seen you, taken from above, is strung up without a sound
+    const quiet = !t.alerted && !t.d.boss && !t.d.flies && t.type !== 'heavy' && h.y > t.y + 3
+    startAttack(h, quiet || (t.stun > 0 && !t.d.boss) ? 'bind' : 'yank', t, { quiet })
     hero.last = t
     emit('yank', { to: t })
     return true
@@ -231,7 +234,12 @@ export function createCombat(view, city, crowd, difficulty, mods) {
     t.alerted = true
     if (big && t.stun <= 0 && !(t.state === 'windup' && t.attackKind === 'slam') && t.state !== 'overload') { emit('block', { x: t.x, y: centre(t), z: t.z }); return }
     if (t.d.flies) {
-      if (t.type === 'magpie') { t.state = 'fallen'; t.t = 0; t.stun = 4.2; t.vy = -2; emit('stagger', { x: t.x, y: t.y, z: t.z }); return }
+      if (t.d.wings) {
+        // The moment to clip a flyer's wings is the swoop. On Fun a tether at any time still brings it down, briefly and not twice running.
+        const swooping = t.state === 'swoop' || (t.state === 'windup' && t.attackKind === 'swoop')
+        if (!swooping && (difficulty.level > 0 || clock < (t.yankAt || 0))) { emit('block', { x: t.x, y: centre(t), z: t.z }); return }
+        t.state = 'fallen'; t.t = 0; t.stun = swooping ? 4.2 : 2; t.vy = -2; t.yankAt = clock + 7; emit('stagger', { x: t.x, y: t.y, z: t.z }); return
+      }
       t.stun = 3; t.state = 'air'; t.vy = -6; t.rigDown = true; return
     }
     t.stun = big ? 3.4 : strong ? 4 : 3
@@ -345,7 +353,7 @@ export function createCombat(view, city, crowd, difficulty, mods) {
         } else if ((a.kind === 'yank' || a.kind === 'bind') && !a.hit && a.t > 0.12) {
           a.hit = true
           if (t) {
-            if (a.kind === 'bind') { t.state = 'bound'; t.hp = 0; t.gone = 0; hero.flow = Math.min(100, hero.flow + 10 * mods.flow); emit('bind', { x: t.x, y: t.y, z: t.z, enemy: t }); emit('ko', { x: t.x, y: centre(t), z: t.z, enemy: t }) }
+            if (a.kind === 'bind') { t.state = 'bound'; t.hp = 0; t.gone = 0; hero.flow = Math.min(100, hero.flow + 10 * mods.flow); emit('bind', { x: t.x, y: t.y, z: t.z, enemy: t, quiet: a.quiet }); if (a.quiet) hero.flow = Math.min(100, hero.flow + 10 * mods.flow); emit('ko', { x: t.x, y: centre(t), z: t.z, enemy: t }) }
             else {
               yankEffect(h, t, false)
               if (mods.twin) { const o = enemies.find(e => e !== t && alive(e) && !e.d.boss && Math.hypot(e.x - t.x, e.z - t.z) < 9); if (o) yankEffect(h, o, false) }
@@ -388,6 +396,13 @@ export function createCombat(view, city, crowd, difficulty, mods) {
 
   function shock(e, max, dmg) { shocks.push({ x: e.x, y: e.home.y, z: e.z, r: 1.5, speed: 13 + difficulty.t * 3, max, dmg, hit: false }); emit('shock', { x: e.x, y: e.home.y, z: e.z }) }
 
+  /** A boss with phases calls in drones as it weakens. */
+  function phases(e) {
+    if (!e.d.phases || e.phase >= 2 || e.hp >= e.max * (e.phase === 0 ? 0.66 : 0.33)) return
+    e.phase++; emit('phase', { enemy: e })
+    for (let i = 0; i < 1 + difficulty.level + (e.phase > 1 ? 1 : 0); i++) spawn('drone', e.x + i * 3 - 3, e.home.y, e.z + 4, e.home, { alerted: true, summoned: true })
+  }
+
   function stepEnemy(e, h, dt, tokens) {
     const d = e.d
     e.t += dt; e.flash -= dt; e.cd -= dt; e.stun -= dt
@@ -413,7 +428,7 @@ export function createCombat(view, city, crowd, difficulty, mods) {
         if (e.y <= e.home.y) e.vy = 0
         if (e.stun <= 0) { e.state = 'idle'; e.cd = rest() }
       } else {
-        const boss = e.type === 'magpie'
+        const boss = !!d.wings
         e.angle += dt * (boss ? 0.8 : 0.45) * (e.seed > 50 ? 1 : -1)
         const rad = boss ? 13 : 9
         let tx = h.x + Math.cos(e.angle) * rad, tz = h.z + Math.sin(e.angle) * rad, ty = Math.max(e.home.y + (boss ? 7 : 4), h.y + 3.5 + Math.sin(clock * 2 + e.seed))
@@ -431,7 +446,7 @@ export function createCombat(view, city, crowd, difficulty, mods) {
         } else if (e.state === 'windup' && e.t >= e.tell) {
           if (e.attackKind === 'swoop') { e.state = 'swoop'; e.t = 0; e.landed = false }
           else {
-            const n = boss ? 3 + difficulty.level : 1
+            const n = boss ? 3 + difficulty.level + e.phase * 2 : 1
             for (let i = 0; i < n; i++) fire(e, h, (i - (n - 1) / 2) * 0.13)
             e.state = 'idle'; e.cd = rest() + (boss ? 0 : 1)
           }
@@ -440,6 +455,7 @@ export function createCombat(view, city, crowd, difficulty, mods) {
           if (e.t > 1.5) { e.state = 'idle'; e.cd = rest() }
         }
       }
+      phases(e)
       return
     }
 
@@ -512,10 +528,7 @@ export function createCombat(view, city, crowd, difficulty, mods) {
       if (e.t > 2.6) { e.state = 'idle'; e.cd = rest() * 0.5 }
     }
 
-    if (e.type === 'ashe' && e.phase < 2 && e.hp < e.max * (e.phase === 0 ? 0.66 : 0.33)) {
-      e.phase++; emit('phase', { enemy: e })
-      for (let i = 0; i < 1 + difficulty.level + (e.phase > 1 ? 1 : 0); i++) spawn('drone', e.x + i * 3 - 3, e.home.y, e.z + 4, e.home, { alerted: true, summoned: true })
-    }
+    phases(e)
 
     // don't stand inside one another
     for (const o of enemies) if (o !== e && alive(o) && !o.d.flies) {
@@ -565,10 +578,10 @@ export function createCombat(view, city, crowd, difficulty, mods) {
   // ---- picture
   function draw(h, camera, t, dt, hand) {
     let nd = 0, nw = 0
-    const mag = enemies.find(e => e.type === 'magpie' && e.hp > 0)
+    const mag = enemies.find(e => e.d.wings && e.hp > 0)
     wings.forEach((w, i) => {
       if (!mag) return w.hide()
-      const s = i ? 1 : -1, rx = Math.cos(mag.yaw) * s, rz = -Math.sin(mag.yaw) * s, down = mag.state === 'fallen', beat = down ? -0.9 : Math.sin(t * 5) * 0.45
+      const s = i ? 1 : -1, span = mag.d.scale / 1.15, rx = Math.cos(mag.yaw) * s * span, rz = -Math.sin(mag.yaw) * s * span, down = mag.state === 'fallen', beat = down ? -0.9 : Math.sin(t * 5) * 0.45
       const pts = Array.from({ length: 6 }, (_, k) => { const u = k / 5, out = 0.3 + u * 3.1; return v3(mag.x + rx * out * Math.cos(beat * u) - Math.sin(mag.yaw) * u * u * 1.2, mag.y + 1.7 + Math.sin(beat) * u * 1.8, mag.z + rz * out * Math.cos(beat * u) - Math.cos(mag.yaw) * u * u * 1.2) })
       w.set(pts, camera, u => 1.25 * (1 - u * 0.85), 0.96)
     })
@@ -598,7 +611,7 @@ export function createCombat(view, city, crowd, difficulty, mods) {
       else if (e.state === 'air') p = pose('air', t)
       else if (e.state === 'dazed' || e.state === 'overload') p = pose('dazed', t + e.seed)
       else if (e.state === 'fallen') p = pose('down')
-      else if (e.type === 'magpie') p = pose('glide')
+      else if (e.d.wings) p = pose('glide')
       else if (e.move > 0.8) { e.stride = (e.stride || 0) + e.move * dt * 1.6 / e.d.scale; p = pose('run', e.stride, clamp((e.move - 3) / 8, 0, 1)) }
       else p = pose(e.alerted ? 'guard' : 'idle', t + e.seed)
       r.apply(p, dt, e.state === 'strike' ? 28 : 12)

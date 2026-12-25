@@ -69,6 +69,8 @@ async function create(ctx) {
     Object.assign(mods, { power: u.power || 0, armor: (u.armor || 0) * 0.14, speed: 1 + (u.speed || 0) * 0.07, gust: u.gust || 0, flow: 1 + (u.flow || 0) * 0.35, twin: !!u.twin })
   }
   upgraded()
+  // the story grew past chapter ten: a save that ended there carries on into the new chapters
+  if (data.completed.includes('lights-up') && data.ch === 9 && !data.completed.includes('night-shift')) { data.ch = 10; data.step = 0 }
 
   const start = data.pos || (() => { const r = city.roofNear(-152, 114, 18); return [r.x, r.y, r.z] })()
   const hero = createHero(start[0], Math.max(start[1], city.floorAt(start[0], start[2], start[1] + 1)), start[2])
@@ -91,7 +93,9 @@ async function create(ctx) {
     checkpoint() { data.pos = [+hero.safe.x.toFixed(1), +hero.safe.y.toFixed(1), +hero.safe.z.toFixed(1)]; save.commit() },
     complete(ch, pay, next) {
       ctx.audio.play('win'); combat.hero.hp = combat.hero.max
-      if (next == null) pending = { lines: EPILOGUE, wait: 0, done: () => screens.complete(ch, pay, next) }
+      // every chapter closes on a short scene; the last one runs on into the epilogue
+      const lines = [...(ch.outro || []), ...(next == null ? EPILOGUE : [])]
+      if (lines.length) pending = { lines, wait: 0, done: () => screens.complete(ch, pay, next) }
       else screens.complete(ch, pay, next)
     },
     // a story scene; it starts once the hero has their feet under them
@@ -217,12 +221,16 @@ async function create(ctx) {
       else if (e.type === 'tell') sound.tell()
       else if (e.type === 'yank') sound.zap()
       else if (e.type === 'stagger') burst(e.x, e.y, e.z, [0.4, 1, 0.9], 14, 6)
-      else if (e.type === 'bind') { sound.bind(); burst(e.x, e.y + 1, e.z, [0.4, 1, 0.9], 20, 5) }
+      else if (e.type === 'bind') { sound.bind(); burst(e.x, e.y + 1, e.z, [0.4, 1, 0.9], 20, 5); if (e.quiet) hud.banner('', 'Quiet takedown', 0.9) }
       else if (e.type === 'shock') { ctx.audio.play('land'); dust(e.x, e.y, e.z, 30); cam.shake = 0.45 }
       else if (e.type === 'pulse') { ctx.audio.play(e.small ? 'bighit' : 'explode', { volume: 0.7 }); rings.push({ x: e.x, y: e.y, z: e.z, r: 1, max: e.small ? 8 : 14 }); burst(e.x, e.y + 1, e.z, [0.4, 1, 0.9], e.small ? 30 : 70, 22, 0.8); cam.shake = 0.6 }
       else if (e.type === 'boom') { ctx.audio.play('explode', { volume: 0.8 }); burst(e.x, e.y, e.z, [1, 0.6, 0.2], 46, 17, 1.1); burst(e.x, e.y, e.z, [0.4, 1, 0.95], 24, 10, 0.7); rings.push({ x: e.x, y: e.y - 0.5, z: e.z, r: 1, max: 7 }); cam.shake = Math.max(cam.shake, 0.55); ctx.input.rumble(0.8, 110) }
       else if (e.type === 'finisher') { if (!ctx.settings.reducedMotion) { fx.finisher = 1.3; fx.foe = e.enemy; combat.slowmo(1.3) } sound.perfect() }
-      else if (e.type === 'phase') { hud.say([['A', e.enemy.phase === 1 ? "Enough. Drones!" : "You will NOT switch off my city!"]]); ctx.audio.play('power') }
+      else if (e.type === 'phase') {
+        const first = e.enemy.phase === 1
+        hud.say([e.enemy.type === 'custodian' ? ['C', first ? 'Threat persists. Releasing the flock.' : 'Promise not recognised. Promise not recognised.'] : ['A', first ? "Enough. Drones!" : "You will NOT switch off my city!"]])
+        ctx.audio.play('power')
+      }
     }
     combat.events.length = 0
   }

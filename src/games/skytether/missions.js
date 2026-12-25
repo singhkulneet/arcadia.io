@@ -1,6 +1,6 @@
 // Plays the story, the courier trials, street crimes and the collectible sparks.
 import * as THREE from 'three'
-import { CHAPTERS, TRIALS } from './story.js'
+import { CHAPTERS, TRIALS, PARCELS, RADIO, districtOf } from './story.js'
 import { PITCH, HALF, SPIRE } from './city.js'
 import { Rig, pose } from './rig.js'
 import { rng, clamp } from './util.js'
@@ -40,7 +40,7 @@ export function createDirector(api) {
   // ---- state
   const D = {
     mode: 'roam', chapter: -1, step: 0, stepData: null, wave: 0, waveWait: 0, clock: 0, time: 0, idx: 0,
-    chase: null, trial: null, crime: null, crimeWait: 25, failWait: 0, done: false,
+    chase: null, trial: null, crime: null, job: null, crimeWait: 25, radioWait: 40, failWait: 0, done: false,
     objective: { text: '', sub: '' }, marker: null, power: 1, targetPower: 1,
   }
   const civ = { rig: new Rig(), on: false, x: 0, y: 0, z: 0 }
@@ -110,7 +110,7 @@ export function createDirector(api) {
     D.mode = 'story'; D.chapter = i; D.step = step; D.targetPower = 1
     const ch = CHAPTERS[i]
     if (ch.dark) D.targetPower = [...ch.steps.slice(0, step)].reverse().find(x => x.power != null)?.power ?? (ch.id === 'blackout' ? 0.12 : 0.35)
-    D.trial = null; endCrime()
+    D.trial = null; D.job = null; endCrime()
     persist()
     beginStep()
     if (step === 0 && ch.intro) api.scene(ch.intro, { site: D.site })
@@ -118,7 +118,7 @@ export function createDirector(api) {
 
   function startRoam() {
     D.mode = 'roam'; D.chapter = -1; D.stepData = null; D.marker = null; D.targetPower = 1; D.chase = null
-    combat.clear(); events.clear(); D.trial = null; endCrime(); D.crimeWait = 14
+    combat.clear(); events.clear(); D.trial = null; D.job = null; endCrime(); D.crimeWait = 10; D.radioWait = 45
     persist()
   }
 
@@ -300,6 +300,61 @@ export function createDirector(api) {
     }
   }
 
+  // ---- rush parcels: a pickup, a clock, and a run of them if you keep being early
+  const jobRoofs = city.roofs.filter(r => !r.spire && Math.min(r.x1 - r.x0, r.z1 - r.z0) > 14)
+  function jobRoof(from, lo, hi) {
+    const list = jobRoofs.filter(r => { const d = Math.hypot(r.x - from.x, r.z - from.z); return d > lo && d < hi })
+    return list[Math.floor(Math.random() * list.length)] || null
+  }
+  function newJob(h, from, chain = 0) {
+    const a = from || jobRoof(h, 60, 160), b = a && jobRoof(a, 240, 460)
+    if (!a || !b) return false
+    const dist = Math.hypot(b.x - a.x, b.z - a.z), parcel = PARCELS[Math.floor(Math.random() * PARCELS.length)]
+    D.job = { a, b, dist, parcel, chain, state: from ? 'carry' : 'pickup', t: 0, limit: Math.round(dist / difficulty.mix([14, 17, 20]) + 8), to: districtOf(b.x, b.z) }
+    if (from) api.say([['O', `There's another one on that roof. ${parcel[0]} for ${D.job.to}. ${D.job.limit} seconds.`]])
+    else api.say([['O', `Rush parcel on the marked roof, going to ${D.job.to}. If you have a minute.`]])
+    return true
+  }
+  const onRoof = (h, r) => Math.hypot(h.x - r.x, h.z - r.z) < 9 && Math.abs(h.y - r.y) < 4 && h.mode !== 'air' && h.mode !== 'swing' && h.mode !== 'zip'
+  function runJob(h, dt) {
+    const j = D.job
+    j.t += dt
+    if (j.state === 'pickup') {
+      D.marker = { x: j.a.x, y: j.a.y + 1.5, z: j.a.z }
+      D.objective = { text: 'Rush parcel', sub: `Pickup ${Math.hypot(h.x - j.a.x, h.z - j.a.z).toFixed(0)} m away` }
+      if (onRoof(h, j.a)) { j.state = 'carry'; j.t = 0; api.cue('step'); api.say([['O', `${j.parcel[0]} for ${j.to}. ${j.parcel[1]}`], ['O', `${j.limit} seconds on the clock.`]]) }
+      else if (j.t > 75) { D.job = null; D.crimeWait = 15; api.toast('Another courier took the parcel.') }
+      return
+    }
+    const left = j.limit - j.t, d = Math.hypot(h.x - j.b.x, h.z - j.b.z)
+    D.marker = { x: j.b.x, y: j.b.y + 1.5, z: j.b.z }
+    D.objective = { text: `${j.parcel[0]} for ${j.to}`, sub: left >= 0 ? `${Math.ceil(left)} s · ${d.toFixed(0)} m` : `Late · ${d.toFixed(0)} m` }
+    if (!onRoof(h, j.b)) return
+    const data = save.data, early = left >= 0, express = j.t < j.limit * 0.55
+    data.run = early ? (data.run || 0) + 1 : 0
+    const pay = Math.round((20 + j.dist * 0.07) * (early ? (express ? 1.5 : 1) : 0.4) * (1 + 0.15 * Math.min(5, Math.max(0, data.run - 1))) * difficulty.reward)
+    data.credits += pay
+    if (early) { data.parcels = (data.parcels || 0) + 1; data.bestRun = Math.max(data.bestRun || 0, data.run) }
+    api.checkpoint(); save.commit(); api.cue('step')
+    api.toast(early ? `${express ? 'Express delivery' : 'Delivered on time'}${data.run > 1 ? `, ${data.run} in a row` : ''}. +${pay} credits` : `Late, but it got there. +${pay} credits`)
+    D.job = null; D.crimeWait = 22
+    // early again and again: the next parcel is already waiting where you landed
+    if (early && j.chain < 2) newJob(h, j.b, j.chain + 1)
+    else if (early) api.say([['O', 'Three for three. Go and breathe somewhere high.']])
+  }
+
+  // ---- the radio: Odette and the others talk when the city is quiet
+  const heard = new Set()
+  function radio(dt) {
+    if ((D.radioWait -= dt) > 0) return
+    D.radioWait = 75 + Math.random() * 40
+    const done = save.data.completed.length
+    const open = RADIO.map((r, i) => [r, i]).filter(([r, i]) => r[0] <= done && !heard.has(i))
+    if (!open.length) return
+    const [r, i] = open[Math.max(0, open.length - 1 - Math.floor(Math.random() * 3))]
+    heard.add(i); api.say(r[1])
+  }
+
   function newCrime(h) {
     const snap = n => -HALF + PITCH * clamp(Math.round((n + HALF) / PITCH), 1, 8)
     const a = Math.random() * 6.28, d = 80 + Math.random() * 80
@@ -314,7 +369,7 @@ export function createDirector(api) {
   }
 
   function runRoam(h, dt) {
-    D.objective = { text: 'Free roam', sub: `${save.data.sparks.length}/${places.length} sparks` }
+    D.objective = { text: districtOf(h.x, h.z), sub: `Free roam · ${save.data.sparks.length}/${places.length} sparks` }
     D.marker = null
     if (D.trial) {
       const t = D.trial, p = t.def.points[t.idx]
@@ -339,23 +394,24 @@ export function createDirector(api) {
     }
     for (let i = 0; i < TRIALS.length; i++) {
       const p = trialSpots[i]
-      if (!D.crime?.started && !D.emergency && Math.hypot(h.x - p.x, h.z - p.z) < 3 && Math.abs(h.y - p.y) < 3) {
+      if (!D.crime?.started && !D.emergency && !(D.job && D.job.state === 'carry') && Math.hypot(h.x - p.x, h.z - p.z) < 3 && Math.abs(h.y - p.y) < 3) {
         if (D.armed === i) continue
-        D.trial = { def: TRIALS[i], idx: 0, time: 0 }; D.armed = i; endCrime(); api.cue('fight')
+        D.trial = { def: TRIALS[i], idx: 0, time: 0 }; D.armed = i; D.job = null; endCrime(); api.cue('fight')
         api.toast(`${TRIALS[i].name}: go!`)
         return
       } else if (D.armed === i && Math.hypot(h.x - p.x, h.z - p.z) > 12) D.armed = -1
     }
     D.crimeWait -= dt
     if (D.emergency) return runEmergency(h, dt)
+    if (D.job) return runJob(h, dt)
     if (!D.crime) {
       // a stopped van stays where it was for a while
       if (events.van?.stopped) events.stepVan(h, dt)
       if (D.crimeWait <= 0) {
-        const turn = (D.turn = (D.turn || 0) + 1) % 3
-        if (turn === 0) newCrime(h); else newEmergency(h, turn === 1 ? 'rescue' : 'van')
+        const turn = (D.turn = (D.turn || 0) + 1) % 5
+        if (turn === 0) newCrime(h); else if (turn % 2) newJob(h); else newEmergency(h, turn === 2 ? 'rescue' : 'van')
         D.crimeWait = 8
-      }
+      } else radio(dt)
       return
     }
     const c = D.crime
@@ -364,7 +420,7 @@ export function createDirector(api) {
     if (!c.started) {
       D.marker = { x: c.x, y: 3, z: c.z }
       D.objective = { text: c.name, sub: `${d.toFixed(0)} m away` }
-      if (d < 45 && h.y < 40) { c.started = true; spawnGroup(c.types, { x: c.x, z: c.z, home: { x0: c.x - 11, x1: c.x + 11, z0: c.z - 24, z1: c.z + 24, y: 0 } }) }
+      if (d < 45 && h.y < 40) { c.started = true; if (h.y > 6) api.hint('quiet'); spawnGroup(c.types, { x: c.x, z: c.z, home: { x0: c.x - 11, x1: c.x + 11, z0: c.z - 24, z1: c.z + 24, y: 0 } }) }
       else if (c.t > 70) { endCrime(); D.crimeWait = 20 }
     } else {
       const left = combat.alive().length
@@ -423,10 +479,10 @@ export function createDirector(api) {
   }
 
   return {
-    state: D, step, draw, startChapter, startRoam, beginStep, startPoint, trialSpots, events, newEmergency,
+    state: D, step, draw, startChapter, startRoam, beginStep, startPoint, trialSpots, events, newEmergency, newJob,
     retry() {
       if (D.mode === 'story') beginStep()
-      else { D.trial = null; hideRings(); endCrime(); events.clear(); D.crimeWait = 20 }
+      else { D.trial = null; D.job = null; hideRings(); endCrime(); events.clear(); D.crimeWait = 20 }
     },
     destroy() {
       events.destroy()

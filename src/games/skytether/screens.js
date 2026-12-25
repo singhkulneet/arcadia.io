@@ -1,5 +1,5 @@
 // The courier board: title, chapters, upgrades and the how-to.
-import { CHAPTERS, UPGRADES, TRIALS, COATS } from './story.js'
+import { CHAPTERS, UPGRADES, TRIALS, COATS, PEOPLE } from './story.js'
 import { h } from '../../shell/dom.js'
 
 export function createScreens(ctx, app) {
@@ -33,6 +33,7 @@ export function createScreens(ctx, app) {
       btn('Free roam', 'Street crimes, courier trials and hidden sparks', () => { close(); app.roam() }, { primary: done }),
       fresh ? null : btn('Chapters', 'Replay any delivery you have reached', chapters),
       fresh ? null : btn('Workshop', `Upgrade your kit. ${d.credits} credits`, workshop),
+      fresh ? null : btn('Dispatch log', 'The story so far, and who is who', log),
       btn('Suit and sky', 'Colours, evening, night or rain', style),
       btn('How to move', null, howto),
       btn('Leave Port Verity', 'Back to the Arcadia menu', () => ctx.exit(), { sound: 'back' }),
@@ -44,6 +45,17 @@ export function createScreens(ctx, app) {
       const open = i <= d.ch || d.completed.includes(c.id)
       return btn(`${i + 1}. ${open ? c.title : 'Locked'}`, open ? (d.completed.includes(c.id) ? 'Delivered' : c.blurb) : 'Finish the one before', () => { close(); app.story(i, i === d.ch ? d.step : 0) }, { off: !open })
     }))])
+  }
+  function log() {
+    const d = app.save.data, n = d.completed.length
+    const told = CHAPTERS.filter(c => d.completed.includes(c.id))
+    show([h('h2', 'Dispatch log'), back(),
+      told.length ? null : h('p', 'Nothing delivered yet. The log fills in as chapters are finished.'),
+      ...told.map(c => h('p', h('b', `${CHAPTERS.indexOf(c) + 1}. ${c.title}. `), c.log)),
+      h('h2', 'Who is who'),
+      ...PEOPLE.filter(p => p[1] <= n).map(p => h('p', h('b', `${p[0]}. `), p[2])),
+      n < CHAPTERS.length ? h('p', 'More names turn up as the story goes on.') : null,
+    ])
   }
   function workshop() {
     const d = app.save.data
@@ -84,7 +96,7 @@ export function createScreens(ctx, app) {
     show([
       h('h2', `Delivered: ${ch.title}`),
       h('p', `+${pay} credits. You have ${d.credits}.`),
-      next != null ? btn(`Next: ${CHAPTERS[next].title}`, CHAPTERS[next].blurb, () => { close(); app.story(next, 0) }, { primary: true, sound: 'confirm' }) : h('p', 'Port Verity is lit. That was the last chapter. The city is yours: trials, sparks and crimes are waiting, and Hard and Brutal pay more.'),
+      next != null ? btn(`Next: ${CHAPTERS[next].title}`, CHAPTERS[next].blurb, () => { close(); app.story(next, 0) }, { primary: true, sound: 'confirm' }) : h('p', 'Port Verity is lit, and it is staying lit. That was the last chapter. The city is yours: trials, sparks and crimes are waiting, and Hard and Brutal pay more.'),
       btn('Workshop', 'Spend your pay', workshop),
       btn('Free roam', null, () => { close(); app.roam() }, { primary: next == null }),
     ])

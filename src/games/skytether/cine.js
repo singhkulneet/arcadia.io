@@ -33,8 +33,8 @@ export function createCine(ctx, app) {
   function show() {
     const [s, words] = scene.lines[line]
     who.textContent = SPEAKERS[s]; text.textContent = words; t = 0
-    root.classList.toggle('bad', 'BMA'.includes(s))
-    ctx.audio.synth({ type: 'triangle', from: s === 'A' ? 220 : s === 'B' ? 180 : s === 'O' ? 620 : 440, to: s === 'O' ? 740 : 330, time: 0.09, volume: 0.12 })
+    root.classList.toggle('bad', 'BMAC'.includes(s))
+    ctx.audio.synth({ type: 'triangle', from: s === 'C' ? 150 : s === 'W' ? 520 : s === 'A' ? 220 : s === 'B' ? 180 : s === 'O' ? 620 : 440, to: s === 'O' ? 740 : 330, time: 0.09, volume: 0.12 })
   }
   function advance() { if (!scene) return; if (++line >= scene.lines.length) finish(); else show() }
   function finish() {

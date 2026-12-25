@@ -44,7 +44,7 @@ export function createHud(ctx, city) {
       hintEl.style.visibility = bannerT > 0 ? 'hidden' : ''
       if (queue.length) {
         const [who, text] = queue[0]
-        if (line === 0) { talkWho.textContent = SPEAKERS[who]; talkText.textContent = text; talk.hidden = false; talk.classList.toggle('bad', 'BMA'.includes(who)) }
+        if (line === 0) { talkWho.textContent = SPEAKERS[who]; talkText.textContent = text; talk.hidden = false; talk.classList.toggle('bad', 'BMAC'.includes(who)) }
         line += dt
         if (line > 2.2 + text.length * 0.045) { queue.shift(); line = 0; if (!queue.length) talk.hidden = true }
       } else talk.hidden = true

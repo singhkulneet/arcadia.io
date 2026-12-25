@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { buildCity, HALF } from '../src/games/skytether/city.js'
 import { createHero, stepHero, lineDash, TOP } from '../src/games/skytether/move.js'
 import { rng } from '../src/games/skytether/util.js'
-import { CHAPTERS, SPEAKERS, COATS, EPILOGUE, HINTS } from '../src/games/skytether/story.js'
+import { CHAPTERS, SPEAKERS, COATS, EPILOGUE, HINTS, RADIO, PEOPLE, PARCELS, districtOf } from '../src/games/skytether/story.js'
 
 test('every chapter has a sky, an opening scene and known speakers', () => {
   for (const c of CHAPTERS) {
@@ -14,10 +14,16 @@ test('every chapter has a sky, an opening scene and known speakers', () => {
       if (s.type === 'boss') assert.ok(s.scene?.length, c.id)
       if (s.hint) assert.ok(HINTS[s.hint], s.hint)
     }
-    for (const [who, text] of [...c.intro, ...c.steps.flatMap(s => [...(s.scene || []), ...(s.say || [])])]) assert.ok(SPEAKERS[who] && text, c.id)
+    for (const [who, text] of [...c.intro, ...c.outro, ...c.steps.flatMap(s => [...(s.scene || []), ...(s.say || [])])]) assert.ok(SPEAKERS[who] && text, c.id)
+    assert.ok(c.outro.length && c.log && c.blurb && c.pay > 0, c.id)
   }
   for (const [who] of EPILOGUE) assert.ok(SPEAKERS[who])
   assert.ok(COATS[0].need({ completed: [], sparks: [] }))
+  assert.equal(new Set(CHAPTERS.map(c => c.id)).size, CHAPTERS.length)
+  for (const [after, lines] of RADIO) { assert.ok(after <= CHAPTERS.length); for (const [who, text] of lines) assert.ok(SPEAKERS[who] && text) }
+  for (const [name, after, text] of PEOPLE) assert.ok(name && text && after <= CHAPTERS.length)
+  for (const p of PARCELS) assert.equal(p.length, 2)
+  for (const x of [-400, -342, 0, 341, 400]) for (const z of [-400, 0, 400]) assert.equal(typeof districtOf(x, z), 'string')
 })
 
 test('holding Swing off the first roof carries the hero along without input skill', () => {
