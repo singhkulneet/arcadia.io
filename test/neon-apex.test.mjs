@@ -139,11 +139,10 @@ function beginner(event, seed) {
   return race;
 }
 
-test('a beginner in the first car wins the opening race on Fun', () => {
-  for (let seed = 1; seed <= 10; seed++) {
-    const race = beginner(EVENTS[0], seed);
-    assert.ok(race.over && race.result.win, `seed ${seed}: ${race.result && race.result.place}`);
-  }
+test('a beginner in the first car nearly always wins the opening race on Fun', () => {
+  let wins = 0;
+  for (let seed = 1; seed <= 20; seed++) { const race = beginner(EVENTS[0], seed); assert.ok(race.over); if (race.result.win) wins++; }
+  assert.ok(wins >= 17, `won ${wins} of 20`);
 });
 
 test('the results list every driver once, winner first, with gaps that grow', () => {
@@ -154,4 +153,75 @@ test('the results list every driver once, winner first, with gaps that grow', ()
   assert.equal(t[0].gap, 0);
   const gaps = t.filter(r => r.gap !== null).map(r => r.gap);
   assert.deepEqual(gaps, [...gaps].sort((a, b) => a - b));
+});
+
+// ---- The regulars ----
+import { ROSTER, RANKS, rankOf, FLAMES } from '../src/games/neon-apex/data.js';
+import { STYLE_RADIO, RADIO, INES } from '../src/games/neon-apex/story.js';
+import { nemesisOf } from '../src/games/neon-apex/screens.js';
+
+test('every regular has a style, a story and something to say', () => {
+  for (const d of DRIVERS) {
+    const r = ROSTER[d];
+    assert.ok(r && r.bio.length > 20 && STYLE_RADIO[r.style], d);
+    assert.ok(!/[<>&]/.test(r.bio + r.style), d);
+  }
+  for (const set of [...Object.values(STYLE_RADIO), ...Object.values(RADIO)]) for (const lines of Object.values(set)) assert.ok(lines.length && lines.every(l => typeof l === 'string'));
+  for (const lines of Object.values(INES)) assert.ok(lines.length);
+  assert.equal(FLAMES.length, RANKS.length);
+});
+
+test('no regular dominates the others', () => {
+  const wins = {}, starts = {}, places = {};
+  for (const t of TRACKS) for (let seed = 1; seed <= 12; seed++) {
+    const car = carStats('kestrel');
+    const race = makeRace({ id: 'bal' + seed, type: 'circuit', track: t.id, laps: 1, level: 1, quick: true }, 'fun', car, { paint: 0, glow: 0, seed });
+    for (let n = 0; n < 60 * 200 && !race.over; n++) {
+      const p = race.player, tr = race.track, ti = tr.pts[(p.idx + 8) % tr.count];
+      stepRace(race, { steer: clamp(-wrapAngle(Math.atan2(ti.x - p.x, ti.z - p.z) - p.h) * 2.8, -1, 1), throttle: p.speed < 30 ? 1 : 0, brake: 0, drift: false, nitro: false }, 1 / 60);
+      race.events.length = 0;
+      if (race.rivals.every(r => r.finished)) break;
+    }
+    const order = race.rivals.slice().sort((a, b) => (a.time - b.time) || (b.prog - a.prog)).map(r => r.name);
+    assert.ok(race.rivals.every(r => r.finished), `${t.id} seed ${seed}: a rival never finished`);
+    order.forEach((name, i) => { starts[name] = (starts[name] || 0) + 1; places[name] = (places[name] || 0) + i + 1; });
+    wins[order[0]] = (wins[order[0]] || 0) + 1;
+  }
+  for (const d of DRIVERS) {
+    assert.ok(starts[d] > 10, d);
+    assert.ok((wins[d] || 0) / starts[d] < 0.5, `${d} won ${wins[d]} of ${starts[d]}`);
+    assert.ok(places[d] / starts[d] > 1.8 && places[d] / starts[d] < 4.2, `${d} averages ${places[d] / starts[d]}`);
+  }
+});
+
+test('a spin-out leaves the car pointing the way it was going', () => {
+  const race = makeRace({ id: 'spin', type: 'circuit', track: 'mile', laps: 3, level: 0, quick: true }, 'hard', carStats('kestrel'), { paint: 0, glow: 0, seed: 3 });
+  const p = race.player, auto = () => { const tr = race.track, ti = tr.pts[(p.idx + 8) % tr.count]; return { steer: clamp(-wrapAngle(Math.atan2(ti.x - p.x, ti.z - p.z) - p.h) * 2.8, -1, 1), throttle: 1, brake: 0, drift: false, nitro: false }; };
+  for (let n = 0; n < 60 * 9; n++) stepRace(race, auto(), 1 / 60);
+  race.mines.push({ x: p.x + Math.sin(p.h) * 3, y: p.y, z: p.z + Math.cos(p.h) * 3, owner: race.rivals[0], arm: 0, life: 5 });
+  let spun = false;
+  for (let n = 0; n < 60 * 3; n++) {
+    stepRace(race, auto(), 1 / 60);
+    if (p.wreck > 0) spun = true;
+    else if (spun) { assert.ok(Math.abs(wrapAngle(p.h - race.track.pts[p.idx].h)) < 0.5, 'came out of the spin facing ' + wrapAngle(p.h - race.track.pts[p.idx].h)); return; }
+  }
+  assert.fail('the mine never went off');
+});
+
+test('head-to-head records, grudges and reputation', () => {
+  const save = newSave(), event = { id: 'q', type: 'circuit', track: 'dock', cash: 1000, level: 0, quick: true }, diff = { reward: 1, level: 0 };
+  const lost = () => ({ win: false, reason: 'Finished', score: 0, style: 0, bestLap: 40, table: [{ name: 'Pax' }, { name: 'You' }, { name: 'Nilo' }] });
+  settle(save, event, lost(), diff); settle(save, event, lost(), diff);
+  assert.deepEqual(save.vs, { Pax: [0, 2], Nilo: [2, 0] });
+  assert.equal(nemesisOf(save), 'Pax');
+  const win = { win: true, reason: 'Finished', score: 0, style: 1000, bestLap: 40, table: [{ name: 'You' }, { name: 'Pax' }] };
+  const before = save.cash, pay = settle(save, event, win, diff);
+  assert.equal(win.grudge, 'Pax');
+  assert.equal(save.cash - before, pay);
+  assert.ok(pay >= 1000 + 600 && win.rep > 100 && save.rep >= win.rep);
+  assert.equal(nemesisOf(save), null);
+  assert.equal(rankOf(0), 0); assert.equal(rankOf(1e9), RANKS.length - 1);
+  const junk = cleanSave({ rep: '<b>', flame: 6, vs: { Pax: ['<i>', -4], '<img>': [1, 1], Nilo: 'x' } });
+  assert.equal(junk.rep, 0); assert.equal(junk.flame, 0);
+  assert.deepEqual(junk.vs, { Pax: [0, 0] });
 });

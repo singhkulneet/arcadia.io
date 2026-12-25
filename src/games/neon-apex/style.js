@@ -57,8 +57,16 @@ export const CSS = `
   .na-screen h2{margin:0;font-size:16px}
   .na-screen h1{font-size:24px}
   .na-screen button{padding:5px 12px;min-height:40px}
-  .na-grid{grid-template-columns:1fr 1fr;gap:6px}
+  .na-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px}
+  .na-grid>:last-child:nth-child(odd){grid-column:1/-1}
 }
 .na-order{font-size:12px!important;font-variant-numeric:tabular-nums}.na-order span{display:inline-block;margin-right:10px;white-space:nowrap}.na-order .me{color:#ffd319;font-weight:700}
+.na-screen h2 small{font-size:12px;font-weight:400;opacity:.7;color:#eef4ff}
+.na-rival{display:flex;gap:10px;align-items:center;background:rgba(10,14,32,.75);border-radius:10px;padding:6px 10px;font-size:14px;border-left:3px solid transparent}
+.na-rival.grudge{border-left-color:#ffd319}
+.na-rival i{flex:none;width:14px;height:28px;border-radius:4px}
+.na-rival div{flex:1;min-width:0}
+.na-rival small{display:block;opacity:.75;font-size:12px;font-weight:400}
+.na-rival span{flex:none;font-variant-numeric:tabular-nums;font-weight:700;color:#7fe9ff}
 .na-stat{display:grid;grid-template-columns:90px 1fr;gap:3px 10px;font-size:13px;align-items:center}
 `;

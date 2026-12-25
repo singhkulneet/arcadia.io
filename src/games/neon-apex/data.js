@@ -15,6 +15,13 @@ export const CARS = [
 
 export const PAINTS = [0x12d6ff, 0xff2a6d, 0xffd319, 0x8cff3a, 0x9b4dff, 0xff7a18, 0xe8eef5, 0x1a1d27];
 export const GLOWS = [0x00e5ff, 0xff00aa, 0x39ff14, 0xffaa00, 0x8844ff, 0xff2020];
+// Reputation: earned by winning and by driving with style. Each rank opens a nitro flame colour.
+export const RANKS = [
+  { at: 0, name: 'Nobody' }, { at: 400, name: 'Street Name' }, { at: 1200, name: 'Regular' }, { at: 2600, name: 'Contender' },
+  { at: 4800, name: 'Headliner' }, { at: 8000, name: 'Harbor Elite' }, { at: 13000, name: 'Apex Legend' }
+];
+export const rankOf = rep => { let i = 0; while (i < RANKS.length - 1 && rep >= RANKS[i + 1].at) i++; return i; };
+export const FLAMES = [0x4db2ff, 0xb26bff, 0x58ff8a, 0xffb02e, 0xf2f6ff, 0xff3a4a, 0xff5ad2];   // one per rank
 export const UPGRADES = [
   { id: 'engine', name: 'Engine', desc: 'Top speed and acceleration' },
   { id: 'tyres', name: 'Tyres', desc: 'Cornering and grip' },
@@ -78,6 +85,23 @@ export const CREWS = [
     intro: 'Nobody has taken the Apex from me. Nobody gets close enough to try.' }
 ];
 export const DRIVERS = ['Pax', 'Nilo', 'Sable', 'Bram', 'Kiko', 'Orla', 'Tavi', 'Wren', 'Dex', 'Yara'];
+
+// The regulars. Each drives in a way you can learn: who squeezes, who tucks in behind you, who brakes too late.
+// aggro leans on the car beside it, block covers the inside when you are behind, draft hunts a tow, keen goes
+// out of its way for pickups, brave brakes late and now and then too late, clean never fires at anyone,
+// start is a jump off the line, close is extra pace on the last lap, corner and straight shape the car.
+export const ROSTER = {
+  Pax:   { style: 'Bruiser', paint: 0xd8402c, bio: 'Drove a tow truck for six years. Still thinks paint is for trading.', aggro: 1, block: 0.3, keen: 0.3, straight: 1.01, corner: 0.98 },
+  Nilo:  { style: 'Shadow', paint: 0x6a7388, bio: 'Has never led a lap he did not have to. Check your mirror.', draft: 1, keen: 0.5, close: 0.012 },
+  Sable: { style: 'Purist', paint: 0xe8eef5, bio: 'No items, no contact, no wasted road. The quiet one.', clean: 1, keen: 0, corner: 1.035, straight: 0.99 },
+  Bram:  { style: 'Late braker', paint: 0xff7a18, bio: 'Brakes where other people turn in. Sometimes a little after.', brave: 1, keen: 0.4 },
+  Kiko:  { style: 'Gambler', paint: 0x9b4dff, bio: 'Will cross three lanes for a crystal and use it before it stops glowing.', keen: 1, quick: 1, aggro: 0.3 },
+  Orla:  { style: 'Gatekeeper', paint: 0x1f9d6b, bio: 'Getting alongside her is easy. Getting past is the trouble.', block: 1, keen: 0.3, corner: 1.01 },
+  Tavi:  { style: 'Rocket', paint: 0xffd319, bio: 'Gone before the lamps finish. Catch her in the bends.', start: 1, straight: 1.004, corner: 0.95, keen: 0.5 },
+  Wren:  { style: 'Closer', paint: 0x12d6ff, bio: 'Sleeps through lap one. Wide awake for the last.', close: 0.03, start: -1, keen: 0.6 },
+  Dex:   { style: 'Showboat', paint: 0xff2a6d, bio: 'Would rather land a flip than win. Annoyingly, often does both.', show: 1, keen: 0.9, brave: 0.4, straight: 1.006 },
+  Yara:  { style: 'Metronome', paint: 0x8cff3a, bio: 'Same lap, every lap, to the tenth. Beat the lap and you beat her.', keen: 0.5, steady: 1, corner: 1.02, straight: 1.004 }
+};
 
 // type: circuit | duel | drift | pursuit | knockout. level scales rival cars.
 export const EVENTS = [

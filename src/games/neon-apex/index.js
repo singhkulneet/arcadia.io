@@ -10,9 +10,10 @@ import { createView, themeOf } from './render.js';
 import { buildPod, buildMine, buildDrone, buildBird } from './props.js';
 import { createSound, SONGS } from './sound.js';
 import { createHud } from './hud.js';
-import { createScreens, newSave, ownedStats, paintOf, glowOf, settle, cleanSave } from './screens.js';
+import { createScreens, newSave, ownedStats, paintOf, glowOf, settle, cleanSave, nemesisOf, flameOf } from './screens.js';
 import { CSS } from './style.js';
-import { RADIO } from './story.js';
+import { RADIO, STYLE_RADIO, INES, PEOPLE } from './story.js';
+import { position } from './race.js';
 import { createRecorder, ghostAt } from './ghost.js';
 
 const controls = {
@@ -78,7 +79,7 @@ function create(ctx) {
 
   const props = { pod: view.upload(buildPod()), mine: view.upload(buildMine()), drone: view.upload(buildDrone()), bird: view.upload(buildBird()) };
   const recorder = createRecorder();
-  let radioWait = 0, ghost = null, flocks = [];
+  let radioWait = 0, ghost = null, flocks = [], flame = [0.3, 0.7, 1], said = {}, lastPlace = 0, tankFull = true;
   const aheadOf = new Map();
   const WHITE = [1, 1, 1];
   function prop(list, handle, x, y, z, h) {
@@ -121,7 +122,8 @@ function create(ctx) {
     event = ev;
     screens.clear();
     const save = saved();
-    race = makeRace(ev, ctx.difficulty, ownedStats(save), { paint: paintOf(save, save.car), glow: glowOf(save, save.car), seed: Math.floor(Math.random() * 1e6) });
+    race = makeRace(ev, ctx.difficulty, ownedStats(save), { paint: paintOf(save, save.car), glow: glowOf(save, save.car), seed: Math.floor(Math.random() * 1e6), nemesis: nemesisOf(save) });
+    flame = flameOf(save); said = {}; lastPlace = 0; tankFull = true;
     loadWorld(race.track, race.features);
     skids.length = 0;
     for (const pod of race.pods) { const at = race.track.at(pod.s, pod.lat); pod.x = at.x; pod.y = at.y; pod.z = at.z; }
@@ -155,10 +157,32 @@ function create(ctx) {
 
   function chatter(who, kind, now) {
     if (!who || (radioWait > 0 && !now) || race.over) return;
-    const lines = (RADIO[who.name] || RADIO.any)[kind];
+    const own = RADIO[who.name] || (who.me && STYLE_RADIO[who.me.style]) || RADIO.any;
+    const lines = own[kind] || RADIO.any[kind];
     const crew = CREWS.find(c => c.boss === who.name);
     hud.radio(who.name, lines[Math.floor(Math.random() * lines.length)], crew ? crew.color : who.paint);
     radioWait = 7;
+  }
+  // Ines, your mechanic, on the radio. once: say this kind of thing a single time per race.
+  function ines(kind, name, now, once) {
+    if ((radioWait > 0 && !now) || race.over || (once && said[kind]) || !INES[kind]) return;
+    said[kind] = true;
+    const lines = INES[kind];
+    hud.radio('Ines', lines[Math.floor(Math.random() * lines.length)].replace('{n}', name || ''), PEOPLE.ines.color);
+    radioWait = 6;
+  }
+  function watchRace() {
+    const p = race.player;
+    if (race.time > 1.4) ines(race.type, '', true, true);
+    if (race.rivals.length && race.time > 6) {
+      const place = position(race);
+      if (place === 1 && lastPlace > 1) ines('lead', '', false, true);
+      lastPlace = place;
+      const g = race.rivals.find(r => r.grudge);
+      if (g && g.prog - p.prog > 4 && g.prog - p.prog < 30) ines('grudge', g.name, false, true);
+    }
+    if (p.nitro > 0.995 && !tankFull && !p.boosting && race.time > 8) ines('nitro', '', false, true);
+    tankFull = p.nitro > 0.9;
   }
   // A word from a rival when the two of you swap places.
   function watchRivals() {
@@ -191,25 +215,26 @@ function create(ctx) {
     for (const e of race.events) {
       if (e.type === 'count') { hud.message(e.n ? String(e.n) : 'GO!', 0.85); ctx.audio.play(e.n ? 'countdown' : 'go'); }
       else if (e.type === 'lap' && e.lap < race.laps) {
-        if (e.lap === Math.ceil(race.laps) - 1 && race.rivals.length) chatter(race.rivals[0], 'final', true); hud.message(e.lap === Math.ceil(race.laps) - 1 ? 'FINAL LAP' : `LAP ${e.lap + 1}`); ctx.audio.play('coin'); }
+        if (e.lap === Math.ceil(race.laps) - 1) { if (race.type === 'duel') chatter(race.rivals[0], 'final', true); else ines('final', '', true); } hud.message(e.lap === Math.ceil(race.laps) - 1 ? 'FINAL LAP' : `LAP ${e.lap + 1}`); ctx.audio.play('coin'); }
       else if (e.type === 'bank') { hud.message(`+${e.pts.toLocaleString('en')}`, 0.9); ctx.audio.play('coin', { volume: 0.6 }); }
       else if (e.type === 'chainlost') { hud.message('CHAIN LOST', 0.9); ctx.audio.play('error'); }
       else if (e.type === 'near') { hud.message('NEAR MISS', 0.6); ctx.audio.play('whoosh'); }
-      else if (e.type === 'ram') { flash = 1; ctx.audio.play('bighit'); }
+      else if (e.type === 'ram') { flash = 1; ctx.audio.play('bighit'); ines(race.integrity < 0.35 ? 'danger' : 'ram', '', race.integrity < 0.35, true); }
+      else if (e.type === 'wide') { if (e.ahead) ines('wide', e.name); }
       else if (e.type === 'launch') { hud.message('PERFECT START', 1); ctx.audio.play('power'); }
       else if (e.type === 'jump') ctx.audio.play('jump');
       else if (e.type === 'pickup') ctx.audio.play('coin');
       else if (e.type === 'slip') { hud.message('SLIPSTREAM', 0.8); ctx.audio.play('whoosh'); }
       else if (e.type === 'used') ctx.audio.play(e.item === 'charge' ? 'power' : e.item === 'pulse' ? 'explode' : e.item === 'drone' ? 'whoosh' : 'confirm', { volume: 0.7 });
       else if (e.type === 'blocked') { hud.message('BLOCKED', 0.9); ctx.audio.play('hit'); }
-      else if (e.type === 'zapped') { hud.message('ZAPPED', 1); ctx.audio.play('explode', { volume: 0.7 }); ctx.input.rumble(0.8, 220); shake = 0.9; flash = 0.6; }
+      else if (e.type === 'zapped') { hud.message('ZAPPED', 1); ctx.audio.play('explode', { volume: 0.7 }); ctx.input.rumble(0.8, 220); shake = 0.9; flash = 0.6; ines('zapped', '', false, true); }
       else if (e.type === 'hitrival') { hud.message(`HIT ${e.name.toUpperCase()}`, 1); chatter(race.rivals.find(r => r.name === e.name), 'hit'); }
       else if (e.type === 'incoming') { hud.message('INCOMING', 0.9); ctx.audio.play('error'); }
       else if (e.type === 'boom') burst(e.x, e.y, e.z);
       else if (e.type === 'land') { hud.message(e.roll ? 'BARREL ROLL' : `AIR ${e.air.toFixed(1)}s`, 0.9); ctx.audio.play('land'); shake = 0.5; spark(p, 10); }
       else if (e.type === 'pad') ctx.audio.play('power', { volume: 0.6 });
       else if (e.type === 'turbo') { hud.message(e.tier > 1 ? 'SUPER TURBO' : 'TURBO', 0.7); ctx.audio.play('whoosh'); }
-      else if (e.type === 'takedown') { hud.message(e.cop ? 'COP DOWN' : 'TAKEDOWN', 1.1); ctx.audio.play('explode', { volume: 0.7 }); ctx.input.rumble(0.8, 200); shake = 0.8; }
+      else if (e.type === 'takedown') { hud.message(e.cop ? 'COP DOWN' : 'TAKEDOWN', 1.1); ctx.audio.play('explode', { volume: 0.7 }); ctx.input.rumble(0.8, 200); shake = 0.8; ines('takedown', '', false, true); }
       else if (e.type === 'out') { hud.message(`${e.name.toUpperCase()} IS OUT · ${e.left} LEFT`, 1.4); ctx.audio.play('error'); }
       else if (e.type === 'roadblock') hud.message('POLICE AHEAD', 1.2);
       else if (e.type === 'win') { hud.message('FINISH!', 2.2); ctx.audio.play('win'); sound.quiet(); confetti = 1.6; }
@@ -237,6 +262,7 @@ function create(ctx) {
       emit(x, y + 0.6, z, (Math.random() - 0.5) * 16, Math.random() * 9, (Math.random() - 0.5) * 16, 0.55, 0.3, 0.4, i % 2 ? [1, 0.55, 0.2] : [0.8, 0.35, 1], 1, false);
     }
   }
+  const BLUE = [0.3, 0.7, 1];
   const PARTY = [[1, 0.25, 0.45], [0.2, 0.85, 1], [1, 0.82, 0.2], [0.55, 1, 0.35]];
   function effects(dt) {
     if (confetti > 0 && !ctx.settings.reducedMotion) {
@@ -261,9 +287,10 @@ function create(ctx) {
       if (!near) continue;
       for (const s of [-0.8, 0.8]) {
         const x = c.x - fx * 1.5 - fz * s, z = c.z - fz * 1.5 + fx * s;
-        if (c.drifting && Math.abs(c.slip) > 0.14 && !c.air) skids[skidAt++ % 360] = [x, c.y + 0.02, z];
-        if (c.drifting && Math.abs(c.slip) > 0.14 && Math.random() < 0.5 * ctx.quality.particles) emit(x, c.y + 0.25, z, c.vx * 0.15, 0.7, c.vz * 0.15, 0.7, 0.5, 2.6, [0.55, 0.57, 0.68], 0.3, true);
-        if (c.boosting) emit(c.x - fx * 2.3 - fz * s * 0.5, c.y + 0.45, c.z - fz * 2.3 + fx * s * 0.5, c.vx - fx * 9, 0, c.vz - fz * 9, 0.09, 0.34, -2, [0.3, 0.7, 1], 1, false);
+        const slide = (c.drifting && Math.abs(c.slip) > 0.14 || c.sliding) && !c.air;
+        if (slide) skids[skidAt++ % 360] = [x, c.y + 0.02, z];
+        if (slide && Math.random() < 0.5 * ctx.quality.particles) emit(x, c.y + 0.25, z, c.vx * 0.15, 0.7, c.vz * 0.15, 0.7, 0.5, 2.6, [0.55, 0.57, 0.68], 0.3, true);
+        if (c.boosting) emit(c.x - fx * 2.3 - fz * s * 0.5, c.y + 0.45, c.z - fz * 2.3 + fx * s * 0.5, c.vx - fx * 9, 0, c.vz - fz * 9, 0.09, 0.34, -2, c === race.player ? flame : BLUE, 1, false);
       }
       if (c.scrape > 0.9 && Math.random() < 0.6) spark(c, 1);
     }
@@ -342,6 +369,7 @@ function create(ctx) {
     handleEvents();
     if (race.type === 'trial') trial(lap);
     watchRivals();
+    watchRace();
     effects(dt);
     sirenNear = 0;
     if (!race.over) for (const c of race.cops) sirenNear = Math.max(sirenNear, 1 - Math.hypot(c.x - p.x, c.z - p.z) / 90);

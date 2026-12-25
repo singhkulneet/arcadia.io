@@ -1,6 +1,6 @@
 // Rival and police AI and race rules. No DOM, no drawing.
 import { clamp, wrapAngle, rng } from './core.js';
-import { TRACKS, CREWS, DRIVERS, PAINTS, DIFFICULTY, DIFFICULTIES, carStats } from './data.js';
+import { TRACKS, CREWS, DRIVERS, ROSTER, PAINTS, DIFFICULTY, DIFFICULTIES, carStats } from './data.js';
 import { buildTrack } from './track.js';
 import { CAR_R, makeCar, stepCar, collide } from './drive.js';
 
@@ -29,8 +29,20 @@ function rivalInput(car, race, dt) {
   const ti = tr.pts[(car.idx + Math.round(look / tr.ds)) % tr.count];
   let lat = ti.line * (0.55 + 0.45 * Math.min(1, d.skill)) + car.laneBias;
   const gap = car.prog - player.prog;     // positive when this rival is ahead
-  // Harder rivals move across to block the player right behind them.
-  if (d.block && gap > 3 && gap < 22 && !player.finished) lat += (player.lat - lat) * 0.75 * d.block;
+  const me = car.me, mild = 0.55 + 0.45 * Math.min(1, d.block + 0.3);     // personalities are gentler on the easy settings
+  // Harder rivals, and gatekeepers on any setting, move across to block the player right behind them.
+  const block = Math.max(d.block, (me.block || 0) * 0.6 * mild);
+  if (block && gap > 3 && gap < 22 && !player.finished) lat += (player.lat - lat) * 0.75 * block;
+  // A bruiser alongside leans in and squeezes you towards the wall, but stops short of pinning you on it.
+  if (me.aggro && Math.abs(gap) < 5 && Math.abs(player.lat - car.lat) < 6 && Math.abs(player.lat) < tr.half - 3.2 && !player.finished && player.wreck <= 0) {
+    lat = car.lat + (player.lat - car.lat) * 0.6 * me.aggro * mild;
+    car.squeezing = true;
+  } else car.squeezing = false;
+  // A shadow hunts the tow from whoever is just ahead.
+  if (me.draft) for (const o of race.cars) {
+    const ahead = o.prog - car.prog;
+    if (o !== car && o.kind !== 'traffic' && ahead > 7 && ahead < 24 && Math.abs(o.lat - car.lat) < 6) { lat = o.lat; break; }
+  }
   // Go around slower cars directly ahead.
   for (const o of race.cars) {
     if (o === car) continue;
@@ -50,19 +62,33 @@ function rivalInput(car, race, dt) {
   // Running out of road: aim back towards the middle before the wall does it for them.
   if (Math.abs(car.lat) > tr.half - 3) lat = car.lat * 0.3;
   // A rival that holds a long bend leaves it with a turbo, the way a drifting player does.
-  if (Math.abs(tr.pts[car.idx].k) > 0.008 && car.speed > 25) car.bendT = (car.bendT || 0) + dt;
-  else if (car.bendT) { if (car.bendT > 0.7) car.turbo = Math.max(car.turbo, d.skill > 1 ? 1.2 : 0.8); car.bendT = 0; }
+  if (Math.abs(tr.pts[car.idx].k) > 0.008 && car.speed > 25) { car.bendT = (car.bendT || 0) + dt; car.sliding = car.bendT > (me.show ? 0.2 : 0.5) && car.speed > 30; }
+  else if (car.bendT) { if (car.bendT > 0.7) car.turbo = Math.max(car.turbo, d.skill > 1 ? 1.2 : 0.8); car.bendT = 0; car.sliding = false; }
   const tx = ti.x + ti.rx * lat, tz = ti.z + ti.rz * lat;
   let scale = 1;
   if (gap > 25) scale -= d.rubberAhead * clamp((gap - 25) / 120, 0, 1);
   if (gap < -20) scale += d.rubberBehind * clamp((-gap - 20) / 140, 0, 1);
   car.speedScale = scale * car.pace;
-  const target = car.plan[(car.idx + 2) % tr.count] * scale * car.pace;
+  let target = car.plan[(car.idx + 2) % tr.count] * scale * car.pace;
+  // Late brakers sometimes leave it too late: in too fast, out wide, and a gap opens for whoever is behind.
+  if (me.brave && !car.finished) {
+    car.errIn -= dt;
+    const braking = car.plan[(car.idx + 14) % tr.count] < car.speed - 5;
+    if (car.errIn <= 0 && braking && car.wide <= 0) {
+      car.errIn = (16 + race.rand() * 22) / me.brave / (0.6 + 0.4 * mild); car.wide = 1.1;
+      car.wideDir = -Math.sign(tr.pts[(car.idx + 14) % tr.count].k) || 1;
+      if (Math.abs(gap) < 60) race.events.push({ type: 'wide', name: car.name, ahead: gap > 0 });
+    }
+  }
+  if (car.wide > 0) { car.wide -= dt; target *= 1.16; lat = clamp(lat + car.wideDir * 5, -tr.half + 2, tr.half - 2); }
   const inp = { steer: steerTo(car, tx, tz), throttle: 1, brake: 0, drift: false, nitro: false };
   if (car.speed > target + 2) { inp.throttle = 0; inp.brake = clamp((car.speed - target) / 10, 0.2, 1); }
   else if (car.speed > target) inp.throttle = 0.3;
   if (d.aiNitro && Math.abs(ti.k) < 0.0025 && car.nitro > (car.boosting ? 0.02 : 0.45) && (d.skill > 1 || gap < 10)) inp.nitro = true;
   // Out of a spin and behind: a short shove so one hit does not end their race.
+  // Off the line: rockets jump the start, closers are still waking up, and closers find more on the last lap.
+  if (me.start && race.time < 2.5) { if (me.start < 0) inp.throttle *= 0.8; else if (race.time < 1.1) car.turbo = Math.max(car.turbo, 0.3); }
+  if (me.close && car.prog > (race.laps - 1) * tr.length && race.laps < 50) car.speedScale *= 1 + me.close;
   if (car.wreck > 0) car.shaken = true; else if (car.shaken) { car.shaken = false; if (gap < 0) car.turbo = Math.max(car.turbo, 1.2); }
   car.nitro = Math.min(1, car.nitro + dt * 0.045 * d.skill);
   return inp;
@@ -115,7 +141,9 @@ export function makeRace(event, diffId, playerStats, opts) {
   for (let k = 0; k < rivalCount; k++) {
     const boss = event.type === 'duel';
     const id = boss ? crew.car : tiers[k % tiers.length];
+    const me = (!boss && ROSTER[names[k]]) || {};
     const stats = carStats(id, { engine: Math.min(3, event.level), tyres: Math.min(3, event.level), nitro: event.level });
+    stats.speed *= me.straight || 1; stats.turn *= me.corner || 1;
     // Early rivals are slower than the car's full potential.
     stats.speed *= [0.95, 0.96, 0.98, 1.0][event.level] * (boss ? 1.02 : 1);
     stats.speed *= diff.rivalPower;
@@ -123,8 +151,9 @@ export function makeRace(event, diffId, playerStats, opts) {
     const g = grid(k);
     const car = makeCar(track, stats, g.s, g.lat, {
       name: boss ? crew.boss : names[k], kind: 'rival',
-      paint: boss ? crew.color : PAINTS[(k + 1) % PAINTS.length], glow: crew.color,
-      laneBias: (rand() - 0.5) * 3, pace: boss ? (diff.id === 'fun' ? 0.975 : 1.03) : 0.975 + (rivalCount - k) * 0.012 + rand() * 0.02, mass: 1, keen: rand()
+      paint: boss ? crew.color : me.paint ?? PAINTS[(k + 1) % PAINTS.length], glow: crew.color,
+      laneBias: (rand() - 0.5) * 3, pace: boss ? (diff.id === 'fun' ? 0.975 : 1.03) : 0.975 + (rivalCount - k) * 0.012 + rand() * (me.steady ? 0.004 : 0.02), mass: me.aggro ? 1.12 : 1,
+      keen: me.keen ?? rand(), me, errIn: 6 + rand() * 20, wide: 0, grudge: !boss && names[k] === opts.nemesis
     });
     // The very first race is a welcome: on the gentle settings its field is a touch slower.
     if (event.ease) car.pace *= 1 - (1 - event.ease) * clamp(diff.assist / 0.7, 0, 1);
@@ -230,14 +259,20 @@ function rollItem(race, car) {
   return 'charge';
 }
 
+// A spin of whole turns, so the car comes out of it pointing the way it went in and can simply drive on.
+// (stepCar turns a wrecked car by spin * wreck each second, which adds up to spin * secs^2 / 2.)
+function spinOut(car, secs, turns, dir) {
+  car.wreck = secs;
+  car.spin = dir * turns * 4 * Math.PI / (secs * secs);
+}
+
 // An item hit: a short spin and lost speed, unless a barrier soaks it.
 function zap(race, car, from) {
   if (car.immune > 0 || car.wreck > 0) return;
   if (car.shield > 0) { car.shield = 0; car.immune = 1; if (car === race.player) race.events.push({ type: 'blocked' }); return; }
   const player = car === race.player;
-  car.wreck = !player ? 0.7 : race.diff.id === 'fun' ? 0.65 : 0.95;
+  spinOut(car, !player ? 0.7 : race.diff.id === 'fun' ? 0.65 : 0.95, 1, race.rand() < 0.5 ? -1 : 1);
   car.immune = player ? 4 : 2.5;
-  car.spin = (race.rand() < 0.5 ? -1 : 1) * 4.5;
   car.vx *= 0.6; car.vz *= 0.6; car.drifting = false; car.driftTime = 0; car.turbo = 0;
   if (player) race.events.push({ type: 'zapped' });
   else if (from === race.player) { addStyle(race, 250); race.events.push({ type: 'hitrival', name: car.name }); }
@@ -288,7 +323,8 @@ function stepItems(race, dt, pressed) {
       pod.cool = 3;
       if (!c.item) {
         c.item = rollItem(race, c);
-        c.itemWait = c === p ? 0.5 : race.diff.hesitate * (0.5 + race.rand());
+        if (c.me && c.me.clean && c.item !== 'shield') c.item = 'charge';
+        c.itemWait = c === p ? 0.5 : race.diff.hesitate * (0.5 + race.rand()) * (c.me && c.me.quick ? 0.35 : 1);
         if (c === p) race.events.push({ type: 'pickup' });
       }
       break;
@@ -323,7 +359,7 @@ function takedown(race, victim, force) {
   const p = race.player;
   if (victim.wreck > 0 || !(p.boosting || p.turbo > 0) || force < 3.5 || p.speed < 25 || p.speed < victim.speed + 3) return false;
   if (victim.shield > 0) { victim.shield = 0; return false; }
-  victim.wreck = 1.9; victim.spin = (race.rand() < 0.5 ? -1 : 1) * 6;
+  spinOut(victim, 1.9, 2, race.rand() < 0.5 ? -1 : 1);
   victim.vx += Math.sin(p.h) * 6; victim.vz += Math.cos(p.h) * 6; victim.vy = 4.5;
   p.nitro = Math.min(1, p.nitro + 0.3);
   race.takedowns++; addStyle(race, 500);
@@ -403,6 +439,9 @@ export function stepRace(race, input, dt) {
     const w = diff.assist * (Math.abs(input.steer) < 0.1 ? 0.75 : clamp((edge - 0.55) * 1.6, 0, 0.6)) * (p.drifting ? 0.35 : 1);
     pin = Object.assign({}, input, { steer: input.steer + (want - input.steer) * w });
   }
+  // On the gentle settings an item hit costs you a moment, not the race: the car comes out of the spin with a shove.
+  if (p.wreck > 0) p.shaken = true;
+  else if (p.shaken) { p.shaken = false; if (diff.assist > 0) p.turbo = Math.max(p.turbo, 2 * diff.assist); }
   if (green && !race.over) slipstream(race, dt);
   if (green) stepCar(p, pin, track, dt, env);
 
@@ -414,6 +453,8 @@ export function stepRace(race, input, dt) {
     // A rival spun to face backwards turns itself round; walls alone would leave it driving the wrong way.
     const road = track.pts[r.idx].h, off = wrapAngle(road - r.h);
     if (r.wreck <= 0 && Math.abs(off) > 1.6) r.h = wrapAngle(r.h + off * Math.min(1, dt * 5));
+    // Through a long bend a rival hangs the tail out, as a drifting player does. Only the pose: its path is unchanged.
+    if (r.sliding && r.wreck <= 0 && !r.air) r.yawOff += (-Math.sign(track.pts[r.idx].k) * (r.me.show ? 0.44 : 0.3) - r.yawOff) * Math.min(1, dt * 16);
   }
   for (const c of race.cops) if (green) stepCar(c, race.over && !race.result.win ? Object.assign({}, idle, { brake: 0.6 }) : copInput(c, race, dt), track, dt, { wall: 0.2 });
   for (const t of race.traffic) {

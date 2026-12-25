@@ -1,5 +1,5 @@
 // In-game menus: hub, career, quick race, garage, event briefing and results.
-import { CITY, CARS, PAINTS, GLOWS, UPGRADES, UPGRADE_COST, ITEMS, TRACKS, CREWS, EVENTS, DIFFICULTIES, DRIVERS, carStats } from './data.js';
+import { CITY, CARS, PAINTS, GLOWS, UPGRADES, UPGRADE_COST, ITEMS, TRACKS, CREWS, EVENTS, DIFFICULTIES, DRIVERS, ROSTER, RANKS, FLAMES, rankOf, carStats } from './data.js';
 import { fmtTime, hex, rng } from './core.js';
 import { PEOPLE, SCENES, CUPS, score } from './story.js';
 import { GHOST_MAX } from './ghost.js';
@@ -11,7 +11,7 @@ const trackName = id => TRACKS.find(t => t.id === id).name;
 const css = n => '#' + n.toString(16).padStart(6, '0');
 
 export function newSave() {
-  return { cash: 0, car: 'kestrel', owned: { kestrel: true }, up: {}, paint: {}, glow: {}, done: {}, best: {}, races: 0, wins: 0, seen: {}, cups: {}, ghost: {} };
+  return { cash: 0, car: 'kestrel', owned: { kestrel: true }, up: {}, paint: {}, glow: {}, done: {}, best: {}, races: 0, wins: 0, seen: {}, cups: {}, ghost: {}, rep: 0, vs: {}, flame: 0 };
 }
 // A save can arrive from an imported file or another device, and parts of it are shown in menu HTML.
 // Keep only known ids and numbers in range, so nothing in a save can ever be read as markup.
@@ -33,8 +33,19 @@ export function cleanSave(save) {
   save.seen = pick(save.seen, Object.keys(SCENES), v => v === true || undefined);
   save.cups = pick(save.cups, CUPS.map(c => c.id), v => Number.isInteger(v) ? num(v, 1, 6) : undefined);
   save.ghost = pick(save.ghost, TRACKS.map(t => t.id), g => g && num(g.t, 1, 1e4) !== undefined && Array.isArray(g.d) && g.d.length <= GHOST_MAX && g.d.length % 4 === 0 && g.d.every(Number.isFinite) ? g : undefined);
+  save.rep = Math.floor(num(save.rep, 0, 1e9, 0));
+  const tally = v => Number.isInteger(v) ? num(v, 0, 1e6, 0) : 0;
+  save.vs = pick(save.vs, DRIVERS, v => Array.isArray(v) ? [tally(v[0]), tally(v[1])] : undefined);
+  save.flame = Number.isInteger(save.flame) && save.flame >= 0 && save.flame <= rankOf(save.rep) ? save.flame : 0;
   return save;
 }
+// The regular who has finished ahead of you most often, once it is a habit. Beating them pays a bonus.
+export function nemesisOf(save) {
+  let name = null, worst = 1;
+  for (const d of DRIVERS) { const v = save.vs[d]; if (v && v[1] - v[0] > worst) { worst = v[1] - v[0]; name = d; } }
+  return name;
+}
+export const flameOf = save => hex(FLAMES[save.flame] ?? FLAMES[0]);
 export const ownedStats = save => carStats(save.car, save.up[save.car]);
 export const paintOf = (save, id) => hex(PAINTS[save.paint[id] ?? Math.max(0, CARS.findIndex(c => c.id === id))]);
 export const glowOf = (save, id) => hex(GLOWS[save.glow[id] ?? 0]);
@@ -53,8 +64,23 @@ export function settle(save, event, result, difficulty) {
     if (!event.quick) save.done[event.id] = Math.max(save.done[event.id] || 0, difficulty.level + 1);
   } else pay = event.cash * (result.reason === 'Finished' ? 0.2 : 0.1);
   pay += Math.min(3000, result.score * 0.12) + Math.min(3000, result.style * 0.25);
+  // Head-to-head with each regular in the field, and the grudge bonus for finishing ahead of your nemesis.
+  const table = result.table || [], mine = table.findIndex(r => r.name === 'You'), grudge = nemesisOf(save);
+  result.grudge = null;
+  table.forEach((r, i) => {
+    if (!ROSTER[r.name] || mine < 0) return;
+    const v = save.vs[r.name] || (save.vs[r.name] = [0, 0]);
+    v[i > mine ? 0 : 1]++;
+    if (r.name === grudge && i > mine) { result.grudge = r.name; pay += 600; }
+  });
   pay = Math.round((pay * difficulty.reward) / 50) * 50;
   save.cash += pay;
+  if (event.type !== 'trial') {
+    const before = rankOf(save.rep || 0);
+    result.rep = Math.round(((result.win ? 120 + 60 * (event.level || 0) : 30) + Math.min(400, (result.style || 0) * 0.08) + Math.min(300, (result.score || 0) * 0.015) + (result.grudge ? 80 : 0)) * difficulty.reward);
+    save.rep = (save.rep || 0) + result.rep;
+    result.rank = rankOf(save.rep) > before ? RANKS[rankOf(save.rep)].name : null;
+  }
   if (isFinite(result.bestLap) && !(save.best[event.track] <= result.bestLap)) save.best[event.track] = +result.bestLap.toFixed(3);
   return pay;
 }
@@ -108,7 +134,7 @@ export function createScreens(app) {
     const line = i => {
       const [who, text] = lines[i], p = PEOPLE[who];
       show([
-        `<div class="na-scene">${helmet(p.color)}<div><h2 style="--c:${css(p.color)}">${p.name}</h2><p class="na-say">${text}</p></div></div>`,
+        `<div class="na-scene">${helmet(p.color)}<div><h2 style="--c:${css(p.color)}">${p.name} <small>${p.role}</small></h2><p class="na-say">${text}</p></div></div>`,
         { label: i < lines.length - 1 ? 'Next' : 'Continue', key: 'next', cls: 'go', run: () => (i < lines.length - 1 ? line(i + 1) : done()) },
         i < lines.length - 1 && { label: 'Skip scene', key: 'skip', run: done }
       ]);
@@ -165,7 +191,7 @@ export function createScreens(app) {
     app.preview(app.save().car);
     const s = app.save(), next = EVENTS.findIndex(e => !s.done[e.id]);
     show([
-      `<h1>NEON APEX</h1><p>Racing around ${CITY} · ${app.difficulty.label.toUpperCase()} · ${money()}</p>`,
+      `<h1>NEON APEX</h1><p>${CITY} · ${app.difficulty.label.toUpperCase()} · ${RANKS[rankOf(s.rep)].name} · ${money()}</p>`,
       next >= 0 && { label: 'Race next: ' + EVENTS[next].name, sub: `${TYPE[EVENTS[next].type]} · ${trackName(EVENTS[next].track)}`, cls: 'go', run: () => brief(EVENTS[next], hub) },
       { grid: [
         { label: 'Career', sub: `${Object.keys(s.done).length} of ${EVENTS.length} events won`, run: career },
@@ -173,9 +199,24 @@ export function createScreens(app) {
         { label: 'Cups', sub: 'Three races, one table', run: cups },
         { label: 'Time trial', sub: 'Race your own ghost', run: trials },
         { label: 'Garage', sub: ownedStats(s).name, run: () => garage(s.car) },
-        { label: 'Leave to arcade menu', run: () => app.exit() }
+        { label: 'Rivals', sub: nemesisOf(s) ? `Grudge: ${nemesisOf(s)}` : 'Who you race', run: rivals },
+        { label: 'Exit to arcade', run: () => app.exit() }
       ] }
     ]);
+  }
+
+  // The ten regulars: how each drives, and your record against them.
+  function rivals() {
+    const s = app.save(), grudge = nemesisOf(s), next = RANKS[rankOf(s.rep) + 1];
+    show([
+      '<h1>RIVALS</h1>',
+      `<p>Reputation ${s.rep.toLocaleString('en')} · ${RANKS[rankOf(s.rep)].name}${next ? ` · ${next.name} at ${next.at.toLocaleString('en')}` : ''}</p>`,
+      `<p>${grudge ? `${grudge} keeps finishing ahead of you. Beat them in any race for a grudge bonus.` : 'Finish behind the same driver often enough and it becomes a grudge, with a bonus for settling it.'}</p>`,
+      ...DRIVERS.map(d => {
+        const r = ROSTER[d], v = s.vs[d] || [0, 0];
+        return `<div class="na-rival${d === grudge ? ' grudge' : ''}"><i style="background:${css(r.paint)}"></i><div><b>${d}</b> · ${r.style}${d === grudge ? ' · GRUDGE' : ''}<small>${r.bio}</small></div><span>${v[0]}–${v[1]}</span></div>`;
+      })
+    ], hub);
   }
 
   function career() {
@@ -197,7 +238,7 @@ export function createScreens(app) {
   }
 
   function briefing(e, back) {
-    const crew = CREWS.find(c => c.id === e.crew);
+    const crew = CREWS.find(c => c.id === e.crew), s = app.save(), grudge = nemesisOf(s);
     const goal = e.type === 'knockout' ? `Six cars. Every ${app.difficulty.mix(DIFFICULTIES).knockout} seconds the one running last is out. Be the only one left.`
       : e.type === 'drift' ? `Bank ${targetOf(e, app.difficulty).toLocaleString('en')} drift points in ${e.laps} lap. Hold Drift while turning. Hitting a wall loses the current chain.`
       : e.type === 'pursuit' ? 'Get clear of the police. Keep moving and do not let them ram you to a stop.'
@@ -207,10 +248,21 @@ export function createScreens(app) {
       `<h1>${e.name}</h1><p>${TYPE[e.type]} · ${trackName(e.track)}</p>`,
       crew && !e.quick && `<h2 style="--c:${css(crew.color)}">${e.type === 'duel' ? crew.boss : crew.name}</h2><p>“${crew.intro}”</p>`,
       `<p>${goal}</p>`,
-      (e.type === 'circuit' || e.type === 'knockout') && e.items !== false && `<p>Drive through the floating crystals for one item, then press Item. ${Object.values(ITEMS).map(i => `${i.name}: ${i.hint}`).join('. ')}.</p>`,
-      '<p>Tap Nitro as GO appears for a flying start. Hold a drift for a turbo. Ram cars while boosting to take them out.</p>',
-      { label: 'Start', cls: 'go', run: () => app.start(e) }
+      grudge && (e.type === 'circuit' || e.type === 'knockout') && `<p class="na-cash">Grudge: finish ahead of ${grudge} for a bonus, if they turn up.</p>`,
+      { label: 'Start', cls: 'go', run: () => app.start(e) },
+      { label: 'How to drive', run: () => tips(e, back) }
     ], back);
+  }
+
+  function tips(e, back) {
+    show([
+      '<h1>HOW TO DRIVE</h1>',
+      '<p><b>Drift.</b> Hold Drift into a bend and the car follows the road; steer to tighten or widen. A long slide charges a turbo that fires when you let go. Steering hard without drifting scrubs speed.</p>',
+      '<p><b>Nitro.</b> Tap it as GO appears for a flying start. It refills from drifting, jumps, near misses with traffic and sitting in the slipstream of another car.</p>',
+      '<p><b>Contact.</b> Ram a car while boosting to spin it out. Walls cost speed and break a drift chain.</p>',
+      `<p><b>Items.</b> In circuit and knockout races, drive through a floating crystal for one item, then press Item. ${Object.values(ITEMS).map(i => `${i.name}: ${i.hint}`).join('. ')}.</p>`,
+      '<p><b>Rivals.</b> Every regular drives their own way. The Rivals screen tells you who squeezes, who brakes too late and who is saving it for the last lap.</p>'
+    ], () => briefing(e, back));
   }
 
   function quick() {
@@ -245,6 +297,8 @@ export function createScreens(app) {
       }) },
       owned && '<p>Paint</p>',
       owned && { row: PAINTS.map((c, i) => ({ label: '', key: 'p' + i, color: c, cls: PAINTS[s.paint[id]] === c ? 'on' : '', run: () => { s.paint[id] = i; again(); } })) },
+      owned && `<p>Nitro flame · ${RANKS[rankOf(s.rep)].name} (a colour for each rank)</p>`,
+      owned && { row: FLAMES.map((c, i) => ({ label: '', key: 'f' + i, color: c, off: i > rankOf(s.rep), cls: s.flame === i ? 'on' : '', run: () => { s.flame = i; again(); } })) },
       owned && '<p>Underglow</p>',
       owned && { row: GLOWS.map((c, i) => ({ label: '', key: 'g' + i, color: c, cls: (s.glow[id] ?? 0) === i ? 'on' : '', run: () => { s.glow[id] = i; again(); } })) }
     ], hub);
@@ -264,7 +318,7 @@ export function createScreens(app) {
       `<p>${event.type === 'trial' ? `Three laps ${fmtTime(result.time)} · best lap ${fmtTime(result.bestLap)}` : event.type === 'drift' ? `Drift score ${result.score.toLocaleString('en')} of ${targetOf(event, app.difficulty).toLocaleString('en')}` : event.type === 'pursuit' ? `Time ${fmtTime(result.time)}` : event.type === 'knockout' ? `Lasted ${fmtTime(result.time)}` : `Place ${result.place} · Time ${fmtTime(result.time)}`}</p>`,
       result.table && result.table.length > 1 && event.type !== 'knockout' && `<p class="na-order">${result.table.map((r, i) => `<span class="${r.name === 'You' ? 'me' : ''}">${i + 1} ${r.name.split(' ').pop()}${i ? (r.gap !== null ? ` +${r.gap.toFixed(1)}s` : ` +${r.behind} m`) : ''}</span>`).join(' ')}</p>`,
       result.style > 0 && `<p>Style ${result.style.toLocaleString('en')}${result.takedowns ? ` · ${result.takedowns} takedown${result.takedowns > 1 ? 's' : ''}` : ''}</p>`,
-      `<p class="na-cash">+$${pay.toLocaleString('en')}</p>`,
+      `<p class="na-cash">+$${pay.toLocaleString('en')}${result.rep ? ` · +${result.rep} rep` : ''}${result.grudge ? ` · grudge settled with ${result.grudge}` : ''}${result.rank ? ` · NEW RANK: ${result.rank.toUpperCase()}` : ''}</p>`,
       result.win && !event.quick && next && { label: 'Next: ' + next.name, cls: 'go', run: () => brief(next, hub) },
       result.win && !event.quick && !next && `<h2>The Apex is yours. ${CITY} knows your name.</h2>`,
       { label: result.win ? 'Race again' : 'Retry', cls: result.win ? '' : 'go', run: retry },
