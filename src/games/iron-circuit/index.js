@@ -1,16 +1,18 @@
 // Iron Circuit: a one-on-one fighter. This file runs the menus and the match flow around sim.js and view.js.
-import { FIGHTERS, ROSTER, fighterById } from './fighters.js'
+import { FIGHTERS, ROSTER, RIG, fighterById } from './fighters.js'
 import { Sim, IDLE_PAD } from './sim.js'
 import { AI } from './ai.js'
 import { View } from './view.js'
 import { STAGES } from './stages.js'
 import { createHud } from './hud.js'
-import { createScreens, ladderFor, paletteOpen, bossOpen, LADDER } from './screens.js'
+import { createScreens, ladderFor, stepOf, paletteOpen, bossOpen, LADDER } from './screens.js'
 import { SONGS, createSfx } from './music.js'
 import { STORY, sceneFor, winLine } from './story.js'
 import { CSS } from './style.js'
 
-const newSave = () => ({ wins: 0, losses: 0, fighter: 'juno', colour: {}, stage: 'auto', arcade: null, cleared: {}, bestCombo: 0, survival: null, bestStreak: 0, parries: 0, bestScore: 0 })
+const RIG_HP = 1.8 // times the rig's own 1000: about what a clean twenty seconds can break
+
+const newSave = () => ({ wins: 0, losses: 0, fighter: 'juno', colour: {}, stage: 'auto', arcade: null, cleared: {}, bestCombo: 0, survival: null, bestStreak: 0, parries: 0, bestScore: 0, rigs: 0 })
 
 // What difficulty does to the person playing; how the computer thinks is in ai.js.
 const HANDICAP = [
@@ -78,6 +80,9 @@ async function create(ctx) {
 
   const save = ctx.save.data
   for (const [k, v] of Object.entries(newSave())) if (save[k] === undefined) save[k] = v
+  // A ladder begun before the bonus round and the old-acquaintance fight existed keeps its place on the longer one.
+  if (save.arcade && !save.arcade.v) { save.arcade.rung = [0, 1, 2, 4, 5, 6, 7][save.arcade.rung] ?? 0; save.arcade.v = 2 }
+  if (!fighterById(save.fighter) || fighterById(save.fighter).id !== save.fighter) save.fighter = 'juno'
   let level = ctx.difficulty.level
   ctx.difficulty.onChange(d => { level = d.level; if (match && match.ai) match.ai.setLevel(d.t); if (mode === 'menu' && screen) screen() })
   const view = new View(ctx)
@@ -86,9 +91,11 @@ async function create(ctx) {
   view.setStage('rooftop')
   view.setActors([[fighterById(save.fighter), save.colour[save.fighter] || 0]])
   view.resize(ctx.view)
-  const portraits = view.portraits(FIGHTERS)
+  const pictured = [...FIGHTERS, RIG]
+  const portraits = Object.fromEntries(view.portraits(pictured).map((p, i) => [pictured[i].id, p]))
 
-  let mode = 'menu'        // menu | talk | fight | moves
+  let mode = 'menu'        // menu | talk | versus | fight | moves
+  let versusT = 0, pending = null // the face-off card before a fight, and the fight it leads to
   let speaker = -1         // who is talking in a story scene
   let slow = 0             // counts updates while a knockout plays in slow motion
   let fireworks = 0
@@ -142,7 +149,7 @@ async function create(ctx) {
       ctx.audio.song(SONGS.menu)
       screen = () => {
         const [id, text] = lines[n]
-        speaker = id === '' ? -1 : id.endsWith('*') || (id === b.id && a.id !== b.id) ? 1 : 0
+        speaker = id === '' ? -1 : id.endsWith('*') ? 1 : id === a.id ? 0 : id === b.id ? 1 : -1 // anyone else is heard, not seen
         const def = id === '' ? null : fighterById(id.replace('*', ''))
         screens.talk({
           who: id.endsWith('*') ? 'Echo' : def ? def.name : 'The Circuit', colour: def ? def.colour : '#b794ff', text, last: n === lines.length - 1,
@@ -185,7 +192,7 @@ async function create(ctx) {
     const first = () => choose(mine, kind === 'duo' ? 'Player 1, choose' : 'Choose your fighter', () => {
       keep()
       if (kind === 'arcade') {
-        save.arcade = { fighter: mine.id, palette: mine.palette, rung: 0, seed: 1 + Math.floor(Math.random() * 1e6) }
+        save.arcade = { v: 2, fighter: mine.id, palette: mine.palette, rung: 0, score: 0, seed: 1 + Math.floor(Math.random() * 1e6) }
         commit(); showLadder()
       } else if (kind === 'survival') {
         save.survival = { fighter: mine.id, palette: mine.palette, wins: 0, hp: 1, seed: 1 + Math.floor(Math.random() * 1e6) }
@@ -193,7 +200,7 @@ async function create(ctx) {
       } else { commit(); second() }
     }, title, { label: kind === 'arcade' ? 'Start the ladder' : kind === 'survival' ? 'Start' : 'Choose' })
     const second = () => choose(theirs, kind === 'duo' ? 'Player 2, choose' : kind === 'training' ? 'Choose a sparring partner' : 'Choose your opponent', () => {
-      start({ kind, a: mine, b: theirs, stage: save.stage === 'auto' ? fighterById(theirs.id).stage : save.stage })
+      begin({ kind, a: mine, b: theirs, stage: save.stage === 'auto' ? fighterById(theirs.id).stage : save.stage })
     }, first, { stage: true, label: 'Fight' })
     first()
   }
@@ -201,7 +208,7 @@ async function create(ctx) {
   function showLadder() {
     const run = save.arcade
     if (!run) return title()
-    const id = ladderFor(run.fighter, run.seed)[run.rung], echo = run.rung === LADDER - 2, boss = run.rung === LADDER - 1
+    const id = ladderFor(run.fighter, run.seed)[run.rung], step = stepOf(run.rung), echo = step === 'echo', boss = step === 'boss', bonus = step === 'bonus'
     const rival = fighterById(id)
     const me = { id: run.fighter, palette: run.palette }, them = { id, palette: echo ? 3 : run.fighter === id ? 1 : 0 }
     const stage = echo ? 'foundry' : rival.stage
@@ -209,7 +216,7 @@ async function create(ctx) {
       preview([[me.id, me.palette], [them.id, them.palette]], stage)
       screens.ladder({
         run, rival,
-        onFight: () => playScene(sceneFor(run.fighter, run.rung, id, echo), me, them, stage, () => start({ kind: 'arcade', a: me, b: them, stage, echo, boss })),
+        onFight: () => playScene(sceneFor(run.fighter, step, id, { first: run.rung === 0, offer: run.rung === 4 }), me, them, stage, () => begin({ kind: 'arcade', a: me, b: them, stage, echo, boss, bonus })),
         onQuit: title,
         onAbandon: () => { save.arcade = null; commit(); title() },
       })
@@ -234,7 +241,7 @@ async function create(ctx) {
         title: `Survival ${run.wins + 1}`, colour: rival.colour,
         lines: [`Next: ${rival.name}. One round, no second chances.`, `Your health: ${Math.round(run.hp * 100)}%. Best run so far: ${save.bestStreak}.`],
         buttons: [
-          { label: 'Fight', run: () => start({ kind: 'survival', a: me, b: them, stage: rival.stage, boss: rival.boss }) },
+          { label: 'Fight', run: () => begin({ kind: 'survival', a: me, b: them, stage: rival.stage, boss: rival.boss }) },
           { label: 'Main menu', run: title },
           { label: 'End this run', run: () => { save.survival = null; commit(); title() } },
         ],
@@ -243,8 +250,23 @@ async function create(ctx) {
     screen()
   }
 
+  /** The face-off card, then the fight. */
+  function begin(setup) {
+    const da = fighterById(setup.a.id), db = fighterById(setup.b.id)
+    toMenu(() => {
+      mode = 'versus'; versusT = 170; pending = setup
+      preview([[setup.a.id, setup.a.palette], [setup.b.id, setup.b.palette]], setup.stage)
+      sfx.bell()
+      screen = () => screens.versus({
+        a: da, b: db, names: [da.name, setup.echo ? 'Echo' : db.name], pictures: [portraits[da.id], portraits[db.id]], echo: setup.echo,
+        stage: STAGES.find(s => s.id === setup.stage).name, onFight: () => start(setup),
+      })
+      screen()
+    })
+  }
+
   function start(setup) {
-    const { kind, a, b, echo, boss } = setup
+    const { kind, a, b, echo, boss, bonus } = setup
     const da = fighterById(a.id), db = fighterById(b.id)
     const hc = ctx.difficulty.mix(HANDICAP)
     const run = kind === 'survival' ? save.survival : null
@@ -253,15 +275,16 @@ async function create(ctx) {
     const duo = kind === 'duo'
     const sim = new Sim(da, db, {
       optsA: duo ? { buffer: 11 } : run ? { ...hc.you, startHp: run.hp } : hc.you,
-      optsB: duo ? { buffer: 11 } : { ...hc.cpu, hpScale: (hc.cpu.hpScale || 1) * (echo || (boss && !run) ? 1.1 : run ? 0.8 : 1) },
+      optsB: duo ? { buffer: 11 } : bonus ? { hpScale: RIG_HP, dazeTaken: 0 } : { ...hc.cpu, hpScale: (hc.cpu.hpScale || 1) * (echo || (boss && !run) ? 1.1 : run ? 0.8 : 1) },
       training: kind === 'training',
-      rounds: run ? 1 : 2,
-      time: level === 0 && !duo ? 90 : 60,
+      rounds: run || bonus ? 1 : 2,
+      time: bonus ? 20 : level === 0 && !duo ? 90 : 60,
     })
     view.setStage(setup.stage)
     view.setActors([[da, a.palette], [db, b.palette]])
     view.previewKey = ''
-    match = { ...setup, sim, ai: duo ? null : new AI(ctx.difficulty.t, edge), dummy: 'stand', names: [da.name, echo ? 'Echo' : db.name], bestCombo: 0, score: 0, scored: kind !== 'training' && !duo, mult: 1 + ctx.difficulty.t * 0.5 }
+    versusT = 0; pending = null
+    match = { ...setup, sim, ai: duo || bonus ? null : new AI(ctx.difficulty.t, edge), dummy: 'stand', names: [da.name, echo ? 'Echo' : db.name], bestCombo: 0, score: 0, scored: kind !== 'training' && !duo, mult: 1 + ctx.difficulty.t * 0.5 }
     screens.clear(); screen = null
     hud.show(true)
     hud.setup(match.names, sim.need)
@@ -281,6 +304,7 @@ async function create(ctx) {
 
   function cpuPad() {
     const { sim, ai, kind, dummy } = match
+    if (!ai) return IDLE_PAD // the sparring rig only stands there
     if (kind !== 'training') return ai.pad(sim, 1)
     if (dummy === 'fight') return ai.pad(sim, 1)
     return dummy === 'block' ? { ...IDLE_PAD, block: true } : IDLE_PAD
@@ -293,7 +317,7 @@ async function create(ctx) {
     for (const e of events) {
       const f = e.i != null ? sim.f[e.i] : null
       switch (e.type) {
-        case 'round': if (match.kind !== 'training') { view.fx.clear(); hud.call(sim.f[0].wins === sim.need - 1 && sim.f[1].wins === sim.need - 1 ? 'Final round' : `Round ${e.n}`, `${match.names[0]} vs ${match.names[1]}`, 70); ctx.audio.intensity(0.8) } break
+        case 'round': if (match.bonus) { view.fx.clear(); hud.call('Bonus round', 'Wreck the rig before the bell', 80) } else if (match.kind !== 'training') { view.fx.clear(); hud.call(sim.f[0].wins === sim.need - 1 && sim.f[1].wins === sim.need - 1 ? 'Final round' : `Round ${e.n}`, `${match.names[0]} vs ${match.names[1]}`, 70); ctx.audio.intensity(0.8) } break
         case 'ready': hud.call('Ready', '', 55); ctx.audio.play('countdown'); break
         case 'go': hud.call('Fight!', '', 45); sfx.bell(); ctx.audio.intensity(1); break
         case 'swing': sfx.swing(e.move.big, pan(f.x)); if (e.move.special) sfx.element(f.def.element); break
@@ -320,6 +344,7 @@ async function create(ctx) {
           sfx.parry(); view.zoom(0.07); view.stage.cheer(0.6); hud.call('Parry!', '', 28); points(e.i, 150)
           break
         case 'clean': hud.note(e.i, e.name); break
+        case 'beat': hud.note(e.i, `Beat ×${e.n}`); sfx.beat(e.n); view.fx.flash('ring', f.x, 1.2, 0.3, f.def.colour, 0.5 + e.n * 0.25, 0.25, 3); break
         case 'first': hud.note(e.i, 'First hit'); points(e.i, 200); break
         case 'counterhit':
           hud.note(e.i, 'Counter!'); points(e.i, 100)
@@ -363,8 +388,9 @@ async function create(ctx) {
         case 'super': view.stage.cheer(0.6); hud.superCall(e.i, e.name, f.def.colour); ctx.audio.play('power'); sfx.element(f.def.element); view.fx.flash('ring', f.x, 1.1, 0.3, f.def.colour, 2.4, 0.4, 0.25); break
         case 'ko': case 'timeup': {
           const w = e.winner
-          hud.call(e.type === 'ko' ? (e.perfect ? 'Perfect!' : 'K.O.') : 'Time!', w === null ? 'Draw' : `${match.names[w]} takes the round`, 120)
-          if (w === 0) points(0, Math.round(sim.f[0].hp / sim.f[0].maxHp * 1000) + Math.ceil(Math.max(0, sim.clock) / 60) * 10 + (e.perfect ? 2000 : 0))
+          if (match.bonus) hud.call(e.type === 'ko' ? 'Wrecked!' : 'Time!', e.type === 'ko' ? 'Bonus earned' : `${Math.round(100 - sim.f[1].hp / sim.f[1].maxHp * 100)}% wrecked`, 120)
+          else hud.call(e.type === 'ko' ? (e.perfect ? 'Perfect!' : 'K.O.') : 'Time!', w === null ? 'Draw' : `${match.names[w]} takes the round`, 120)
+          if (w === 0 && (!match.bonus || e.type === 'ko')) points(0, Math.round(sim.f[0].hp / sim.f[0].maxHp * 1000) + Math.ceil(Math.max(0, sim.clock) / 60) * 10 + (e.perfect ? 2000 : 0))
           if (e.type === 'ko') { sfx.ko(); view.kick(0.14) } else sfx.bell()
           ctx.audio.intensity(0.3)
           view.stage.cheer(1); sfx.cheer(1)
@@ -376,9 +402,11 @@ async function create(ctx) {
   }
 
   function finish(winner) {
-    const { kind, a, b, names, bestCombo, sim } = match
-    const won = winner === 0
-    if (kind !== 'duo' && winner !== null) { if (won) save.wins++; else save.losses++ }
+    const { kind, a, b, names, bestCombo, sim, bonus } = match
+    const wrecked = bonus && sim.f[1].hp <= 0
+    const won = winner === 0 || !!bonus // the bonus round can't be lost
+    if (wrecked) save.rigs = (save.rigs || 0) + 1
+    if (kind !== 'duo' && winner !== null && !bonus) { if (won) save.wins++; else save.losses++ }
     if (kind !== 'duo') save.parries += sim.f[0].parries
     save.bestCombo = Math.max(save.bestCombo, bestCombo)
     let champion = false, firstTime = false, streak = 0, total = 0
@@ -403,14 +431,14 @@ async function create(ctx) {
     }
     commit()
     ctx.audio.play(won || kind === 'duo' ? 'win' : 'lose')
-    const quote = winner === null ? null : (w => `${names[winner]}: “${winLine(w)}”`)(winner ? b.id : a.id)
-    match.result = { winner, won, champion, firstTime, streak, names, bestCombo, quote, total }
+    const quote = winner === null || bonus ? null : (w => `${names[winner]}: “${winLine(w)}”`)(winner ? b.id : a.id)
+    match.result = { winner: bonus ? 0 : winner, won, champion, firstTime, streak, names, bestCombo, quote, total, wrecked }
     after = 100
   }
 
   function showResult() {
     const { result, kind, a, b, stage, echo, boss } = match
-    const rematch = () => start({ kind, a, b, stage })
+    const rematch = () => begin({ kind, a, b, stage })
     const { winner, won, champion, firstTime, streak, names, bestCombo, quote, total } = result
     const tally = match.scored && match.score ? [kind === 'arcade' && won ? `Score: ${match.score}. Ladder total: ${total}. Best ever: ${save.bestScore}.` : `Score: ${match.score}.`] : []
     const colour = fighterById(winner === 1 ? b.id : a.id).colour
@@ -421,6 +449,10 @@ async function create(ctx) {
       heading = 'Champion!'
       lines = ['The Circuit has a new name at the top.', ...(firstTime ? ['Unlocked: Echo colours, and Marshal Voss as a fighter.'] : []), ...tally, ...combo]
       buttons = [{ label: 'Main menu', run: title }]
+    } else if (match.bonus) {
+      heading = result.wrecked ? 'Rig wrecked!' : 'Time!'
+      lines = [result.wrecked ? 'The crowd loved that. The Circuit’s accountants did not.' : 'It is still standing, just about. On with the ladder.', ...tally, ...combo]
+      buttons = [{ label: 'Next fight', run: showLadder }, { label: 'Main menu', run: title }]
     } else if (kind === 'arcade') {
       heading = won ? 'You win' : winner === null ? 'Draw' : 'So close'
       buttons = [{ label: won ? 'Next fight' : 'Try again', run: showLadder }, { label: 'Main menu', run: title }]
@@ -459,6 +491,7 @@ async function create(ctx) {
         return view.idle(dt)
       }
       if (mode === 'talk') return view.idle(dt, 0, speaker)
+      if (mode === 'versus') { if (--versusT <= 0 && pending) start(pending); else view.idle(dt, 0, -1); return }
       if (mode === 'moves') return
       const { sim, kind } = match
       // The last blow of a round plays at a third of the speed.
@@ -493,7 +526,8 @@ async function create(ctx) {
       view.dispose()
     },
     // for tests
-    debug: { view, get match() { return match }, get mode() { return mode }, start, title, showLadder, showSurvival },
+    debug: { view, get match() { return match }, get mode() { return mode }, start, begin, title, showLadder, showSurvival, save },
+    gate: { phase: () => mode === 'fight' ? 'play' : 'menu' },
   }
 }
 
@@ -501,7 +535,7 @@ export default {
   id: 'iron-circuit',
   saveVersion: 1,
   newSave,
-  describe: d => d.arcade ? `Ladder: ${fighterById(d.arcade.fighter).name.split(' ')[0]}, fight ${d.arcade.rung + 1} of ${LADDER}` : `${d.wins || 0} wins, ${Object.keys(d.cleared || {}).length} of ${FIGHTERS.length} ladders`,
+  describe: d => d.arcade ? `Ladder: ${fighterById(d.arcade.fighter).name.split(' ')[0]}, fight ${d.arcade.rung + 1} of ${LADDER}` : `${d.wins || 0} wins, ${Object.keys(d.cleared || {}).length} of ${ROSTER.length} ladders`,
   controls,
   create,
 }

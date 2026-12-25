@@ -86,5 +86,22 @@ export const CSS = `
 .ic-talk button:hover,.ic-talk button:focus{border-color:#ffd23f;outline:none;box-shadow:0 0 14px rgba(255,210,63,.45)}
 .ic-talk button.go{background:linear-gradient(90deg,#d6246e,#7b2cc9);border-color:#ff9ac4;min-width:120px}
 .ic-talk .ic-row{justify-content:flex-end}
+.ic-vs{position:absolute;inset:0;display:grid;grid-template-columns:1fr auto 1fr;align-items:start;gap:8px;box-sizing:border-box;pointer-events:auto;
+  padding:calc(12px + var(--st,0px)) calc(70px + var(--sr,0px)) calc(12px + var(--sb,0px)) calc(70px + var(--sl,0px));
+  background:linear-gradient(180deg,rgba(12,6,28,.82),rgba(12,6,28,0) 46%,rgba(12,6,28,0) 70%,rgba(12,6,28,.7))}
+.ic-vs-card{min-width:0;animation:ic-vsl .35s cubic-bezier(.2,1.2,.4,1)}
+.ic-vs-card.r{text-align:right;animation-name:ic-vsr}
+.ic-vs-card img{display:block;width:clamp(64px,24vh,150px);aspect-ratio:1;object-fit:cover;border:3px solid var(--c);border-radius:10px;background:linear-gradient(160deg,var(--c),#1a0d33 70%);box-shadow:0 0 22px var(--c)}
+.ic-vs-card.r img{margin-left:auto;transform:scaleX(-1)}
+.ic-vs-card.echo img{filter:grayscale(.85) brightness(.6) contrast(1.3)}
+.ic-vs-card h2{margin:6px 0 0;font-size:clamp(16px,5vh,30px);font-style:italic;font-weight:900;color:#fff;text-shadow:0 0 14px var(--c),2px 2px 0 #1a0d33;overflow-wrap:anywhere}
+.ic-vs-card p{margin:0;font-size:clamp(11px,2.8vh,15px);color:var(--c);font-weight:700;text-shadow:0 2px 4px #000}
+.ic-vs-mid{display:flex;flex-direction:column;align-items:center;gap:4px;height:100%;animation:ic-slam .3s cubic-bezier(.2,1.6,.4,1)}
+.ic-vs-mid b{font-size:clamp(40px,16vh,110px);font-style:italic;font-weight:900;line-height:1;color:#fff;text-shadow:0 0 22px #ff3fa0,4px 4px 0 #3a1466}
+.ic-vs-mid small{font-size:clamp(11px,2.6vh,14px);letter-spacing:2px;text-transform:uppercase;opacity:.85;text-shadow:0 2px 4px #000}
+.ic-vs-mid button{margin-top:auto;font:inherit;font-weight:700;font-size:18px;color:#f6f2ff;background:linear-gradient(90deg,#d6246e,#7b2cc9);border:2px solid #ff9ac4;border-radius:10px;padding:8px 26px;min-height:44px;cursor:pointer}
+.ic-vs-mid button:hover,.ic-vs-mid button:focus{border-color:#ffd23f;outline:none;box-shadow:0 0 14px rgba(255,210,63,.45)}
+@keyframes ic-vsl{from{transform:translateX(-40%);opacity:0}}
+@keyframes ic-vsr{from{transform:translateX(40%);opacity:0}}
 @media (max-height:430px){.ic-screen{gap:5px;padding-top:calc(8px + var(--st,0px));padding-bottom:calc(6px + var(--sb,0px))}.ic-row{gap:6px}.ic-stats{font-size:11px;gap:0 8px;grid-template-columns:repeat(3,auto 1fr);max-width:none}.ic-screen p{font-size:12.5px}.ic-screen button{min-height:38px;padding:5px 12px}.ic-screen .ic-swatch{min-height:36px;padding:3px 8px;font-size:11px}.ic-screen:not(.wide)>.ic-row{max-width:min(560px,80%)}}
 `

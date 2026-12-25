@@ -1,16 +1,18 @@
 // The menus drawn over the arena: main menu, fighter select, ladder, move list and results.
 import { FIGHTERS, ROSTER, PALETTES, fighterById } from './fighters.js'
 import { STAGES } from './stages.js'
-import { STORY } from './story.js'
+import { STORY, NEMESIS } from './story.js'
 
-export const LADDER = 7 // five rivals, your echo, then the owner
+export const LADDER = 8 // three rivals, a bonus round, one more rival, the old acquaintance, your echo, then the owner
+const STEPS = ['rival', 'rival', 'rival', 'bonus', 'rival', 'nemesis', 'echo', 'boss']
+export const stepOf = rung => STEPS[rung] || 'rival'
 
-/** The rivals of one arcade run, in order, ending with the fighter's own echo. */
+/** The opponents of one arcade run, in order. Four of the six strangers are drawn by the run's seed. */
 export function ladderFor(id, seed) {
   let s = seed || 1
-  const rest = ROSTER.map(f => f.id).filter(f => f !== id)
+  const rest = ROSTER.map(f => f.id).filter(f => f !== id && f !== NEMESIS[id])
   for (let i = rest.length - 1; i > 0; i--) { s = (s * 16807) % 2147483647; const j = s % (i + 1); [rest[i], rest[j]] = [rest[j], rest[i]] }
-  return [...rest, id, 'voss']
+  return [rest[0], rest[1], rest[2], 'rig', rest[3], NEMESIS[id], id, 'voss']
 }
 
 export const paletteOpen = (save, i) => i === 0 || (i === 1 && save.wins >= 3) || (i === 2 && save.wins >= 10) || (i === 3 && Object.keys(save.cleared).length > 0)
@@ -64,7 +66,7 @@ export function createScreens(ui, app) {
         `<p>${save.wins ? `${save.wins} wins, ${save.losses} losses. ` : ''}Difficulty: ${app.difficultyLabel()} (change it any time from Pause).</p>`,
         col(
           run && button('Continue ladder', () => app.ladder(), { cls: 'go', first: true, sub: `${fighterById(run.fighter).name}, fight ${run.rung + 1} of ${LADDER}` }),
-          button('Arcade ladder', () => app.select('arcade'), { cls: run ? '' : 'go', first: !run, sub: 'The story: seven fights to the top' }),
+          button('Arcade ladder', () => app.select('arcade'), { cls: run ? '' : 'go', first: !run, sub: 'The story: eight stages to the top' }),
           button(save.survival ? 'Continue survival' : 'Survival', () => app.survival(), { sub: save.survival ? `${save.survival.wins} beaten so far` : `How long can you last? Best: ${save.bestStreak || 0}` }),
           row(button('Versus', () => app.select('versus'), { sub: 'One fight against the computer' }), twoPlayer && button('Two players', () => app.select('duo'), { sub: 'Keyboard or controllers' }), button('Training', () => app.select('training'), { sub: 'Practise your combos' })),
           row(button('How to play', () => app.help()), button('Back to Arcadia', () => app.exit(), { sound: 'back' })),
@@ -79,7 +81,7 @@ export function createScreens(ui, app) {
       const list = boss && bossOpen(save) ? FIGHTERS : ROSTER
       cards.style.setProperty('--n', list.length)
       list.forEach((f, i) => {
-        const b = button(`<img alt="" src="${portraits[i]}">${f.name.split(' ')[0]}`, () => (f.id === pick.id ? onFight() : onPick(f.id)), { cls: 'ic-card' + (f.id === pick.id ? ' on' : ''), first: f.id === pick.id })
+        const b = button(`<img alt="" src="${portraits[f.id]}">${f.name.split(' ')[0]}`, () => (f.id === pick.id ? onFight() : onPick(f.id)), { cls: 'ic-card' + (f.id === pick.id ? ' on' : ''), first: f.id === pick.id })
         b.style.setProperty('--c', f.colour)
         b.setAttribute('aria-label', f.name)
         cards.append(b)
@@ -93,10 +95,11 @@ export function createScreens(ui, app) {
     },
 
     ladder({ run, rival, onFight, onQuit, onAbandon }) {
-      const list = ladderFor(run.fighter, run.seed).map((id, i) => `${i < run.rung ? '✔' : i === run.rung ? '▶' : '·'} ${i === LADDER - 2 ? 'Your echo' : i === LADDER - 1 && run.rung < LADDER - 1 ? '???' : fighterById(id).name}`).join(' &nbsp; ')
+      const step = stepOf(run.rung)
+      const list = ladderFor(run.fighter, run.seed).map((id, i) => `${i < run.rung ? '✔' : i === run.rung ? '▶' : '·'} ${stepOf(i) === 'echo' ? 'Your echo' : stepOf(i) === 'bonus' ? 'Bonus round' : i > run.rung && (stepOf(i) === 'boss' || stepOf(i) === 'nemesis') ? '???' : fighterById(id).name.split(' ')[0]}`).join(' &nbsp; ')
       show([
-        `<h2>Fight ${run.rung + 1} of ${LADDER}</h2>`,
-        `<p>${run.rung === 0 ? STORY[run.fighter].start : run.rung === LADDER - 2 ? 'The next one wears your face.' : `Next up: ${rival.name}, ${rival.tag.toLowerCase()}.`}</p>`,
+        `<h2>Stage ${run.rung + 1} of ${LADDER}</h2>`,
+        `<p>${run.rung === 0 ? STORY[run.fighter].start[0] : step === 'echo' ? 'The next one wears your face.' : step === 'bonus' ? 'Bonus round: wreck the sparring rig before the bell.' : step === 'boss' ? 'The lift is waiting.' : `Next up: ${rival.name}, ${rival.tag.toLowerCase()}.`}${run.score ? ` Score so far: ${run.score}.` : ''}</p>`,
         `<p>${list}</p>`,
         row(button('Fight', onFight, { cls: 'go', first: true, sound: 'confirm' }), button('Main menu', onQuit, { sound: 'back' }), button('Give up this run', onAbandon, { sound: 'back' })),
       ])
@@ -118,6 +121,28 @@ export function createScreens(ui, app) {
       focus()
     },
 
+    /** The two fighters' cards either side of the screen for a moment before the bell. */
+    versus({ a, b, names, pictures, echo, stage, onFight }) {
+      clear()
+      box = node('div', 'ic-vs hit')
+      const card = (def, name, pic, cls) => {
+        const c = node('div', 'ic-vs-card ' + cls)
+        c.style.setProperty('--c', def.colour)
+        const img = node('img'); img.alt = ''; img.src = pic
+        const h = node('h2'); h.textContent = name
+        const p = node('p'); p.textContent = def.tag
+        c.append(img, h, p)
+        return c
+      }
+      const mid = node('div', 'ic-vs-mid')
+      const vs = node('b'); vs.textContent = 'VS'
+      const where = node('small'); where.textContent = stage
+      mid.append(vs, where, button('Fight', onFight, { cls: 'go', first: true, sound: 'confirm' }))
+      box.append(card(a, names[0], pictures[0], ''), mid, card(b, names[1], pictures[1], 'r' + (echo ? ' echo' : '')))
+      ui.append(box)
+      focus()
+    },
+
     result({ title, lines, buttons, colour }) {
       const h = node('h1', '', title)
       if (colour) h.style.textShadow = `0 0 18px ${colour},4px 4px 0 #3a1466`
@@ -133,7 +158,7 @@ export function createScreens(ui, app) {
     help(onBack, onMoves) {
       show([
         '<h2>How to play</h2>',
-        '<p>Empty your rival’s health bar. Win two rounds to take the match.</p>',
+        '<p>Empty your rival’s health bar. Win two rounds to take the match. The arcade ladder is each fighter’s story: eight stages, with your progress saved after every one.</p>',
         '<p><b>Easy start:</b> walk in, tap Punch three times for a combo, then Special. On Fun difficulty the Block button stops everything.</p>',
         '<p><b>Then learn:</b> sweeps must be blocked crouching, overheads and jump attacks standing. Throws beat blocking, and blocking too long breaks your guard. Tap Block just as a hit lands to parry it.</p>',
         '<p><b>The fine points:</b> roll the stick ↓ ↘ → and press Punch for a stronger special than the button gives. A hit that catches a rival mid-attack is a counter and hurts more. Too many blows in a row leave a fighter dizzy. Press Grab as you are grabbed to break free, and hold Block as you land to roll back up.</p>',

@@ -40,6 +40,8 @@ export function createSfx(audio) {
     shade: () => { s({ type: 'sine', from: 520, to: 60, time: 0.3, volume: 0.25 }); s({ type: 'triangle', from: 785, to: 90, time: 0.3, volume: 0.15 }) },
     steam: () => { s({ type: 'square', from: 110, to: 45, time: 0.18, volume: 0.22 }); s({ noise: 1, time: 0.3, volume: 0.25, filter: [5000, 900], filterType: 'highpass' }) },
   }
+  element.tide = () => { s({ noise: 1, time: 0.45, volume: 0.38, attack: 0.06, filter: [300, 2200], filterType: 'lowpass' }); s({ type: 'sine', from: 240, to: 90, time: 0.3, volume: 0.14 }) }
+  element.beat = () => { s({ type: 'sine', from: 190, to: 55, time: 0.16, volume: 0.4 }); s({ noise: 1, time: 0.07, volume: 0.3, filter: 5200, filterType: 'highpass', delay: 0.08 }) }
   element.gold = () => { for (const [f, d] of [[988, 0], [1319, 0.03], [1976, 0.06]]) s({ type: 'triangle', from: f, time: 0.25, volume: 0.1, delay: d }); s({ noise: 1, time: 0.2, volume: 0.2, filter: [5000, 1200], filterType: 'highpass' }) }
   return {
     element: e => element[e] && element[e](),
@@ -47,6 +49,7 @@ export function createSfx(audio) {
     hit(big, pan) { audio.play(big ? 'bighit' : 'hit', { volume: big ? 0.9 : 0.8, rate: 0.9 + Math.random() * 0.25, pan }) },
     block(pan) { s({ type: 'triangle', from: 260, to: 150, time: 0.09, volume: 0.3, pan }); s({ noise: 1, time: 0.05, volume: 0.25, filter: 4200, filterType: 'highpass', pan }) },
     ko() { audio.play('explode', { volume: 0.7 }); s({ type: 'sine', from: 90, to: 30, time: 1.2, volume: 0.6 }) },
+    beat(n) { for (let i = 0; i < n; i++) s({ type: 'sine', from: 220 + n * 40, to: 70, time: 0.1, volume: 0.3, delay: i * 0.07 }) },
     parry() { for (const [f, v] of [[2093, 0.22], [3136, 0.14]]) s({ type: 'triangle', from: f, time: 0.3, volume: v }); s({ noise: 1, time: 0.05, volume: 0.3, filter: 6000, filterType: 'highpass' }) },
     cheer(size = 1) { s({ noise: 1, time: 0.9 + size * 0.5, volume: 0.06 + size * 0.05, attack: 0.25, filter: [900, 1500], filterType: 'bandpass', q: 0.7 }) },
     blip(rate = 1) { s({ type: 'square', from: 520 * rate, time: 0.035, volume: 0.05 }) },

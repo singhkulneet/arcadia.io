@@ -227,6 +227,14 @@ function hair(g, look) {
     cap(1.08)
     for (const z of [-1, 1]) g.add(sphere(0.06), 'head', c, [-0.03, 1.715, z * 0.092], [1.25, 1.55, 0.6])
     g.add(sphere(0.085), 'head', c, [-0.07, 1.72, 0], [0.8, 1.2, 1.1])
+  } else if (s === 'bun') {
+    cap(1.02)
+    g.add(sphere(0.062), 'head', c, [-0.075, 1.875, 0], [1.05, 0.95, 1.05])
+    g.add(torus(0.04, 0.012), 'head', look.accent, [-0.062, 1.84, 0], [1, 1, 1], [Math.PI / 2, 0, 0.5])
+    g.add(sphere(0.05, 10, 8), 'head', c, [0.08, 1.81, 0], [1, 0.5, 1.8])
+  } else if (s === 'afro') {
+    g.add(sphere(0.158, 18, 12), 'head', c, [-0.06, 1.835, 0], [1.0, 0.92, 1.1])
+    g.add(torus(0.124, 0.013), 'head', look.accent, [-0.004, 1.79, 0], [1, 1.02, 1], [Math.PI / 2, 0.3, 0]) // headband
   } else if (s === 'hood') {
     g.add(new THREE.SphereGeometry(0.148, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.6), 'head', look.top, [-0.022, 1.748, 0], [1.05, 1.1, 1.02], [0, 0, 0.55])
     g.add(cone(0.085, 0.18, 10), 'head', look.top, [-0.16, 1.8, 0], [1, 1, 1], [0, 0, 1.9])

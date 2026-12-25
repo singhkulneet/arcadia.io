@@ -44,7 +44,7 @@ class Fighter {
     this.reset(i ? 1.7 : -1.7, i ? -1 : 1)
   }
   reset(x, face) {
-    Object.assign(this, { x, y: 0, vx: 0, vy: 0, face, hp: Math.max(1, Math.round(this.maxHp * (this.opts.startHp || 1))), guard: GUARD_MAX, parryT: 0, parryWait: 0, splatted: false, state: 'idle', t: 0, move: null, moveName: '', stun: 0, combo: 0, comboDmg: 0, juggles: 0, hitCount: 0, connected: false, inv: 0, frozen: 0, flash: 0, airUsed: false, prev: IDLE_PAD, buf: {}, motion: {}, dirs: [], daze: 0, dazeT: 0, dazePending: false, dazeLock: 0, techT: 0, techDmg: 0, quick: false, tapDir: 0, tapAge: 99, grabbed: null, crouching: false, hitKind: 'hitMid', lastHit: -99, spawned: false })
+    Object.assign(this, { x, y: 0, vx: 0, vy: 0, face, hp: Math.max(1, Math.round(this.maxHp * (this.opts.startHp || 1))), guard: GUARD_MAX, parryT: 0, parryWait: 0, splatted: false, beat: 0, lastSpecial: '', lastSpecialT: -999, state: 'idle', t: 0, move: null, moveName: '', stun: 0, combo: 0, comboDmg: 0, juggles: 0, hitCount: 0, connected: false, inv: 0, frozen: 0, flash: 0, airUsed: false, prev: IDLE_PAD, buf: {}, motion: {}, dirs: [], daze: 0, dazeT: 0, dazePending: false, dazeLock: 0, techT: 0, techDmg: 0, quick: false, tapDir: 0, tapAge: 99, grabbed: null, crouching: false, hitKind: 'hitMid', lastHit: -99, spawned: false })
   }
   set(state, t = 0) { this.state = state; this.t = t; if (state !== 'attack') { this.move = null; this.moveName = '' } }
   get grounded() { return this.y <= 0.0001 }
@@ -237,6 +237,12 @@ export class Sim {
     else if (f.grounded) f.vx = 0
     f.motion.punch = f.motion.kick = null
     if (move.clean) this.emit('clean', { i: f.i, name: move.name })
+    // The drummer: a special different from the last one, played soon after it, builds the beat. Repeating one drops it.
+    if (f.def.rhythm && move.special && !move.super) {
+      f.beat = f.lastSpecial && f.lastSpecial !== name && this.tick - f.lastSpecialT < 300 ? Math.min(3, f.beat + 1) : 0
+      f.lastSpecial = name; f.lastSpecialT = this.tick
+      if (f.beat) this.emit('beat', { i: f.i, n: f.beat })
+    }
     if (move.inv) f.inv = move.inv
     if (move.ex) { f.meter -= EX_COST; this.emit('ex', { i: f.i, name: move.name }) }
     if (move.super) {
@@ -482,7 +488,7 @@ export class Sim {
     const finisher = last && m.finisher ? m.finisher : 1
     // Catching someone in the middle of their own attack hurts more.
     const counterHit = !blocked && !armored && !m.grab && foe.state === 'attack' && fm.kind !== 'throwing' && foe.t <= fm.st + fm.ac
-    const dmg = applyDamage(f, foe, { dmg: m.dmg * finisher * (counterHit ? 1.2 : 1), chip: m.chip }, { blocked, hits: m.super ? 1 : foe.combo, dealt: (f.opts.dealt || 1) * (f.def.power || 1), taken: foe.opts.taken, noMeter: m.super })
+    const dmg = applyDamage(f, foe, { dmg: m.dmg * finisher * (counterHit ? 1.2 : 1), chip: m.chip }, { blocked, hits: m.super ? 1 : foe.combo, dealt: (f.opts.dealt || 1) * (f.def.power || 1) * (m.special && f.beat ? 1 + 0.1 * f.beat : 1), taken: foe.opts.taken, noMeter: m.super })
     f.connected = true
     foe.comboDmg += blocked ? 0 : dmg
     if (!blocked && !this.firstHit && !this.training) { this.firstHit = true; f.meter = Math.min(METER_MAX, f.meter + 8); this.emit('first', { i: f.i }) }
@@ -540,7 +546,8 @@ export class Sim {
       foe.set('hit'); foe.stun = m.hs + (counterHit ? 6 : 0)
       foe.hitKind = at.y > 1.35 ? 'hitHigh' : at.y < 0.6 ? 'hitLow' : 'hitMid'
       foe.vx = dirX * (m.hits > 1 && !last ? 0.8 : m.push)
-      this.pushBack(f, foe, dirX, m.push, projectile)
+      if (m.pull && Math.abs(foe.x - f.x) > 1) foe.vx = -dirX * Math.min(m.pull, (Math.abs(foe.x - f.x) - 0.95) * 8.4) // the undertow drags them in, to arm's length
+      else this.pushBack(f, foe, dirX, m.push, projectile)
     }
   }
 

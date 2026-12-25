@@ -3,7 +3,7 @@ import * as THREE from 'three'
 
 export const ELEMENT = {
   volt: ['#fff6a0', '#35d6ff'], frost: ['#eaffff', '#5fc8ff'], fire: ['#ffe08a', '#ff4a1f'],
-  wind: ['#e8fff4', '#47e8a0'], shade: ['#f0d8ff', '#8b3dff'], steam: ['#fff0d8', '#ff8a2a'], gold: ['#fff6c8', '#ffb400'], plain: ['#ffffff', '#ffc24a'],
+  wind: ['#e8fff4', '#47e8a0'], shade: ['#f0d8ff', '#8b3dff'], steam: ['#fff0d8', '#ff8a2a'], gold: ['#fff6c8', '#ffb400'], tide: ['#e4fdff', '#18b6c9'], beat: ['#ffe9f6', '#ff3fa0'], plain: ['#ffffff', '#ffc24a'],
 }
 
 const MAX = 700

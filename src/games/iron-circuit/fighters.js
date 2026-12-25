@@ -1,4 +1,4 @@
-// The six fighters: how they look, how they move, and their attacks. Everyone here is original.
+// The fighters: how they look, how they move, and their attacks. Everyone here is original.
 // box: [forward near, forward far, bottom, top] in metres. st/ac/rc: startup, active and recovery frames.
 
 const mv = o => ({ st: 6, ac: 3, rc: 12, dmg: 50, hs: 18, bs: 11, push: 2.2, h: 'mid', lvl: 1, chip: 0, anim: ['jabW', 'jab'], limb: 'aH', ...o })
@@ -78,7 +78,7 @@ export const FIGHTERS = [
   },
   {
     id: 'nyx', name: 'Nyx Marlowe', tag: 'Shade trickster', blurb: 'A smile, a flicker, and someone is behind you.',
-    colour: '#c58bff', element: 'shade', hp: 940, power: 1.04, walk: 3.05, jump: 9.8, scale: 0.97, stance: 'guardLight', idle: 'sway',
+    colour: '#c58bff', element: 'shade', hp: 960, power: 1.06, walk: 3.05, jump: 9.8, scale: 0.97, stance: 'guardLight', idle: 'sway',
     stats: { power: 3, speed: 4, reach: 3 }, stage: 'rooftop',
     look: { skin: '#d9a98c', hair: '#3a2456', hairStyle: 'hood', tail: 'scarf', top: '#372158', topStyle: 'jacket', sleeves: 'long', pants: '#1b1530', pantStyle: 'tight', boots: '#2a1c44', gloves: '#1b1530', belt: '#8b5cf6', accent: '#b98bff', knees: '#4a2f78', stripe: true, eyes: '#8b2fd6', build: build({ shoulder: 0.94, waist: 0.88, muscle: 0.92 }) },
     specials: {
@@ -103,9 +103,35 @@ export const FIGHTERS = [
     super: su({ name: 'Foundry Cannon', kind: 'beam', st: 18, ac: 36, rc: 30, dmg: 68, hits: 6, every: 6, hs: 28, box: [0.5, 12, 0.85, 1.75], anim: ['castW', 'cast'], limb: 'aH', finisher: 2 }),
   },
   {
+    id: 'dara', name: 'Dara Quill', tag: 'Tide breaker', blurb: 'Harbour lifeguard. Her undertow drags you in, and the wave does the rest.',
+    colour: '#2fd0c8', element: 'tide', hp: 1010, power: 1.01, walk: 2.85, jump: 9.6, scale: 1.0, stance: 'guardLight', idle: 'sway',
+    stats: { power: 3, speed: 3, reach: 4 }, stage: 'harbor',
+    look: { skin: '#a8683f', hair: '#f2ead8', hairStyle: 'bun', top: '#e8452c', topStyle: 'tank', pants: '#0f4f6b', pantStyle: 'shorts', boots: '#a8683f', sole: '#f6e7c8', gloves: '#f4f4f4', wraps: '#f4f4f4', cuffs: '#2fd0c8', belt: '#ffd23f', accent: '#2fd0c8', knees: '#0f4f6b', stripe: true, eyes: '#1b8f9a', build: build({ shoulder: 1.04, chest: 1.02, waist: 0.92, arm: 1.06, muscle: 1.06, leg: 1.05, glove: 1.1 }) },
+    specials: {
+      n: sp({ name: 'Riptide', kind: 'burst', st: 13, ac: 8, rc: 16, dmg: 55, hs: 30, pull: 17, box: [0.5, 3.0, 0.2, 1.7], anim: ['castW', 'grabW'], limb: 'bH' }),
+      f: sp({ name: 'Breaker Roll', kind: 'rush', st: 10, ac: 20, rc: 16, dmg: 44, hits: 3, every: 7, hs: 22, lunge: 7.4, spin: true, box: [-0.1, 1.15, 0.3, 1.5], anim: ['rushW', 'spinKick'], limb: 'rF' }),
+      d: sp({ name: 'Geyser', kind: 'rise', st: 5, ac: 13, rc: 24, dmg: 120, hs: 30, launch: 10.5, rise: 8.4, inv: 9, box: [0, 1.0, 0.5, 2.5], anim: ['launchW', 'riseKick'], limb: 'lF' }),
+      b: sp({ name: 'Slack Water', kind: 'counter', st: 3, ac: 26, rc: 17, dmg: 140, hs: 34, box: [0, 1.4, 0.3, 2], anim: ['counter', 'kick'], limb: 'lF', knockdown: true }),
+    },
+    super: su({ name: 'King Tide', kind: 'burst', st: 10, ac: 44, rc: 26, dmg: 56, hits: 7, every: 6, hs: 26, pull: 3, launch: 5.5, box: [-0.4, 3.2, 0, 2.6], anim: ['skyW', 'sky', 'cast'], limb: 'bH', finisher: 2.2 }),
+  },
+  {
+    id: 'tavi', name: 'Tavi Lark', tag: 'Street drummer', blurb: 'Never the same move twice. Every change of beat makes the next one louder.',
+    colour: '#ff4fa3', element: 'beat', hp: 1020, power: 1.09, walk: 2.95, jump: 9.7, scale: 0.99, stance: 'guard', idle: 'bounce', rhythm: true,
+    stats: { power: 3, speed: 4, reach: 3 }, stage: 'rooftop',
+    look: { skin: '#6b422c', hair: '#19121f', hairStyle: 'afro', top: '#ffd23f', topStyle: 'jacket', sleeves: true, pants: '#2b1b3d', pantStyle: 'tight', boots: '#f4f4f4', sole: '#ff4fa3', gloves: '#ff4fa3', cuffs: '#f4f4f4', belt: '#f4f4f4', accent: '#ff4fa3', wraps: '#2b1b3d', knees: '#ffd23f', stripe: true, eyes: '#b3246b', build: build({ shoulder: 0.98, waist: 0.92, arm: 1.04, muscle: 1.0, glove: 1.25 }) },
+    specials: {
+      n: sp({ name: 'Rimshot', kind: 'proj', st: 11, ac: 1, rc: 20, dmg: 58, hs: 22, anim: ['crossW', 'cross'], limb: 'bH', proj: { speed: 12.5, y: 1.3, r: 0.15, life: 64 } }),
+      f: sp({ name: 'Double Time', kind: 'rush', st: 10, ac: 14, rc: 16, dmg: 56, hits: 2, every: 7, hs: 23, lunge: 8.4, box: [0.1, 1.1, 0.8, 1.7], anim: ['rushW', 'jab', 'cross'], limb: 'bH' }),
+      d: sp({ name: 'Crash', kind: 'rise', st: 5, ac: 12, rc: 24, dmg: 112, hs: 30, launch: 10, rise: 8.4, inv: 8, box: [0, 1.0, 0.6, 2.4], anim: ['launchW', 'upper'], limb: 'bH' }),
+      b: sp({ name: 'Backbeat', kind: 'tele', st: 14, ac: 4, rc: 13, dmg: 78, hs: 24, to: 'behind', box: [0.1, 1.15, 0.6, 1.7], anim: ['dash', 'hookW', 'upper'], limb: 'bH' }),
+    },
+    super: su({ name: 'Encore', kind: 'flurry', st: 8, ac: 44, rc: 28, dmg: 44, hits: 8, every: 5, hs: 24, lunge: 5.5, box: [0.05, 1.3, 0.5, 1.9], anim: ['rushW', 'jab', 'cross', 'kick', 'upper'], finisher: 2.4 }),
+  },
+  {
     // The Circuit's owner: the last rung of the ladder, and playable once somebody has beaten a ladder.
     id: 'voss', boss: true, name: 'Marshal Voss', tag: 'Owner of the Circuit', blurb: 'Wrote the rules, then learned every way around them.',
-    colour: '#ffcf4a', element: 'gold', hp: 1120, power: 1.0, walk: 2.75, jump: 9.4, scale: 1.08, stance: 'guardWide', idle: 'calm',
+    colour: '#ffcf4a', element: 'gold', hp: 1060, power: 0.93, walk: 2.75, jump: 9.4, scale: 1.08, stance: 'guardWide', idle: 'calm',
     stats: { power: 5, speed: 3, reach: 4 }, stage: 'summit', reach: 0.12,
     look: { skin: '#c99477', hair: '#e8e4dc', hairStyle: 'crop', tail: 'coat', top: '#15131c', topStyle: 'armor', sleeves: 'long', pants: '#221d2e', pantStyle: 'tight', boots: '#0e0c12', gloves: '#e9e2d0', gauntlets: '#c79a3a', pauldrons: '#c79a3a', belt: '#c79a3a', accent: '#ffcf4a', knees: '#c79a3a', stripe: true, eyes: '#c8901a', build: build({ shoulder: 1.16, chest: 1.12, arm: 1.12, muscle: 1.1, leg: 1.06, glove: 1.15 }) },
     specials: {
@@ -120,7 +146,16 @@ export const FIGHTERS = [
 /** The fighters everyone starts with. */
 export const ROSTER = FIGHTERS.filter(f => !f.boss)
 
-export const fighterById = id => FIGHTERS.find(f => f.id === id) || FIGHTERS[0]
+/** The machine wrecked in the ladder's bonus round. It never hits back. */
+export const RIG = {
+  id: 'rig', extra: true, name: 'Sparring Rig', tag: 'Circuit property', blurb: 'Built to take a beating. Give it one.',
+  colour: '#9fb4c8', element: 'steam', hp: 1000, power: 1, walk: 2, jump: 8, scale: 1.06, stance: 'guardWide', idle: 'heavy',
+  stats: { power: 1, speed: 1, reach: 1 }, stage: 'foundry',
+  look: { skin: '#77828f', hair: '#3a4250', hairStyle: 'hood', top: '#3a4250', topStyle: 'armor', sleeves: 'long', pants: '#2a303a', pantStyle: 'tight', boots: '#1c2027', gloves: '#c8452c', gauntlets: '#55606e', pauldrons: '#55606e', belt: '#ffb648', accent: '#ffb648', knees: '#55606e', eyes: '#ff5a3a', build: build({ shoulder: 1.2, chest: 1.2, waist: 1.1, arm: 1.2, muscle: 1.1, leg: 1.15, glove: 1.3 }) },
+  specials: FIGHTERS[5].specials, super: FIGHTERS[5].super,
+}
+
+export const fighterById = id => FIGHTERS.find(f => f.id === id) || (id === 'rig' ? RIG : FIGHTERS[0])
 
 /** Alternate colours, unlocked by winning. The last is the dark twin met at the top of the arcade ladder. */
 export const PALETTES = [
