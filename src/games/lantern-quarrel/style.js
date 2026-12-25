@@ -39,6 +39,6 @@ export const CSS = `
 @keyframes lq-in { from { opacity: 0; transform: translateY(4px); } }
 @media (prefers-reduced-motion: reduce) { .lq-talk.in > div { animation: none; } }
 .lq-scene .lq-actions { align-items: center; } .lq-scene .lq-actions small { margin-right: auto; font-size: 12px; color: #a89fc0; } .lq-scene .lq-actions .primary { flex: 0 1 180px; }
-@media (max-height: 430px) and (max-width: 780px) { .lq-screen { padding-right: calc(var(--sr) + 66px); } }
+@media (max-height: 430px) and (max-width: 940px) { .lq-screen { padding-right: calc(var(--sr) + 66px); } }
 @media (max-height: 430px) { .lq-story { gap: 3px; } .lq-chapter button { min-height: 36px; padding-block: 1px; } .lq-talk p { font-size: 14px; } .lq-body > .lq-row:first-of-type .lq-field > span { display: none; } .lq-card, .lq-body { gap: 6px; } .lq-card { padding: 8px 14px 10px; } .lq-card h2 { font-size: 18px; } .lq-card h2.lq-name { display: none; } .lq-card .lq-intro { display: none; } .lq-card .seg button, .lq-card button { min-height: 36px; padding-block: 4px; } .lq-arenas canvas { max-height: 40px; object-fit: cover; } }
 `
