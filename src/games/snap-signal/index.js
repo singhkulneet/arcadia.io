@@ -59,7 +59,7 @@ function build(kit) {
     next = real ? 4 : rand(0.75, 1.35)
     ctx.audio.synth({ type: 'sine', from: 520, time: 0.07, volume: 0.2 })
     if (!kit.solo) return
-    const c = kit.ctx.difficulty.mix(CPU)
+    const c = kit.cpu(CPU)
     cpuAt = real ? Math.max(0.16, c.react + rand(-c.spread, c.spread)) : Math.random() < c.slip ? rand(0.4, 0.7) : null
   }
 
@@ -156,7 +156,7 @@ export default {
         touch: 'Each round has a rule. Watch the middle and tap your side the moment it comes true. Jump early and the other side scores.',
         keys: 'Each round has a rule. Press Space (Blue) or Enter (Red) the moment it comes true. Jump early and the other side scores.',
       },
-      table: { w: W, h: H }, toWin: 5, build,
+      table: { w: W, h: H }, toWin: 5, rivals: ['Dozy', 'Blink', 'Twitch', 'Hawk', 'The Flash'], build,
     })
   },
 }

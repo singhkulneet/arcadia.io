@@ -98,7 +98,7 @@ function build(kit) {
   }
 
   // The computer imagines a few shots per frame and keeps the best one.
-  function thinkStart() { cpu = { left: kit.ctx.difficulty.mix(CPU).tries, n: 0, best: null, wait: kit.ctx.difficulty.mix(CPU).wait } }
+  function thinkStart() { cpu = { left: kit.cpu(CPU).tries, n: 0, best: null, wait: kit.cpu(CPU).wait } }
   function candidate(n) {
     const own = mine(1), d = own[n % own.length]
     const goalY = H / 2 + rand(-GOAL * 0.35, GOAL * 0.35)
@@ -133,8 +133,8 @@ function build(kit) {
     cpu.wait -= dt
     const b = cpu.best, d = discs[b.disc]
     // Show the computer drawing back, so its move can be read.
-    aim = { d, angle: b.angle, power: b.power * clamp(1 - cpu.wait / kit.ctx.difficulty.mix(CPU).wait, 0, 1) }
-    if (cpu.wait <= 0) { const e = kit.ctx.difficulty.mix(CPU).noise; flick(d, b.angle + rand(-e, e), b.power); cpu = null }
+    aim = { d, angle: b.angle, power: b.power * clamp(1 - cpu.wait / kit.cpu(CPU).wait, 0, 1) }
+    if (cpu.wait <= 0) { const e = kit.cpu(CPU).noise; flick(d, b.angle + rand(-e, e), b.power); cpu = null }
   }
 
   function keyboard(dt) {
@@ -268,7 +268,7 @@ export default {
         touch: 'Take turns. Drag back from one of your discs and let go to flick it into the ball.',
         keys: 'Take turns. Turn the aim with left and right, set strength with up and down, flick with Space or Enter. G or period picks another disc. The mouse works too.',
       },
-      table: { w: W, h: H }, toWin: 3, build,
+      table: { w: W, h: H }, toWin: 3, rivals: ['Shinpad', 'Lobber', 'Curler', 'Volley', 'The Gaffer'], build,
     })
   },
 }

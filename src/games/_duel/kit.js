@@ -1,6 +1,8 @@
 // Shared frame for the two-player same-screen games: the table-to-screen mapping, multi-touch,
 // keyboard and controllers, match flow (menu, countdown, point, winner), text that faces each
 // player, particles and the saved record. A game supplies only its rules and drawing.
+// Alone there are two ways to play the computer: a single match at the chosen difficulty, and the
+// rival ladder, five named opponents who get better one after another, with a cup for beating them all.
 //
 // Table space is `w` long by `h` short. Player 0 sits at the x = 0 end, player 1 at the x = w end.
 // A screen held sideways shows the table as is (player 0 left); held upright it is turned so that
@@ -37,7 +39,21 @@ export const duelControls = () => ({
   start: 'menu',
 })
 
-export const duelSave = () => ({ friendMatches: 0, friendWins: [0, 0], cpuWins: [0, 0, 0], cpuLosses: 0, streak: 0, best: 0 })
+export const duelSave = () => ({ friendMatches: 0, friendWins: [0, 0], cpuWins: [0, 0, 0], cpuLosses: 0, streak: 0, best: 0, rung: 0, cups: 0 })
+
+export const RUNGS = 5
+const RIVALS = ['The Newcomer', 'The Regular', 'The Sharp One', 'The Veteran', 'The Champion']
+/** How good the computer is, 0 (Fun) to 2 (Brutal). Each rival on the ladder is a notch above the last, starting below the chosen difficulty's own level. */
+export const rivalSkill = (t, rung) => clamp(t * 0.6 + rung * 0.2, 0, 2)
+/** Reads three tuned rows (Fun, Hard, Brutal), or three numbers, at a skill between 0 and 2. Numbers are blended; names and on/off values change at each whole step. */
+export function atSkill(rows, t) {
+  const i = Math.min(1, Math.floor(t)), f = t - i
+  const num = (a, b, whole) => { const v = a + (b - a) * f; return whole ? Math.round(v) : v }
+  if (typeof rows[0] === 'number') return num(rows[i], rows[i + 1], rows.every(Number.isInteger))
+  const out = {}
+  for (const k in rows[0]) out[k] = typeof rows[0][k] === 'number' ? num(rows[i][k], rows[i + 1][k], rows.every(r => Number.isInteger(r[k]))) : rows[f < 1 ? i : i + 1][k]
+  return out
+}
 
 export function describeDuel(d) {
   const solo = d.cpuWins.reduce((a, b) => a + b, 0)
@@ -85,11 +101,17 @@ export function createDuel(ctx, spec) {
   let phase = 'menu', clock = 0, pointText = '', pointColor = '#fff', starter = 0, winner = 0, lastCount = 0
 
   const kit = {
-    ctx, W, H, scores: [0, 0], solo: true,
+    ctx, W, H, scores: [0, 0], solo: true, ladder: false,
     get quality() { return quality },
     get phase() { return phase },
     get time() { return time },
     get level() { return ctx.difficulty.level },
+    /** How good the computer is right now, 0 to 2: the chosen difficulty, or the ladder rival's own level. */
+    get skill() { return kit.ladder ? rivalSkill(ctx.difficulty.t, rung()) : ctx.difficulty.t },
+    /** 0, 1 or 2: which set of tricks the computer may use. */
+    get tier() { return Math.min(2, Math.floor(kit.skill + 1e-9)) },
+    /** The computer's tuning for this match, from three rows or three numbers. */
+    cpu: rows => atSkill(rows, kit.skill),
     /** True when the screen is held upright, so the table is turned. */
     get rotated() { return rotated },
     /** True when two people face each other over a touchscreen, so text must face each end. */
@@ -164,6 +186,10 @@ export function createDuel(ctx, spec) {
     },
   }
 
+  const rung = () => clamp(ctx.save.data.rung || 0, 0, RUNGS - 1)
+  const rival = () => (spec.rivals || RIVALS)[rung()]
+  let wonCup = false, beat = ''
+
   const game = spec.build(kit)
 
   function layout() {
@@ -210,18 +236,20 @@ export function createDuel(ctx, spec) {
     return b
   }
   function menu() {
-    phase = 'menu'; pointers.clear(); kit.scores = [0, 0]; kit.solo = true
+    phase = 'menu'; pointers.clear(); kit.scores = [0, 0]; kit.solo = true; kit.ladder = false
     game.reset(0)
     const d = ctx.save.data
     const how = ctx.input.device === 'touch' ? spec.how.touch : spec.how.keys
-    const record = d.friendMatches || d.cpuLosses || d.cpuWins.some(Boolean) ? `Against the computer: ${d.cpuWins.reduce((a, b) => a + b, 0)} won, ${d.cpuLosses} lost, best run ${d.best}. Two players: Blue ${d.friendWins[0]}, Red ${d.friendWins[1]}.` : ''
+    const record = d.friendMatches || d.cpuLosses || d.cpuWins.some(Boolean) ? `Against the computer: ${d.cpuWins.reduce((a, b) => a + b, 0)} won, ${d.cpuLosses} lost, best run ${d.best}${d.cups ? `, ${d.cups} ${d.cups === 1 ? 'cup' : 'cups'}` : ''}. Two players: Blue ${d.friendWins[0]}, Red ${d.friendWins[1]}.` : ''
+    const row = document.createElement('div'); row.className = 'duel-row'
+    row.append(button(`Play the computer (${ctx.difficulty.label})`, () => begin(true)), button('Two players', () => begin(false)))
     screen(spec.title, [how, record], [
-      button(`Play the computer (${ctx.difficulty.label})`, () => begin(true), true),
-      button('Two players', () => begin(false)),
+      button(`Rival ${rung() + 1} of ${RUNGS}: ${rival()}`, () => begin(true, true), true),
+      row,
     ])
   }
-  function begin(solo) {
-    kit.solo = solo; kit.scores = [0, 0]; starter = 0; particles = []
+  function begin(solo, ladder = false) {
+    kit.solo = solo; kit.ladder = solo && ladder; kit.scores = [0, 0]; starter = 0; particles = []; wonCup = false
     overlay.replaceChildren()
     ctx.setControls('play')
     countdown()
@@ -235,8 +263,13 @@ export function createDuel(ctx, spec) {
   function finish() {
     phase = 'over'; clock = 0; pointers.clear()
     const d = ctx.save.data
+    beat = kit.ladder ? rival() : ''
     if (kit.solo) {
       if (winner === 0) { d.cpuWins[kit.level]++; d.streak++; d.best = Math.max(d.best, d.streak) } else { d.cpuLosses++; d.streak = 0 }
+      if (kit.ladder && winner === 0) { // up a rung, or the cup and back to the bottom for another go
+        d.rung = rung() + 1
+        if (d.rung >= RUNGS) { d.rung = 0; d.cups = (d.cups || 0) + 1; wonCup = true }
+      }
     } else { d.friendMatches++; d.friendWins[winner]++ }
     ctx.save.commit()
     ctx.audio.play(kit.solo && winner === 1 ? 'lose' : 'win')
@@ -246,10 +279,11 @@ export function createDuel(ctx, spec) {
     overlay.replaceChildren(...ends.map(p => {
       const box = document.createElement('div'); box.className = 'duel-end'
       const head = document.createElement('h2')
-      head.textContent = p === null ? (kit.solo ? (winner === 0 ? 'You win!' : 'Computer wins') : `${COLORS[winner].name} wins!`) : p === winner ? 'You win!' : 'You lose'
+      head.textContent = p === null ? (kit.solo ? (winner === 0 ? (wonCup ? 'The cup is yours!' : 'You win!') : `${beat || 'Computer'} wins`) : `${COLORS[winner].name} wins!`) : p === winner ? 'You win!' : 'You lose'
       head.style.color = COLORS[winner].main
       const sc = document.createElement('p'); sc.textContent = p === 1 ? `${kit.scores[1]} : ${kit.scores[0]}` : `${kit.scores[0]} : ${kit.scores[1]}`
-      const again = button('Play again', () => begin(kit.solo), true)
+      if (kit.ladder) sc.textContent += winner === 0 ? (wonCup ? ` · all ${RUNGS} rivals beaten` : ` · ${beat} is beaten`) : ` · rival ${rung() + 1} of ${RUNGS}`
+      const again = button(kit.ladder ? (winner === 0 ? (wonCup ? 'Defend the cup' : `Next: ${rival()}`) : 'Try again') : 'Play again', () => begin(kit.solo, kit.ladder), true)
       box.append(head, sc, again, button('Change players', menu))
       return box
     }))
@@ -328,7 +362,7 @@ export function createDuel(ctx, spec) {
       }
       g.globalAlpha = 1
       if (phase === 'over') { g.fillStyle = 'rgba(5,8,14,.55)'; g.fillRect(0, 0, W, H) }
-      if (phase === 'ready') kit.announce(clock > 0.01 && Math.ceil(clock / 0.7) <= 3 ? String(Math.ceil(clock / 0.7)) : '', 150, '#fff', kit.scores[0] + kit.scores[1] ? '' : `First to ${spec.toWin}`)
+      if (phase === 'ready') kit.announce(clock > 0.01 && Math.ceil(clock / 0.7) <= 3 ? String(Math.ceil(clock / 0.7)) : '', 150, '#fff', kit.scores[0] + kit.scores[1] ? '' : kit.ladder ? `${rival()} · first to ${spec.toWin}` : `First to ${spec.toWin}`)
       else if (phase === 'play' && clock > 0 && game.go !== false) { g.globalAlpha = clock / 0.6; kit.announce('Go!', 130); g.globalAlpha = 1 }
       else if (phase === 'point') kit.announce(pointText, 110, pointColor)
     },
@@ -336,7 +370,7 @@ export function createDuel(ctx, spec) {
     setQuality(q) { quality = q },
     pause() { for (const v of pointers.values()) if (game.up) game.up(v.player, v, true); pointers.clear() },
     pauseItems: () => phase === 'menu' ? [] : [
-      { label: 'Restart match', run: () => begin(kit.solo) },
+      { label: 'Restart match', run: () => begin(kit.solo, kit.ladder) },
       { label: 'Change players', run: menu },
     ],
     destroy() { if (game.destroy) game.destroy(); overlay.remove(); style.remove() },

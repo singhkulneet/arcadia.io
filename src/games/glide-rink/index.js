@@ -48,7 +48,7 @@ function build(kit) {
   }
 
   function think(dt) {
-    const c = kit.ctx.difficulty.mix(CPU), m = mallets[1]
+    const c = kit.cpu(CPU), m = mallets[1]
     cpu.wait -= dt
     if (cpu.wait > 0) return
     cpu.wait = c.react * rand(0.6, 1.4)
@@ -60,8 +60,8 @@ function build(kit) {
       // Line up behind the puck and hit it toward the far goal, or off a side rail on the hardest level.
       // Above Fun it picks the corner you have left open, and sometimes comes at it off a side rail.
       const open = mallets[0].y > H / 2 ? -1 : 1
-      const bank = Math.random() < kit.ctx.difficulty.mix([0, 0.25, 0.45])
-      const gy = bank ? H / 2 + open * H * 1.05 : H / 2 + open * (kit.level ? GOAL * 0.34 : 0) + rand(-c.aim, c.aim)
+      const bank = Math.random() < kit.cpu([0, 0.25, 0.45])
+      const gy = bank ? H / 2 + open * H * 1.05 : H / 2 + open * (kit.tier ? GOAL * 0.34 : 0) + rand(-c.aim, c.aim)
       const dx = -puck.x, dy = gy - puck.y, d = Math.hypot(dx, dy) || 1
       const behind = { x: puck.x - dx / d * 110, y: puck.y - dy / d * 110 }
       if (m.x > puck.x && Math.hypot(m.x - behind.x, m.y - behind.y) < 90) { cpu.tx = puck.x + dx / d * 130; cpu.ty = puck.y + dy / d * 130; cpu.striking = true; cpu.wait = 0.16 }
@@ -77,7 +77,7 @@ function build(kit) {
         y = ((y - lo) % (2 * span) + 2 * span) % (2 * span)
         y = lo + (y > span ? 2 * span - y : y)
         // Close and lined up: step into it instead of waiting.
-        if (kit.level && mine && m.x - puck.x > 0 && m.x - puck.x < 260 && Math.abs(puck.y - m.y) < 120) { cpu.tx = puck.x; y = puck.y; cpu.striking = true }
+        if (kit.tier && mine && m.x - puck.x > 0 && m.x - puck.x < 260 && Math.abs(puck.y - m.y) < 120) { cpu.tx = puck.x; y = puck.y; cpu.striking = true }
       }
       cpu.ty = lerp(H / 2, y, coming ? 1 : 0.7) + rand(-c.aim, c.aim) * 0.6
     }
@@ -90,7 +90,7 @@ function build(kit) {
       if (kit.isCpu(m.p)) {
         think(dt)
         m.tx = cpu.tx; m.ty = cpu.ty
-        speed = cpu.striking ? kit.ctx.difficulty.mix(CPU).strike : kit.ctx.difficulty.mix(CPU).speed
+        speed = cpu.striking ? kit.cpu(CPU).strike : kit.cpu(CPU).speed
       } else {
         const fingers = kit.pointersOf(m.p)
         const f = fingers[fingers.length - 1]
@@ -289,7 +289,7 @@ export default {
         touch: 'Drag your mallet on your half. For two players, lay the screen flat and sit at opposite ends.',
         keys: 'Move with WASD (Blue) and the arrow keys (Red), or drag with the mouse. Controllers work too.',
       },
-      table: { w: W, h: H }, toWin: 7, build,
+      table: { w: W, h: H }, toWin: 7, rivals: ['Wobble', 'Skids', 'Frostbite', 'Blade', 'The Glacier'], build,
     })
   },
 }

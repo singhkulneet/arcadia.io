@@ -57,7 +57,7 @@ function build(kit) {
 
   function shoot(t) {
     if (t.dead || t.reload > 0 || shells.filter(s => s.owner === t.p).length >= (t.triple > 0 ? 9 : 4)) return
-    t.reload = kit.isCpu(t.p) ? kit.ctx.difficulty.mix([1.4, 0.9, 0.6]) : 0.6
+    t.reload = kit.isCpu(t.p) ? kit.cpu([1.4, 0.9, 0.6]) : 0.6
     t.recoil = 1
     for (const off of t.triple > 0 ? [-0.18, 0, 0.18] : [0]) {
       const a = t.a + off
@@ -131,7 +131,7 @@ function build(kit) {
   }
 
   function think(dt) {
-    const t = tanks[1], foe = tanks[0], c = kit.ctx.difficulty.mix(CPU)
+    const t = tanks[1], foe = tanks[0], c = kit.cpu(CPU)
     cpu.hold -= dt; cpu.think -= dt; cpu.dodge -= dt
     if (t.dead || foe.dead) return
     if (c.dodge && cpu.dodge <= 0) for (const s of shells) {
@@ -143,7 +143,7 @@ function build(kit) {
       }
     }
     if (cpu.dodge > 0) return drive(t, cpu.dx, cpu.dy, c.turn * 1.6, dt)
-    const goal = pickup && Math.hypot(pickup.x - t.x, pickup.y - t.y) < 420 && kit.level ? pickup : foe
+    const goal = pickup && Math.hypot(pickup.x - t.x, pickup.y - t.y) < 420 && kit.tier ? pickup : foe
     const aim = solve(t, foe, c.bank)
     if (aim !== null && goal === foe) {
       cpu.err = cpu.think <= 0 ? rand(-c.aim, c.aim) : cpu.err || 0
@@ -354,7 +354,7 @@ export default {
         touch: 'Drag the round stick to drive, and tap FIRE with your other thumb. Your tank fires the way it faces. Shells bounce, and can come back.',
         keys: 'Blue: WASD to drive, Space to fire. Red: arrows to drive, Enter to fire. Shells bounce, and can come back.',
       },
-      table: { w: W, h: H }, toWin: 5, build,
+      table: { w: W, h: H }, toWin: 5, rivals: ['Rusty', 'Clank', 'Ricochet', 'Ironside', 'The Marshal'], build,
     })
   },
 }
