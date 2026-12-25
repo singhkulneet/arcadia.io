@@ -19,7 +19,7 @@ const STALL_MS = 1500
 const MODE_IDS = ['tdm', 'ctf', 'zom', 'ffa']
 const ZT = Object.keys(ZTYPES), SHELLS = ['frag', 'shell', 'rocket'], FLAG = ['home', 'held', 'dropped']
 // What the friend's device needs to hear even on a bad line; the rest (tracers, footsteps) may be lost.
-const SURE = new Set(['kill', 'flag', 'wave', 'cleared', 'power', 'buy', 'deny', 'down', 'revive', 'wind', 'streak', 'over', 'go', 'zdie'])
+const SURE = new Set(['strike', 'kill', 'flag', 'wave', 'cleared', 'power', 'buy', 'deny', 'down', 'revive', 'wind', 'streak', 'over', 'go', 'zdie'])
 const LOCAL = new Set(['claim', 'askbuy'])
 const STATS = ['caps', 'returns', 'longest', 'zkills', 'knife', 'nade']
 

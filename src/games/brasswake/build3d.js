@@ -158,16 +158,19 @@ export function buildParts() {
   const cap = new THREE.CapsuleGeometry(0.5, 1, 3, 8), sph = new THREE.SphereGeometry(0.5, 10, 8), dome = new THREE.SphereGeometry(0.5, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.58)
   const parts = {
     // origin at the hips, reaching up to the shoulders
-    torso: make(m => { m.geo(cap, M4(0, 0.3, 0, 0, 0, 0, 0.4, 0.28, 0.25), cloth); m.part(I, 0, 0.36, -0.02, 0.4, 0.34, 0.3, gear); m.part(I, 0, 0.06, 0, 0.4, 0.09, 0.27, dark); m.part(I, 0, 0.34, 0.17, 0.3, 0.36, 0.13, strap); for (const s of [-1, 1]) { m.part(I, s * 0.11, 0.24, -0.17, 0.11, 0.13, 0.07, strap); m.geo(sph, M4(s * 0.24, 0.53, 0, 0, 0, 0, 0.17, 0.15, 0.2), cloth) } }),
-    head: make(m => { m.geo(sph, M4(0, 0.13, 0, 0, 0, 0, 0.2, 0.25, 0.22), skin); m.part(I, 0, 0.0, 0, 0.1, 0.08, 0.1, skin); m.part(I, 0, 0.14, -0.105, 0.15, 0.045, 0.03, dark) }),
-    helmet: make(m => { m.geo(dome, M4(0, 0.15, 0.005, 0, 0, 0, 0.27, 0.3, 0.29), cloth); m.part(I, 0, 0.17, -0.12, 0.2, 0.07, 0.06, dark); m.part(I, 0.13, 0.12, 0, 0.03, 0.1, 0.09, dark); m.part(I, -0.13, 0.12, 0, 0.03, 0.1, 0.09, dark) }),
+    torso: make(m => { m.geo(cap, M4(0, 0.3, 0, 0, 0, 0, 0.4, 0.28, 0.25), cloth); m.part(I, 0, 0.36, -0.02, 0.4, 0.34, 0.3, gear); m.part(I, 0, 0.06, 0, 0.4, 0.09, 0.27, dark); m.part(I, 0, 0.34, 0.17, 0.3, 0.36, 0.13, strap); for (const s of [-1, 1]) { m.part(I, s * 0.11, 0.24, -0.17, 0.11, 0.13, 0.07, strap); m.geo(sph, M4(s * 0.24, 0.53, 0, 0, 0, 0, 0.17, 0.15, 0.2), cloth); m.part(I, s * 0.13, 0.5, 0.0, 0.06, 0.05, 0.3, gear); m.part(I, s * 0.205, 0.2, 0, 0.03, 0.14, 0.2, gear) }
+      for (const x of [-0.11, 0, 0.11]) { m.part(I, x, 0.24, -0.175, 0.085, 0.14, 0.06, strap); m.part(I, x, 0.3, -0.21, 0.07, 0.03, 0.012, dark) }
+      m.part(I, 0, 0.44, -0.16, 0.26, 0.1, 0.03, gear); m.part(I, 0.12, 0.46, -0.18, 0.06, 0.07, 0.03, dark); m.part(I, 0, 0.34, 0.25, 0.24, 0.26, 0.05, gear); m.part(I, 0, 0.5, 0.2, 0.26, 0.05, 0.1, strap)
+      m.part(I, -0.15, 0.5, 0.16, 0.06, 0.12, 0.05, dark); m.part(I, -0.15, 0.68, 0.16, 0.008, 0.26, 0.008, dark); m.geo(cap, M4(0, 0.6, 0, 0, 0, 0, 0.16, 0.05, 0.16), dark); m.part(I, 0.19, 0.06, 0.02, 0.07, 0.13, 0.12, strap); m.part(I, -0.19, 0.06, 0.04, 0.06, 0.1, 0.1, gear) }),
+    head: make(m => { m.geo(sph, M4(0, 0.13, 0, 0, 0, 0, 0.2, 0.25, 0.22), skin); m.part(I, 0, 0.0, 0, 0.1, 0.08, 0.1, skin); m.part(I, 0, 0.14, -0.105, 0.15, 0.045, 0.03, dark); m.part(I, 0, 0.04, -0.07, 0.13, 0.09, 0.09, { r: 0.2, g: 0.2, b: 0.2 }); for (const s of [-1, 1]) m.part(I, s * 0.1, 0.07, 0, 0.012, 0.14, 0.03, dark) }),
+    helmet: make(m => { m.geo(dome, M4(0, 0.15, 0.005, 0, 0, 0, 0.27, 0.3, 0.29), cloth); m.part(I, 0, 0.17, -0.12, 0.2, 0.07, 0.06, dark); m.part(I, 0.13, 0.12, 0, 0.03, 0.1, 0.09, dark); m.part(I, -0.13, 0.12, 0, 0.03, 0.1, 0.09, dark); m.part(I, 0, 0.18, -0.02, 0.285, 0.025, 0.3, gear); m.part(I, 0, 0.21, -0.145, 0.09, 0.06, 0.03, gear); m.part(I, 0, 0.3, 0.02, 0.05, 0.02, 0.2, gear); m.part(I, 0.15, 0.2, 0.03, 0.02, 0.05, 0.12, strap); m.part(I, -0.15, 0.2, 0.03, 0.02, 0.05, 0.12, strap) }),
     // origin at the shoulder or hip, reaching down
-    upper: make(m => { m.geo(cap, M4(0, -0.15, 0, 0, 0, 0, 0.115, 0.19, 0.115), cloth) }),
-    fore: make(m => { m.geo(cap, M4(0, -0.13, 0, 0, 0, 0, 0.095, 0.17, 0.095), cloth); m.geo(sph, M4(0, -0.3, 0, 0, 0, 0, 0.1, 0.12, 0.1), dark) }),
-    thigh: make(m => { m.geo(cap, M4(0, -0.2, 0, 0, 0, 0, 0.16, 0.27, 0.16), cloth); m.part(I, 0.06, -0.16, 0, 0.07, 0.13, 0.12, strap) }),
-    shin: make(m => { m.geo(cap, M4(0, -0.2, 0, 0, 0, 0, 0.125, 0.27, 0.125), cloth); m.part(I, 0, -0.42, -0.04, 0.12, 0.1, 0.25, dark); m.part(I, 0, -0.05, -0.05, 0.11, 0.1, 0.05, gear) }),
+    upper: make(m => { m.geo(cap, M4(0, -0.15, 0, 0, 0, 0, 0.115, 0.19, 0.115), cloth); m.part(I, 0, -0.1, 0, 0.125, 0.07, 0.125, gear); m.geo(sph, M4(0, -0.3, 0.01, 0, 0, 0, 0.12, 0.11, 0.13), gear) }),
+    fore: make(m => { m.geo(cap, M4(0, -0.13, 0, 0, 0, 0, 0.095, 0.17, 0.095), cloth); m.geo(sph, M4(0, -0.3, 0, 0, 0, 0, 0.1, 0.12, 0.1), dark); m.part(I, 0, -0.23, 0, 0.105, 0.035, 0.105, strap); m.part(I, 0, -0.31, -0.03, 0.09, 0.05, 0.05, gear) }),
+    thigh: make(m => { m.geo(cap, M4(0, -0.2, 0, 0, 0, 0, 0.16, 0.27, 0.16), cloth); m.part(I, 0.06, -0.16, 0, 0.07, 0.13, 0.12, strap); m.part(I, 0, -0.08, 0, 0.17, 0.025, 0.17, dark); m.part(I, 0, -0.26, 0, 0.165, 0.02, 0.165, dark); m.part(I, -0.07, -0.2, 0.02, 0.04, 0.16, 0.08, gear) }),
+    shin: make(m => { m.geo(cap, M4(0, -0.2, 0, 0, 0, 0, 0.125, 0.27, 0.125), cloth); m.part(I, 0, -0.42, -0.04, 0.12, 0.1, 0.25, dark); m.part(I, 0, -0.05, -0.05, 0.11, 0.1, 0.05, gear); m.part(I, 0, -0.01, -0.06, 0.13, 0.03, 0.04, dark); m.part(I, 0, -0.33, 0, 0.135, 0.11, 0.14, dark); m.part(I, 0, -0.465, -0.04, 0.13, 0.025, 0.27, { r: 0.05, g: 0.05, b: 0.05 }); m.part(I, 0, -0.38, -0.1, 0.1, 0.012, 0.1, strap) }),
     // origin at the grip, pointing along -z
-    gun: make(m => { m.part(I, 0, 0.03, -0.12, 0.05, 0.09, 0.42, dark); m.part(I, 0, 0.04, -0.5, 0.03, 0.03, 0.4, gear); m.part(I, 0, 0.02, 0.2, 0.045, 0.1, 0.24, gear); m.part(I, 0, -0.1, -0.14, 0.04, 0.18, 0.07, gear); m.part(I, 0, -0.06, 0.02, 0.04, 0.12, 0.05, dark); m.part(I, 0, 0.1, -0.12, 0.03, 0.04, 0.12, gear) }),
+    gun: make(m => { m.part(I, 0, 0.03, -0.12, 0.05, 0.09, 0.42, dark); m.part(I, 0, 0.04, -0.5, 0.03, 0.03, 0.4, gear); m.part(I, 0, 0.02, 0.2, 0.045, 0.1, 0.24, gear); m.part(I, 0, -0.1, -0.14, 0.04, 0.18, 0.07, gear); m.part(I, 0, -0.06, 0.02, 0.04, 0.12, 0.05, dark); m.part(I, 0, 0.1, -0.12, 0.03, 0.04, 0.12, gear); m.part(I, 0, 0.04, -0.71, 0.045, 0.045, 0.07, dark); m.part(I, 0, 0.085, -0.4, 0.012, 0.035, 0.012, dark); m.part(I, 0, 0.04, -0.36, 0.06, 0.07, 0.2, { r: 0.2, g: 0.2, b: 0.19 }); m.part(I, 0, -0.04, 0.3, 0.05, 0.13, 0.03, dark); m.part(I, 0, -0.03, -0.05, 0.01, 0.01, 0.1, dark) }),
     // the dead: torn, bare-headed, a hunched back
     ztorso: make(m => { m.geo(cap, M4(0, 0.3, 0.01, 0.1, 0, 0, 0.4, 0.28, 0.24), cloth); m.part(I, 0.03, 0.2, -0.02, 0.36, 0.2, 0.26, strap); m.geo(sph, M4(0.22, 0.52, 0.02, 0, 0, 0, 0.16, 0.14, 0.18), cloth); m.geo(sph, M4(-0.23, 0.5, 0.02, 0, 0, 0, 0.16, 0.14, 0.18), cloth); m.part(I, -0.08, 0.34, -0.13, 0.14, 0.09, 0.03, { r: 0.5, g: 0.1, b: 0.08 }) }),
     zhead: make(m => { m.geo(sph, M4(0, 0.13, 0, 0, 0, 0, 0.2, 0.25, 0.22), cloth); m.part(I, 0, 0.0, 0, 0.09, 0.08, 0.09, cloth); m.part(I, 0, 0.05, -0.09, 0.1, 0.05, 0.04, { r: 0.25, g: 0.05, b: 0.05 }); for (const s of [-1, 1]) m.part(I, s * 0.045, 0.15, -0.1, 0.035, 0.03, 0.02, { r: 3, g: 2.4, b: 0.6 }) }),
@@ -221,6 +224,19 @@ export function buildGun(w) {
     else irons(hg - hgL + 0.02, 0.03, 0.092)
     muzzle = -L
   }
+  if (w.cls !== 'pistol' && w.cls !== 'launcher') {
+    const smg = w.cls === 'smg', recL = smg ? 0.26 : 0.34, z0 = -recL + 0.06
+    m.part(I, 0.0215, 0.048, -0.07, 0.002, 0.022, 0.07, POLY) // ejection port
+    m.part(I, 0.024, 0.05, -0.02, 0.012, 0.012, 0.03, WORN) // charging handle
+    m.part(I, 0, -0.012, -0.045, 0.008, 0.006, 0.075, POLY); m.part(I, 0, -0.03, -0.08, 0.008, 0.04, 0.006, POLY); m.part(I, 0, -0.02, -0.04, 0.005, 0.026, 0.008, WORN) // trigger guard and trigger
+    for (let k = 0; k < 7; k++) m.part(I, 0, 0.094, 0.03 - k * (recL * 0.82 / 7), 0.032, 0.006, 0.014, STEEL) // rail teeth
+    for (const s of [-1, 1]) { m.part(I, s * 0.0215, 0.03, -0.1, 0.002, 0.008, 0.2, WORN); m.part(I, s * 0.022, 0.02, 0.0, 0.004, 0.012, 0.012, WORN) } // wear line and pins
+    if (w.cls !== 'shotgun' && w.cls !== 'special') { const hgL = Math.min(L - recL - 0.05, smg ? 0.14 : 0.26); for (let k = 0; k < 4; k++) for (const s of [-1, 1]) m.part(I, s * 0.0205, 0.04, z0 - hgL * (0.2 + k * 0.2), 0.002, 0.016, hgL * 0.1, POLY); for (let k = 0; k < 3; k++) m.part(I, 0, 0.04, -L + 0.012 + k * 0.014, 0.05, 0.006, 0.005, POLY) } // handguard vents and brake slots
+    m.part(I, -0.022, 0.03, 0.09, 0.006, 0.018, 0.012, STEEL) // sling loop
+  } else if (w.cls === 'pistol') {
+    for (let k = 0; k < 5; k++) for (const s of [-1, 1]) m.part(I, s * 0.0155, 0.04, 0.045 - k * 0.009, 0.002, 0.03, 0.004, POLY) // slide grooves
+    m.part(I, 0.016, 0.04, -L / 2 + 0.03, 0.002, 0.018, 0.04, POLY); m.part(I, 0, -0.012, -0.03, 0.008, 0.005, 0.06, POLY); m.part(I, 0, 0.012, -L + 0.07, 0.022, 0.012, 0.05, STEEL)
+  } else { for (const z of [-L * 0.75, -L * 0.4, 0.0]) m.geo(tube, M4(0, 0.05, z, Math.PI / 2, 0, 0, 0.115, 0.012, 0.115), POLY); m.part(I, 0, -0.012, -0.045, 0.008, 0.006, 0.075, POLY) }
   const g = glow.p.length ? glow.build() : null
   return { geo: m.build(), glow: g, muzzle, sight, scope, len: L }
 }

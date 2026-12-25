@@ -274,6 +274,7 @@ export class View {
         if (mine) { this.flashT = w.beam ? 0.03 : 0.05; this.muzzle.rotation.z = Math.random() * 6; this.kick = Math.min(1, this.kick + w.kick * 9) }
         else if (!w.beam) this.puff(from.x, from.y, from.z, { life: 0.05, s: 0.7, r: 1, g: 0.8, b: 0.4, a: -1 })
         if (!w.beam && (mine || this.level >= 1)) { this.flash.position.copy(from); this.flash.color.set(0xffc070); this.flash.intensity = mine ? 22 : 12; this.flash.distance = 11 }
+        if (mine && !w.beam && this.level >= 1 && Math.random() < 0.6) this.puff(from.x, from.y, from.z, { vx: -Math.sin(p.yaw) * 1.2, vy: 0.5, vz: -Math.cos(p.yaw) * 1.2, life: 0.5, s: 0.1, grow: 0.5, r: 0.75, g: 0.75, b: 0.75, a: 0.16 })
         if (mine && !w.beam && !e.launch && this.level >= 2) this.puff(from.x, from.y, from.z, { vx: Math.cos(p.yaw) * 2, vy: 1.6, vz: -Math.sin(p.yaw) * 2, life: 0.7, s: 0.03, r: 0.9, g: 0.7, b: 0.25, a: 1, grav: 12 })
       }
       if (e.launch) return
@@ -296,6 +297,8 @@ export class View {
     else if (e.type === 'clink' && this.level >= 2) this.burst(e.x, e.y, e.z, 2, { speed: 2, life: 0.2, s: 0.04, r: 1, g: 0.9, b: 0.5, a: -1 })
   }
 
+  /** A mortar round on its way down: a ring of dust where it will land. */
+  incoming(x, y, z) { for (let k = 0; k < 10; k++) { const a = k * 0.628; this.puff(x + Math.cos(a) * 2.2, y + 0.15, z + Math.sin(a) * 2.2, { vy: 0.3, life: 1.1, s: 0.5, grow: 0.3, r: 1, g: 0.5, b: 0.3, a: 0.5 }) } }
   muzzleWorld(out) {
     const c = this.camera, a = this.adsNow || 0
     out.set(lerp(0.12, 0, a), lerp(-0.1, -0.05, a), -0.7).applyQuaternion(c.quaternion).add(c.position)

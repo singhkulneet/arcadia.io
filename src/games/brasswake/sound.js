@@ -15,6 +15,7 @@ export function createSound(audio) {
       if (w.cls === 'special') syn({ type: 'sawtooth', from: 900 * r, to: 300, time: 0.06, volume: v * 0.5, pan })
       if (mine && (w.cls === 'sniper' || w.cls === 'shotgun')) syn({ noise: 1, time: 0.7, volume: 0.12, filter: [900, 200], delay: 0.08 })
     },
+    whistle(d, pan) { syn({ type: 'sine', from: 1900, to: 500, time: 1.05, volume: Math.min(0.5, 0.9 * far(d * 0.5)), pan, attack: 0.2 }) },
     boom(d, pan) { const v = Math.min(1, 1.4 * far(d * 0.6)); syn({ noise: 1, time: 0.9, volume: v, filter: [1400, 60], pan, attack: 0.002 }); syn({ type: 'sine', from: 90, to: 28, time: 0.7, volume: v, pan }) },
     reload() { syn({ noise: 1, time: 0.05, volume: 0.25, filter: 2400, filterType: 'bandpass' }); syn({ noise: 1, time: 0.06, volume: 0.3, filter: 1500, filterType: 'bandpass', delay: 0.28 }) },
     loaded() { syn({ noise: 1, time: 0.05, volume: 0.32, filter: 3200, filterType: 'bandpass' }); syn({ type: 'square', from: 240, to: 160, time: 0.04, volume: 0.12 }) },

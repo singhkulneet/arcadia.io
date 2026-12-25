@@ -3,7 +3,7 @@ import test, { before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { resolve } from 'node:path'
 import { chromium, devices } from 'playwright'
-import { createMatch, step, seeded, noInput } from '../src/games/brasswake/sim.js'
+import { createMatch, step, seeded, noInput, claimHit } from '../src/games/brasswake/sim.js'
 import { think } from '../src/games/brasswake/ai.js'
 import { buildWorld, blocked, nodeAt, findPath } from '../src/games/brasswake/world.js'
 import { maps } from '../src/games/brasswake/maps.js'
@@ -153,6 +153,54 @@ test('an easy start: a clumsy beginner on Fun wins most deathmatches and lasts t
   assert.ok(fun > hard + 0.03 && hard > brutal + 0.03, `kill share on Fun, Hard, Brutal: ${fun.toFixed(2)}, ${hard.toFixed(2)}, ${brutal.toFixed(2)}`)
 })
 
+test('the campaign: ten missions on real maps, every line spoken by someone in the cast, and a held Deadwake mission is a win', async () => {
+  const { MISSIONS, CAST, DEADWAKE_RADIO } = await import('../src/games/brasswake/story.js')
+  assert.equal(MISSIONS.length, 10); assert.equal(new Set(MISSIONS.map(m => m.id)).size, 10)
+  for (const ms of MISSIONS) {
+    assert.ok(maps().some(m => m.id === ms.map) && MODES[ms.mode], ms.id)
+    assert.ok(ms.brief.length >= 2 && ms.win && ms.lose && ms.place && ms.radio.start, ms.id)
+    for (const [who, text] of [...ms.brief, ...Object.values(ms.radio)]) assert.ok(CAST[who] && text.length > 8 && text.length < 260, `${ms.id}: ${who}`)
+    if (ms.mode === 'zom') assert.ok(ms.goalWave >= 3); else assert.ok(ms.limit > 0 && ms.time > 0 && ms.rivals >= ms.mates)
+  }
+  for (const l of Object.values(DEADWAKE_RADIO)) assert.ok(CAST[l[0]])
+  const m = createMatch({ mode: 'zom', map: maps()[3], seed: 4, zrules: ZOMBIE_RULES[0], goalWave: 2, players: [{ name: 'You', team: 0, human: true, skill: MATE_SKILL }, { name: 'A', team: 0, skill: MATE_SKILL }, { name: 'B', team: 0, skill: MATE_SKILL }] })
+  let guard = 60 * 60 * 10
+  while (m.phase !== 'over' && guard-- > 0) { const me = m.players[0]; if (!me.bot) me.bot = {}; step(m, [me.alive ? think(m, me, 1 / 60) : noInput()]); m.events.length = 0 }
+  assert.equal(m.winner, 0, 'three soldiers could not hold two waves on Fun'); assert.equal(m.z.wave, 2)
+})
+
+test('five kills in a row call a mortar strike that lands on the other side, and a chest-high ledge can be climbed', () => {
+  const map = maps()[0], m = createMatch({ mode: 'tdm', map, seed: 3, players: squads(4, 'kestrel') })
+  while (m.phase !== 'live') step(m, [])
+  for (const p of m.players) p.ctrl = 'remote' // everyone stands still
+  const me = m.players[0], rivals = m.players.filter(p => p.team === 1), seen = []
+  me.human = true
+  for (let k = 0; k < 5; k++) { const o = rivals[k % 2]; o.alive = true; o.hp = 1; o.prot = 0; claimHit(m, me, { kind: 'p', id: o.i, dmg: 50, w: 'kestrel' }); step(m, []); seen.push(...m.events.map(e => e.type)); m.events.length = 0 }
+  assert.equal(me.streak, 5); assert.ok(seen.includes('strike'), 'no strike was called'); assert.ok(m.strikes.length >= 1)
+  const marks = m.strikes.map(s => [s.x, s.z])
+  for (const [x, z] of marks) assert.ok(m.players.filter(p => p.team === 0).every(p => Math.hypot(p.x - x, p.z - z) > 5), 'a round was aimed at the caller\'s own squad')
+  let booms = 0
+  for (let t = 0; t < 60 * 5; t++) { step(m, []); for (const e of m.events) if (e.type === 'boom' && e.w === 'mortar') booms++; m.events.length = 0 }
+  assert.equal(booms, marks.length); assert.equal(m.strikes.length, 0)
+  // climbing: find a ledge between 0.8 and 1.3 m with room on top, walk at it and jump
+  let climbed = 0, tried = 0
+  for (const mp of maps()) {
+    const w = buildWorld(mp), nodes = w.nav.nodes
+    const tops = nodes.filter(n => n.ok && n.y >= 0.8 && n.y <= 1.3)
+    for (const top of tops) {
+      const from = nodes.find(n => n.ok && n.y === 0 && Math.abs(n.x - top.x) + Math.abs(n.z - top.z) === 2 && (n.x === top.x || n.z === top.z) && !nodes.some(q => q.y > 0 && q.y < top.y && Math.hypot(q.x - (n.x + top.x) / 2, q.z - (n.z + top.z) / 2) < 0.9))
+      if (!from || tried >= 6) continue
+      tried++
+      const mm = createMatch({ mode: 'ffa', map: mp, seed: 1, players: [{ name: 'a', team: 0, human: true }, { name: 'b', team: 1, human: true }] })
+      while (mm.phase !== 'live') step(mm, [noInput(), noInput()])
+      const p = mm.players[0]; Object.assign(p, { x: from.x, y: 0, z: from.z, yaw: Math.atan2(-(top.x - from.x), -(top.z - from.z)), vx: 0, vz: 0, ground: true })
+      for (let t = 0; t < 90 && p.y < top.y - 0.01; t++) step(mm, [{ ...noInput(), mf: 1, jump: t > 8 }, noInput()])
+      if (Math.abs(p.y - top.y) < 0.02 && !blocked(mm.world, p.x, p.y + 0.01, p.z, PLAYER.radius - 0.02, PLAYER.height - 0.05)) climbed++
+    }
+  }
+  assert.ok(tried >= 2, 'no ledges found to try'); assert.ok(climbed >= tried - 1, `climbed ${climbed} of ${tried} ledges`)
+})
+
 // ---- the real page, with real fingers and keys
 const FILE = 'file://' + resolve('dist/dev.html')
 let browser
@@ -258,6 +306,27 @@ test('keys and mouse on a computer: a whole short match, played and finished', a
   const text = await page.evaluate(() => document.body.innerText)
   assert.match(text, /Victory/i)
   assert.ok(await page.evaluate(() => __shell.session.instance.peek().save.xp > 0), 'no experience was banked')
+  assert.deepEqual(errors, [])
+  await ctx.close()
+})
+
+test('the campaign in the browser: briefing, a mission with radio lines, a win, and the next mission opens', async () => {
+  const { ctx, page, errors, live } = await open({ width: 844, height: 390 })
+  await page.locator('button', { hasText: /^Campaign/ }).tap()
+  assert.equal(await page.locator('.bw-story button:not([disabled])').count(), 1)
+  await page.locator('button', { hasText: /^Start the campaign/ }).tap()
+  await page.waitForSelector('.bw-lines div')
+  await page.locator('button', { hasText: /^Start mission/ }).tap()
+  await live()
+  await page.waitForSelector('.bw-radio.on', { timeout: 8000 })
+  assert.match(await page.locator('.bw-radio').innerText(), /REYES/i)
+  await page.evaluate(() => { const m = __shell.session.instance.peek().m; m.score[0] = m.limit })
+  await page.waitForSelector('text=Mission complete', { timeout: 20000 })
+  assert.equal(await page.evaluate(() => __shell.session.instance.peek().save.story.done), 1)
+  await page.locator('button', { hasText: /^Next mission/ }).tap()
+  await page.waitForSelector('text=2. Manifest')
+  await page.locator('button', { hasText: /Back/ }).tap()
+  assert.equal(await page.locator('.bw-story button:not([disabled])').count(), 2)
   assert.deepEqual(errors, [])
   await ctx.close()
 })

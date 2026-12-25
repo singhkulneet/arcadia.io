@@ -36,7 +36,7 @@ export const isPrimary = w => w.cls !== 'pistol' && w.cls !== 'launcher'
 export const KNIFE = { dmg: 150, reach: 2.1, time: 0.55 }
 export const FRAG = { dmg: 160, radius: 5.8, fuse: 2.2, speed: 16, gravity: 16, count: 2 }
 
-export const PLAYER = { radius: 0.34, height: 1.8, eye: 1.62, walk: 4.7, sprint: 6.5, aimMove: 0.55, accel: 60, air: 12, jump: 5.4, gravity: 17, step: 0.56, hp: 100, regenDelay: 4, regen: 45, respawn: 3 }
+export const PLAYER = { radius: 0.34, height: 1.8, eye: 1.62, walk: 4.7, sprint: 6.5, aimMove: 0.55, accel: 60, air: 12, jump: 5.4, gravity: 17, step: 0.56, climb: 1.35, hp: 100, regenDelay: 4, regen: 45, respawn: 3 }
 
 /** XP needed to finish a level. */
 export const xpFor = level => 500 + level * 250

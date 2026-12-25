@@ -3,6 +3,7 @@ import { el, button } from './dom.js'
 import { mapPicture } from './hud.js'
 import { maps } from './maps.js'
 import { WEAPONS, CLASSES, MODES, weapon, isPrimary, levelOf, unlocked, TEAMS } from './data.js'
+import { MISSIONS, CAST } from './story.js'
 
 export const starKey = (mode, map) => `${mode === 'tdm' || mode === 'ffa' ? 'dm' : mode}:${map}`
 const stars = n => '★'.repeat(n) + '☆'.repeat(3 - n)
@@ -40,6 +41,7 @@ export function createScreens(root, app) {
         rank(),
         el('div.bw-note', `Play now: ${m.name} on ${maps().find(x => x.id === q.map)?.name || maps()[0].name}.`),
         el('div.bw-grid',
+          btn('Campaign', save.story.done >= MISSIONS.length ? 'The Brasswake affair: all ten missions done' : `The Brasswake affair: mission ${save.story.done + 1} of ${MISSIONS.length}`, () => api.story()),
           btn('Deathmatch', 'Team or free-for-all against computer soldiers', () => api.setup(save.last.dm || 'tdm')),
           btn('Capture the Flag', 'Take their flag home. Three captures win', () => api.setup('ctf')),
           btn('Deadwake', `Waves of the walking dead. Best: wave ${save.stats.bestWave || 0}`, () => api.setup('zom')),
@@ -98,16 +100,38 @@ export function createScreens(root, app) {
         el('div.bw-note', 'Deadwake: every hit and kill pays. Spend it at gun boards on the walls, the supply crate for a random gun, perk machines, and the overclock bench that doubles a gun\'s damage. The dead drop bonuses now and then. If you fall, a squad mate can lift you.'))
     },
 
+    /** The campaign's mission list. */
+    story() {
+      const done = Math.min(save.story.done, MISSIONS.length), next = Math.min(done, MISSIONS.length - 1)
+      app.preview(MISSIONS[next].map, MISSIONS[next].mode)
+      const kind = ms => ms.mode === 'zom' ? `Hold out for ${ms.goalWave} waves` : ms.mode === 'ctf' ? (ms.limit === 1 ? 'Capture once' : `Capture ${ms.limit} times`) : `First to ${ms.limit}`
+      show('Campaign', { back: () => api.title(), clear: true, right: [go(done >= MISSIONS.length ? 'Play the finale again' : done ? `Play mission ${next + 1}` : 'Start the campaign', () => api.brief(next))] },
+        el('div.bw-note', 'The Brasswake affair. A salvage crew, a rival company and a brass casing that should have stayed under water. Finish a mission to open the next. Stars are for the difficulty you win on.'),
+        el('div.bw-story', ...MISSIONS.map((ms, i) => {
+          const b = btn('', '', () => api.brief(i), i === next); b.append(el('i', String(i + 1)), el('span', ms.name), el('em', i < done ? stars(save.story.stars[ms.id] || 1) : ''), el('small', i <= done ? `${maps().find(x => x.id === ms.map).name} · ${kind(ms)}` : 'Locked'))
+          b.disabled = i > done; return b
+        })))
+    },
+    /** The briefing before a mission. */
+    brief(i) {
+      const ms = MISSIONS[i]
+      app.preview(ms.map, ms.mode)
+      show(`${i + 1}. ${ms.name}`, { back: () => api.story(), clear: true, right: [go('Start mission', () => app.start(app.mission(i)))] },
+        el('div.bw-note', ms.place),
+        el('div.bw-lines', ...ms.brief.map(([who, text]) => { const d = el('div', el('b', CAST[who].name), text); d.style.borderLeftColor = CAST[who].color; d.firstChild.style.color = CAST[who].color; return d })))
+    },
+
     /** r: { title, sub, cls, rows: [{ name, k, d, score, cls }], xp, unlocks: [names], again(), setup(), stars, note } */
     results(r) {
       const l = levelOf(save.xp)
-      show(r.title, { clear: false, right: [go('Play again', r.again)] },
+      show(r.title, { clear: false, right: [r.next ? go('Next mission', r.next) : go(r.story ? 'Try again' : 'Play again', r.again)] },
+        r.note ? el('div.bw-note', r.note) : null,
         el('div.bw-note', r.sub),
         el('div.bw-table', el('span.h', 'Soldier'), el('span.h', r.zom ? 'Kills' : 'K'), el('span.h', r.zom ? 'Falls' : 'D'), el('span.h', 'Score'), ...r.rows.flatMap(x => [el('span.' + x.cls, x.name), el('span.' + x.cls, String(x.k)), el('span.' + x.cls, String(x.d)), el('span.' + x.cls, String(x.score))])),
         el('div.bw-rank', el('b', `+${r.xp} XP · Rank ${l.level}`), el('span', Object.assign(el('i'), { style: `width:${Math.round(l.into / l.need * 100)}%` }))),
         r.unlocks.length ? el('div.bw-note', `Unlocked: ${r.unlocks.join(', ')}. Pick it in Loadout.`) : null,
         r.stars ? el('div.bw-note', `${stars(r.stars)} on this map.`) : null,
-        el('div.bw-row', btn('Change map or mode', '', r.setup), btn('Loadout', '', () => api.loadout()), btn('Menu', '', () => api.title())))
+        el('div.bw-row', r.story ? btn('Missions', '', () => api.story()) : btn('Change map or mode', '', r.setup), r.next ? btn('Play it again', '', r.again) : null, btn('Loadout', '', () => api.loadout()), btn('Menu', '', () => api.title())))
     },
   }
   return api

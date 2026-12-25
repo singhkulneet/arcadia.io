@@ -62,6 +62,18 @@ export const CSS = `
 .bw-mini{position:absolute;left:calc(8px + var(--sl,0px));top:calc(8px + var(--st,0px));width:min(112px,27vh);height:min(112px,27vh)}
 .bw-hint{position:absolute;left:50%;top:24%;transform:translateX(-50%);max-width:min(520px,70%);text-align:center;font-size:13px;font-weight:600;background:rgba(8,12,18,.78);border-radius:10px;padding:6px 12px;opacity:0;transition:opacity .4s}
 .bw-hint.on{opacity:1}
+.bw-radio{position:absolute;left:calc(8px + var(--sl,0px));top:calc(126px + var(--st,0px));max-width:min(330px,38%);font-size:12.5px;line-height:1.3;font-weight:500;background:rgba(8,12,18,.72);border-left:3px solid #7ad0ff;border-radius:0 10px 10px 0;padding:5px 10px 6px;opacity:0;transform:translateX(-8px);transition:opacity .3s,transform .3s}
+.bw-radio.on{opacity:1;transform:none}
+.bw-radio b{display:block;font-size:10.5px;letter-spacing:.07em;text-transform:uppercase}
+.bw-story{display:grid;gap:6px;max-width:760px}
+.bw-story button{text-align:left;display:grid;grid-template-columns:auto 1fr auto;column-gap:10px;align-items:center}
+.bw-story button i{font-style:normal;font-weight:800;opacity:.7;min-width:1.4em}
+.bw-story button em{font-style:normal;color:#ffd24a;font-size:12px}
+.bw-story button small{grid-column:2/4}
+.bw-story button:disabled{opacity:.45}
+.bw-lines{display:grid;gap:6px;max-width:680px}
+.bw-lines div{background:rgba(18,24,34,.82);border-left:3px solid #7ad0ff;border-radius:0 10px 10px 0;padding:6px 11px;font-size:13px;line-height:1.38}
+.bw-lines b{display:block;font-size:10.5px;letter-spacing:.07em;text-transform:uppercase}
 .bw-dead{position:absolute;left:0;right:0;top:62%;text-align:center;font-size:clamp(15px,4.6vh,22px)}
 .bw-mark{position:absolute;left:0;top:0;font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;white-space:nowrap}
 .bw-mark i{position:absolute;left:-7px;top:-7px;width:14px;height:14px;transform:rotate(45deg);border:2px solid currentColor;background:rgba(8,12,18,.5)}

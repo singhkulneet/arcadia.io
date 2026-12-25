@@ -19,6 +19,7 @@ export default {
     { id: 'heads', label: 'Head shots', of: s('heads') },
     { id: 'caps', label: 'Flags captured', of: s('caps') },
     { id: 'zkills', label: 'Dead put down', of: s('zkills') },
+    { id: 'missions', label: 'Campaign missions finished', of: s('missions') },
   ],
   goals: [
     { id: 'first', title: 'First blood', text: 'Get a kill', of: s('kills'), goal: 1 },
@@ -38,6 +39,10 @@ export default {
     { id: 'hard', title: 'No hand-holding', text: 'Win 5 matches on Hard or above', of: s('hardWins'), goal: 5 },
     { id: 'rank5', title: 'Seasoned', text: 'Reach rank 5', of: level, goal: 5 },
     { id: 'rank10', title: 'Prototype clearance', text: 'Reach rank 10 and unlock the Arc Lance', of: level, goal: 10 },
+    { id: 'story1', title: 'On the payroll', text: 'Finish the first campaign mission', of: s('missions'), goal: 1 },
+    { id: 'story5', title: 'Cold trail', text: 'Finish five campaign missions', of: s('missions'), goal: 5 },
+    { id: 'story10', title: 'The Brasswake affair', text: 'Finish the campaign', of: s('missions'), goal: 10 },
+    { id: 'strike', title: 'Fire mission', text: 'Call in a mortar strike with five kills in a row', of: s('strikes'), goal: 1 },
     { id: 'online', title: 'Brought a friend', text: 'Finish a match online', of: s('onlineGames'), goal: 1 },
   ],
   daily: [

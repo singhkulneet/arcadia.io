@@ -1,6 +1,6 @@
 // Brasswake's rules: soldiers, guns, grenades, flags and the walking dead. No DOM and no three.js, so node can play it.
 import { TICK, WEAPONS, weapon, KNIFE, FRAG, PLAYER, MODES, ZTYPES, zombieHp, waveSize, PERKS, POWERUPS, CRATE_COST, OVERCLOCK_COST, START_PAY, CRATE_POOL } from './data.js'
-import { buildWorld, moveBody, rayWorld, clear, nodeAt, flowTo, blocked, fixtures } from './world.js'
+import { buildWorld, moveBody, rayWorld, clear, nodeAt, flowTo, blocked, floorUnder, fixtures } from './world.js'
 import { think } from './ai.js'
 
 export function seeded(seed) { let a = seed >>> 0 || 1; return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 } }
@@ -24,8 +24,8 @@ export function createMatch(opts) {
   const m = {
     mode: opts.mode, teams: mode.teams, map: opts.map, world: worldFor(opts.map, zom), rng: seeded(opts.seed || 1), t: 0, tick: 0,
     phase: 'warm', warm: 3, over: 0, winner: -2, limit: opts.limit || mode.limit?.(opts.players.filter(p => p.team === 0).length) || 0, time: opts.time ?? mode.time ?? 0,
-    players: [], zombies: [], shells: [], drops: [], flags: [], score: [0, 0], events: [], dying: [], client: !!opts.client, nextId: 1,
-    z: zom ? { wave: 0, left: 0, between: 4, spawnCd: 0, lethal: 0, double: 0, dropped: 0, flow: null, flowT: 0, rules: opts.zrules, fixtures: fixtures(opts.map), kills: 0, gameOver: false } : null,
+    players: [], zombies: [], shells: [], drops: [], flags: [], strikes: [], score: [0, 0], events: [], dying: [], client: !!opts.client, nextId: 1,
+    z: zom ? { wave: 0, left: 0, between: 4, spawnCd: 0, lethal: 0, double: 0, dropped: 0, flow: null, flowT: 0, goal: opts.goalWave || 0, rules: opts.zrules, fixtures: fixtures(opts.map), kills: 0, gameOver: false } : null,
   }
   opts.players.forEach((o, i) => {
     const p = {
@@ -129,6 +129,7 @@ function kill(m, o, by, info) {
     if (info.w === 'frag' || info.blast) by.stats.nade++
     by.stats.longest = Math.max(by.stats.longest, Math.round(Math.hypot(o.x - by.x, o.z - by.z)))
     if (by.streak === 3 || by.streak === 6 || by.streak === 9) { by.recon = 20; m.events.push({ type: 'streak', p: by.i, n: by.streak }) }
+    if (by.human && (by.streak === 5 || by.streak === 10)) callStrike(m, by) // people only: between computer squads it let the side ahead run away with a match
     if (m.mode === 'tdm') m.score[by.team]++
   } else if (m.mode === 'tdm') m.score[1 - o.team]++
   m.events.push({ type: 'kill', p: o.i, by: by ? by.i : -1, w: info.w || '', head: !!info.head, x: o.x, y: o.y, z: o.z, dx: info.dx || 0, dz: info.dz || 0 })
@@ -184,6 +185,27 @@ export function explode(m, x, y, z, radius, dmg, by, w, zdmg) {
     const d = Math.hypot(zb.x - x, zb.y + 1 - y, zb.z - z)
     if (d > radius * 1.15 || !clear(m.world, x, y + 0.1, z, zb.x, zb.y + 1.2, zb.z)) continue
     hurtZombie(m, zb, (zdmg || dmg * 4) * (1 - d / (radius * 1.15)) ** 0.6, by, { w, blast: true, dx: zb.x - x, dz: zb.z - z })
+  }
+}
+
+// ---- kill streak: a mortar strike
+
+/** Five kills without falling: three mortar rounds come down on the enemies furthest from your own squad. */
+function callStrike(m, by) {
+  const foes = m.players.filter(o => o.alive && enemies(m, by, o))
+  const safe = o => Math.min(...m.players.filter(q => q.alive && !enemies(m, by, q)).map(q => Math.hypot(q.x - o.x, q.z - o.z)), 99)
+  foes.sort((a, b) => safe(b) - safe(a))
+  const marks = foes.filter(o => safe(o) > 7).slice(0, 3)
+  if (!marks.length) return
+  marks.forEach((o, k) => m.strikes.push({ t: 2.4 + k * 0.5, x: o.x + (m.rng() - 0.5) * 2, y: o.y, z: o.z + (m.rng() - 0.5) * 2, by: by.i }))
+  m.events.push({ type: 'strike', p: by.i, n: marks.length })
+}
+function stepStrikes(m, dt) {
+  for (let i = m.strikes.length - 1; i >= 0; i--) {
+    const s = m.strikes[i]
+    if ((s.t -= dt) > 0) { if (!s.told && s.t < 1.1) { s.told = true; m.events.push({ type: 'incoming', x: s.x, y: s.y, z: s.z }) } continue }
+    m.strikes.splice(i, 1)
+    explode(m, s.x, s.y + 0.2, s.z, 6.5, 190, m.players[s.by], 'mortar')
   }
 }
 
@@ -290,7 +312,20 @@ function movePlayer(m, p, inp, dt) {
   if (inp.jump && p.ground) { p.vy = PLAYER.jump; p.ground = false; m.events.push({ type: 'jump', p: p.i }) }
   p.vy -= PLAYER.gravity * dt
   const was = p.ground, fallV = p.vy
-  moveBody(m.world, p, p.vx * dt, p.vy * dt, p.vz * dt, PLAYER.radius, PLAYER.height, PLAYER.step)
+  const bumped = moveBody(m.world, p, p.vx * dt, p.vy * dt, p.vz * dt, PLAYER.radius, PLAYER.height, PLAYER.step)
+  // climbing: jump at a ledge up to chest height while pushing towards it, and you pull yourself up
+  p.climbT = Math.max(0, (p.climbT || 0) - dt)
+  if (bumped && !p.ground && p.vy > -7 && len > 0.3 && mf > 0.2) {
+    const fx = -s * 0.55, fz = -c * 0.55, top = floorUnder(m.world, p.x + fx, p.y + PLAYER.climb, p.z + fz, PLAYER.radius * 0.6, PLAYER.climb)
+    if (top > p.y + 0.05 && top - (p.gy || 0) <= PLAYER.climb + 0.01 && !blocked(m.world, p.x + fx, top + 0.02, p.z + fz, PLAYER.radius, PLAYER.height) && !blocked(m.world, p.x, top + 0.02, p.z, PLAYER.radius, PLAYER.height - 0.4)) {
+      // a pull upwards, just enough to clear the lip; the push forwards then carries the soldier onto it
+      const need = Math.sqrt(2 * PLAYER.gravity * (top - p.y + 0.12))
+      if (p.vy < need) p.vy = need
+      if (!p.climbT) { m.events.push({ type: 'climb', p: p.i }); p.cd = Math.max(p.cd, 0.25) }
+      p.climbT = 0.5
+    }
+  }
+  if (p.ground) p.gy = p.y
   if (p.ground) { if (!was && fallV < -4) m.events.push({ type: 'land', p: p.i, v: -fallV }); p.vy = 0 }
   const sp = Math.hypot(p.vx, p.vz)
   if (p.ground && sp > 1) { const before = Math.floor(p.stride); p.stride += sp * dt * 0.55; if (Math.floor(p.stride) !== before) m.events.push({ type: 'step', p: p.i, run: p.sprinting }) }
@@ -383,7 +418,10 @@ function stepZombies(m, dt) {
       const r = m.rng(), type = z.brutes > 0 && z.left <= z.brutes + 2 ? 'brute' : z.wave >= 4 && r < 0.09 ? 'bloater' : r < clamp((z.wave - 2) * 0.085, 0, 0.6) + 0.09 && z.wave >= 3 ? 'sprinter' : 'shambler'
       if (spawnZombie(m, type)) { z.left--; if (type === 'brute') z.brutes--; z.spawnCd = Math.max(0.25, 1.5 - z.wave * 0.07) }
     }
-    if (z.left <= 0 && alive === 0) { z.between = 9; m.events.push({ type: 'cleared', n: z.wave }); for (const p of m.players) if (p.alive) { p.hp = p.maxHp; p.score += 100 } }
+    if (z.left <= 0 && alive === 0) {
+      z.between = 9; m.events.push({ type: 'cleared', n: z.wave }); for (const p of m.players) if (p.alive) { p.hp = p.maxHp; p.score += 100 }
+      if (z.goal && z.wave >= z.goal) { endMatch(m, 0); return } // a story mission: the squad held long enough
+    }
   }
   z.lethal -= dt; z.double -= dt
   // which way to walk from anywhere
@@ -543,6 +581,7 @@ export function step(m, inputs = []) {
   if (m.client) { stepShellsClient(m, dt); return }
   stepShells(m, dt)
   if (!live) return
+  if (m.strikes.length) stepStrikes(m, dt)
   if (m.z) stepZombies(m, dt)
   reap(m)
   if (m.mode === 'ctf') stepFlags(m, dt)

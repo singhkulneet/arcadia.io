@@ -32,11 +32,13 @@ export function createHud(root, ctx) {
   const pay = el('div.bw-pay'), perks = el('div.bw-perks'), wave = el('div.bw-wave')
   const useBtn = button('bw-use.hit', () => { api.useTap = true }, ''); useBtn.hidden = true
   const dead = el('div.bw-dead'), hint = el('div.bw-hint'), marks = el('div.bw-marks'), flagNote = el('div.bw-flagnote')
+  const radioWho = el('b'), radioText = el('span'), radio = el('div.bw-radio', radioWho, radioText)
   const pad = el('div.bw-pad')
+  let radioT = 0, radioGap = 0, radioQ = []
   const padEls = {}
   for (const [id, label] of TOUCH_BUTTONS) { padEls[id] = el('div.bw-tb.bw-tb-' + id, label); pad.append(padEls[id]) }
   padEls.reload = ammo; padEls.melee = el('i')
-  const hud = el('div.bw-hud', vign, arcs, scope, marks, cross, marker, top, feed, pop, banner, hp, ammo, mini, pay, perks, wave, flagNote, hint, dead, pad, useBtn)
+  const hud = el('div.bw-hud', vign, arcs, scope, marks, cross, marker, top, feed, pop, banner, hp, ammo, mini, pay, perks, wave, flagNote, hint, radio, dead, pad, useBtn)
   hud.hidden = true
   root.append(hud)
   const mg = mini.getContext('2d')
@@ -47,7 +49,7 @@ export function createHud(root, ctx) {
   const api = {
     useTap: false, pads: [],
     show(on) { hud.hidden = !on },
-    setMap(m) { map = m; mapImg = mapPicture(m); last = {}; feedItems = []; feed.replaceChildren(); hurts = []; arcs.replaceChildren(); dead.textContent = ''; banner.className = 'bw-banner'; wave.textContent = ''; pay.textContent = ''; perks.replaceChildren(); flagNote.textContent = ''; marks.replaceChildren(); markEls.length = 0; hint.textContent = ''; useBtn.hidden = true },
+    setMap(m) { map = m; mapImg = mapPicture(m); last = {}; feedItems = []; feed.replaceChildren(); hurts = []; arcs.replaceChildren(); dead.textContent = ''; banner.className = 'bw-banner'; wave.textContent = ''; pay.textContent = ''; perks.replaceChildren(); flagNote.textContent = ''; marks.replaceChildren(); markEls.length = 0; hint.textContent = ''; useBtn.hidden = true; radioQ = []; radioT = 0; radioGap = 0; radio.classList.remove('on') },
     /** Where the touch buttons are, in CSS pixels: [{ id, x, y, r }]. Read again after a resize. */
     layout() {
       const touch = ctx.input.device === 'touch'
@@ -63,6 +65,8 @@ export function createHud(root, ctx) {
     hit(head, kill) { marker.className = 'bw-marker on' + (kill ? ' kill' : head ? ' head' : ''); markerT = kill ? 0.3 : 0.14 },
     feed(a, verb, b, cls = '') { const row = el('div' + (cls ? '.' + cls : ''), a ? el('b.' + a[1], a[0]) : null, el('i', verb), b ? el('b.' + b[1], b[0]) : null); feed.prepend(row); feedItems.unshift({ row, t: 5.5 }); while (feedItems.length > 4) feedItems.pop().row.remove() },
     hurt(angle) { const a = el('i'); arcs.append(a); hurts.push({ a, angle, t: 1.2 }); if (hurts.length > 4) hurts.shift().a.remove() },
+    /** A line over the radio: who says it (name and colour) and what. Lines queue up and never overlap. */
+    radio(who, text, time) { radioQ.push({ who, text, time: time || Math.min(8, 2.6 + text.length * 0.055) }); if (radioQ.length > 3) radioQ.shift() },
     hint(text, time = 4) { hint.textContent = text; hint.classList.add('on'); hintT = time },
 
     /** s: { m, me, dt, view, use, mates: names by index, device } */
@@ -72,6 +76,9 @@ export function createHud(root, ctx) {
       if (bannerT > 0 && (bannerT -= dt) <= 0) banner.classList.remove('on')
       if (markerT > 0 && (markerT -= dt) <= 0) marker.className = 'bw-marker'
       if (hintT > 0 && (hintT -= dt) <= 0) hint.classList.remove('on')
+      if (radioT > 0) { if ((radioT -= dt) <= 0) { radio.classList.remove('on'); radioGap = 0.45 } }
+      else if (radioGap > 0) radioGap -= dt
+      else if (radioQ.length) { const r = radioQ.shift(); radioWho.textContent = r.who.name; radioWho.style.color = r.who.color; radio.style.borderLeftColor = r.who.color; radioText.textContent = r.text; radio.classList.add('on'); radioT = r.time }
       for (let i = feedItems.length - 1; i >= 0; i--) if ((feedItems[i].t -= dt) <= 0) { feedItems[i].row.remove(); feedItems.splice(i, 1) }
       for (let i = hurts.length - 1; i >= 0; i--) { const h = hurts[i]; h.t -= dt; if (h.t <= 0) { h.a.remove(); hurts.splice(i, 1); continue } let d = h.angle - me.yaw; h.a.style.transform = `rotate(${-d}rad)`; h.a.style.opacity = Math.min(1, h.t * 1.6) }
       const g = me.guns[me.cur], w = weapon(g.id), mode = MODES[m.mode]
