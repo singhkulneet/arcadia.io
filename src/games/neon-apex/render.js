@@ -22,7 +22,7 @@ const FS = `#version 300 es
 precision highp float;
 in vec3 vPos, vNor, vCol; in vec2 vUv; flat in int vMat; in float vAbove;
 uniform vec3 uCam, uFog, uPaint, uAccent; uniform float uDensity, uReflect, uBrake, uHalf, uSimple, uDim, uTime, uDay, uGhost;
-uniform vec3 uSun, uAmb, uSunDir;
+uniform vec3 uSun, uAmb, uSunDir, uSky;
 out vec4 o;
 float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
 float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
@@ -79,9 +79,14 @@ void main(){
     col = vCol*mix(1.15, 1.0, uDay); fogK = 0.55;
   } else if(vMat == 3){
     float u = vUv.x, s = vUv.y;
-    float grain = noise(vec2(u*3.0, s*3.0));
+    // Asphalt: long wear streaks in the direction of travel, and close to the camera a fine aggregate that
+    // fades out with distance so it never shimmers.
+    float close = clamp(1.0 - dist/38.0, 0.0, 1.0);
+    float speck = hash(floor(vec2(u, s)*11.0));
+    float grain = 0.5 + (noise(vec2(u*1.3, s*0.22)) - 0.5)*0.55 + (noise(vec2(u*6.0, s*5.0)) - 0.5)*0.3*close + (speck - 0.5)*0.22*close*close;
     float wet = smoothstep(0.45, 0.75, noise(vec2(u*0.22, s*0.06)))*step(0.01,uReflect);
-    col = vCol*(0.8+0.35*grain) * (1.0 - wet*0.35) * mix(vec3(1.0), light*0.95, uDay);
+    col = vCol*(0.84+0.3*grain) * (1.0 - wet*0.35) * mix(vec3(1.0), light*0.95, uDay);
+    col *= 1.0 - 0.1*smoothstep(0.2, 0.0, abs(fract(s/17.0 + 0.3*noise(vec2(u*0.4, floor(s/17.0)))) - 0.5))*step(abs(u), uHalf-1.0);   // tar joints
     float side = mod(floor(s/32.0),2.0)*2.0-1.0;
     float pool = max(0.0, 1.0 - length(vec2((u - side*(uHalf-4.0))*0.11, (mod(s,32.0)-16.0)*0.09)));
     col *= 1.0 - 0.22*smoothstep(1.4,0.3,abs(abs(u)-uHalf*0.34-1.9));     // worn tyre tracks
@@ -95,6 +100,14 @@ void main(){
     vec2 ar = vec2(abs(abs(u)-uHalf*0.66), mod(s,156.0)-60.0);             // lane arrows
     float arrow = step(ar.x,0.14)*step(abs(ar.y),1.5) + step(1.5,ar.y)*step(ar.y,2.9)*step(ar.x,(2.9-ar.y)*0.42);
     col = mix(col, mix(vec3(0.5,0.55,0.66)*(0.7+pool), vec3(0.88,0.88,0.84), uDay), clamp(max(max(lane,edge),max(cross,arrow)),0.0,1.0)*0.85);
+    // The start line is chequered, and a painted kerb runs along the foot of each wall.
+    float chq = step(abs(s-1.5), 1.2)*step(abs(u), uHalf-0.9);
+    col = mix(col, mix(vec3(0.06), mix(vec3(0.62,0.66,0.78), vec3(0.9), uDay), mod(floor(u/1.2)+floor((s-0.3)/1.2), 2.0)), chq);
+    float kerb = smoothstep(uHalf-0.62, uHalf-0.5, abs(u));
+    vec3 kc = mod(floor(s/2.4), 2.0) < 0.5 ? mix(uAccent*0.55, vec3(0.78,0.1,0.08)*light, uDay) : mix(vec3(0.12,0.13,0.18), vec3(0.86)*light, uDay);
+    col = mix(col, kc, kerb*0.9);
+    // sun glancing off dry tarmac
+    col += uSun*pow(max(dot(reflect(-v, vec3(0.0,1.0,0.0)), uSunDir), 0.0), 18.0)*0.22*uDay*(1.0-kerb);
     // streaks of skylight on the wet surface, strongest at grazing angles
     float gr = pow(1.0 - clamp(v.y,0.0,1.0), 4.0);
     col += uFog*gr*(0.5+wet)*night;
@@ -106,7 +119,11 @@ void main(){
     float strip = smoothstep(0.9, 1.0, sin((r.x*2.0 + vPos.x*0.11 + vPos.z*0.13)*3.0))*step(0.0, r.y)*(1.0-r.y);
     float fres = pow(1.0 - clamp(dot(n,v),0.0,1.0), 3.0);
     float gloss = vMat == 4 ? 1.0 : 0.45;                        // glass stays darker than paint
-    col = base*light*(vMat==4?mix(0.8,0.95,uDay):0.6) + mix(uFog, uAccent, sky)*(0.02+0.4*fres)*gloss + uAccent*strip*0.25*gloss*night;
+    // The clearcoat mirrors a simple world: sky above the horizon, road below it.
+    vec3 env = r.y > 0.0 ? mix(uFog*1.05, uSky, smoothstep(0.0, 0.55, r.y)) : mix(uFog*0.7, vec3(0.07,0.07,0.09), smoothstep(0.0, -0.35, r.y));
+    env = mix(mix(uFog, uAccent, sky), env, 0.35 + 0.65*uDay);
+    col = base*light*(vMat==4?mix(0.8,0.92,uDay):0.6) + env*(0.03 + 0.1*uDay + 0.45*fres)*gloss + uAccent*strip*0.25*gloss*night;
+    col += base*uSun*pow(max(n.y, 0.0), 2.0)*0.1*uDay;                                    // sunlit upper surfaces
     float band = smoothstep(0.05,0.0,abs(r.y-0.16)) + 0.6*smoothstep(0.025,0.0,abs(r.y-0.42));     // neon horizon in the clearcoat
     col += mix(uAccent, vec3(1.0,0.45,0.75), 0.5+0.5*sin(r.x*4.0+vPos.x*0.05))*band*0.2*gloss*night;
     col += vec3(1.0)*pow(max(dot(r, uSunDir),0.0), 60.0)*0.45;
@@ -406,7 +423,7 @@ export function createView(canvas) {
     gl.uniformMatrix4fv(main.u.uVP, false, vp);
     gl.uniform3fv(main.u.uCam, cam.eye); gl.uniform3fv(main.u.uFog, theme.fog); gl.uniform3fv(main.u.uAccent, theme.accent);
     gl.uniform1f(main.u.uDensity, theme.fogK / far); gl.uniform1f(main.u.uDay, theme.day);
-    gl.uniform3fv(main.u.uSun, theme.sun); gl.uniform3fv(main.u.uAmb, theme.amb); gl.uniform3fv(main.u.uSunDir, theme.sunDir); gl.uniform1f(main.u.uHalf, theme.half);
+    gl.uniform3fv(main.u.uSky, theme.top); gl.uniform3fv(main.u.uSun, theme.sun); gl.uniform3fv(main.u.uAmb, theme.amb); gl.uniform3fv(main.u.uSunDir, theme.sunDir); gl.uniform1f(main.u.uHalf, theme.half);
     gl.uniform1f(main.u.uReflect, reflect); gl.uniform1f(main.u.uDim, scene.dim || 1);
     gl.uniform1f(main.u.uTime, (scene.time || 0) % 600);
 

@@ -257,7 +257,7 @@ function create(ctx) {
   }
 
   function emit(x, y, z, vx, vy, vz, life, size, grow, color, alpha, soft) {
-    if (particles.length < 260) particles.push({ x, y, z, vx, vy, vz, life, max: life, size, grow, color, alpha, soft });
+    if (particles.length < 380) particles.push({ x, y, z, vx, vy, vz, life, max: life, size, grow, color, alpha, soft });
   }
   function spark(car, n) {
     for (let i = 0; i < n * ctx.quality.particles; i++) {
@@ -269,7 +269,7 @@ function create(ctx) {
       emit(x, y + 0.6, z, (Math.random() - 0.5) * 16, Math.random() * 9, (Math.random() - 0.5) * 16, 0.55, 0.3, 0.4, i % 2 ? [1, 0.55, 0.2] : [0.8, 0.35, 1], 1, false);
     }
   }
-  const BLUE = [0.3, 0.7, 1];
+  const BLUE = [0.3, 0.7, 1], SPRAY = [0.62, 0.68, 0.82], POWDER = [0.95, 0.97, 1], DUST = [0.82, 0.64, 0.44];
   const PARTY = [[1, 0.25, 0.45], [0.2, 0.85, 1], [1, 0.82, 0.2], [0.55, 1, 0.35]];
   function effects(dt) {
     if (confetti > 0 && !ctx.settings.reducedMotion) {
@@ -280,6 +280,7 @@ function create(ctx) {
         emit(p.x + Math.cos(a) * r, p.y + 4 + Math.random() * 3, p.z + Math.sin(a) * r, p.vx * 0.9 + (Math.random() - 0.5) * 3, 2 + Math.random() * 2, p.vz * 0.9 + (Math.random() - 0.5) * 3, 1.1, 0.2, 0, PARTY[(Math.random() * 4) | 0], 1, false);
       }
     }
+    const th = world.theme, kickUp = th.wet > 0.3 ? SPRAY : th.snow ? POWDER : th.scape === 3 ? DUST : null, kickAlpha = th.scape === 3 ? 0.1 : 0.17;
     const streaks = world.theme.day < 0.5 && ctx.quality.level >= 2 && !(trailTick++ & 1);
     for (const c of race.cars) {
       if (c.kind === 'traffic') continue;
@@ -298,6 +299,11 @@ function create(ctx) {
         if (slide) skids[skidAt++ % 360] = [x, c.y + 0.02, z];
         if (slide && Math.random() < 0.5 * ctx.quality.particles) emit(x, c.y + 0.25, z, c.vx * 0.15, 0.7, c.vz * 0.15, 0.7, 0.5, 2.6, [0.55, 0.57, 0.68], 0.3, true);
         if (c.boosting) emit(c.x - fx * 2.3 - fz * s * 0.5, c.y + 0.45, c.z - fz * 2.3 + fx * s * 0.5, c.vx - fx * 9, 0, c.vz - fz * 9, 0.09, 0.34, -2, c === race.player ? flame : BLUE, 1, false);
+      }
+      // Spray off a wet road, powder off snow, dust in the desert.
+      if (kickUp && c.speed > 24 && !c.air && Math.random() < 0.3 * ctx.quality.particles) {
+        const side = Math.random() < 0.5 ? -0.8 : 0.8;
+        emit(c.x - fx * 1.9 - fz * side, c.y + 0.25, c.z - fz * 1.9 + fx * side, c.vx * 0.35 + (Math.random() - 0.5) * 2, 1.4 + Math.random(), c.vz * 0.35 + (Math.random() - 0.5) * 2, 0.5, 0.45, 3.4, kickUp, kickAlpha, true);
       }
       if (c.scrape > 0.9 && Math.random() < 0.6) spark(c, 1);
     }
@@ -455,11 +461,18 @@ function create(ctx) {
     view.draw({
       city: world, theme: world.theme, cars, cam, time,
       dry: !!(race && world.tunnel && race.player.s > world.tunnel.s0 - 8 && race.player.s < world.tunnel.s1 + 8),
-      rush: race && race.player.boosting && !ctx.settings.reducedMotion ? 1 : 0,
+      // The edges of the picture streak under boost, and a little at the car's top speed.
+      rush: !race || ctx.settings.reducedMotion ? 0 : race.player.boosting ? 1 : clamp((race.player.speed / race.player.stats.speed - 0.86) * 2.2, 0, 0.32) + (race.player.turbo > 0 ? 0.3 : 0),
       flash: ctx.settings.reducedMotion ? 0 : flash,
       softSprites(push) {
-        for (const s of skids) if (Math.abs(s[0] - cam.eye[0]) + Math.abs(s[2] - cam.eye[2]) < 110) push(s[0], s[1], s[2], 0, 0, 0, 0.7, 0.5, true);
-        for (const s of shown) push(s.x, s.y - (s.c.air || 0) + 0.04, s.z, 0, 0, 0, 0.75, 2.7, true);
+        for (const s of skids) if (Math.abs(s[0] - cam.eye[0]) + Math.abs(s[2] - cam.eye[2]) < 110) push(s[0], s[1], s[2], 0, 0, 0, 0.5, 0.36, true);
+        // A shadow under each car, and in daylight a second one thrown away from the sun.
+        const sun = world.theme.sunDir, long = world.theme.day > 0.5 ? 1.1 / Math.max(0.35, sun[1]) : 0;
+        for (const s of shown) {
+          const gy = s.y - (s.c.air || 0) + 0.04;
+          push(s.x, gy, s.z, 0, 0, 0, 0.75, 2.7, true);
+          if (long) push(s.x - sun[0] * long, gy, s.z - sun[2] * long, 0, 0, 0, 0.42, 2.5, true);
+        }
         if (race && race.spikes) for (const k of race.spikes) for (let i = 0; i <= 14; i++) push(k.ax + (k.bx - k.ax) * i / 14, k.y + 0.03, k.az + (k.bz - k.az) * i / 14, 0.02, 0.02, 0.03, 0.95, 0.75, true);
         for (const q of particles) if (q.soft) push(q.x, q.y, q.z, q.color[0], q.color[1], q.color[2], q.alpha * (q.life / q.max), q.size, false);
       },
@@ -469,6 +482,7 @@ function create(ctx) {
           const fx = Math.sin(s.h), fz = Math.cos(s.h), half = s.c.stats.body.len / 2, g = s.c.glowRgb;
           if (g) push(s.x, s.y + 0.06, s.z, g[0], g[1], g[2], 0.3, 2.5, true);
           push(s.x + fx * (half + 5), s.y + 0.07, s.z + fz * (half + 5), 0.8, 0.82, 1, 0.22, 5, true);
+          if (world.theme.day < 0.5 && s.c.kind !== 'traffic') push(s.x + fx * (half + 12), s.y + 0.07, s.z + fz * (half + 12), 0.8, 0.82, 1, 0.1, 7.5, true);
           for (const side of [-0.55, 0.55]) {
             push(s.x - fx * half - fz * side, s.y + 0.65, s.z - fz * half + fx * side, 1, 0.08, 0.12, 0.7, 0.55, false);
             push(s.x + fx * half - fz * side, s.y + 0.55, s.z + fz * half + fx * side, 1, 0.95, 0.8, 0.3, 0.55, false);
