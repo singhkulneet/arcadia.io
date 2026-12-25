@@ -10,7 +10,7 @@ import { el } from './dom.js'
 import { CSS } from './style.js'
 import { seeded } from './data.js'
 
-const newCareer = () => ({ games: 0, wins: 0, goals: 0, tackles: 0, clean: 0, bestMargin: 0, bestGoals: 0, streak: 0, bestStreak: 0, titles: 0, cups: 0, hardWins: 0, hatTricks: 0, longGoals: 0, lateGoals: 0 })
+const newCareer = () => ({ games: 0, wins: 0, goals: 0, tackles: 0, clean: 0, bestMargin: 0, bestGoals: 0, streak: 0, bestStreak: 0, titles: 0, cups: 0, hardWins: 0, hatTricks: 0, longGoals: 0, lateGoals: 0, headers: 0, volleys: 0, curlers: 0, skills: 0 })
 const newSave = () => ({ career: newCareer(), season: null, cup: null, resume: null, quick: { home: 'lamplighters', away: 'herons', half: 2 }, points: 0, boosts: {}, club: 'lamplighters' })
 
 const controls = {
@@ -18,8 +18,9 @@ const controls = {
     play: {
       actions: {
         shoot: { keys: ['KeyJ', 'Space'], pad: ['X', 'B'], label: 'Shoot (hold) or tackle' },
-        pass: { keys: ['KeyK'], pad: ['A'], label: 'Pass or switch player' },
+        pass: { keys: ['KeyK'], pad: ['A'], label: 'Pass (hold to loft it) or switch player' },
         sprint: { keys: ['ShiftLeft', 'ShiftRight', 'KeyL'], pad: ['RT', 'RB'], label: 'Sprint' },
+        skill: { keys: ['KeyI', 'KeyE'], pad: ['Y', 'LB'], label: 'Skill move, or send a team mate to press' },
       },
       axes: {
         moveX: { neg: ['ArrowLeft', 'KeyA'], pos: ['ArrowRight', 'KeyD'], pad: 'LX', label: 'Left and right' },
@@ -31,6 +32,7 @@ const controls = {
           { action: 'shoot', label: 'Shoot', size: 'l' },
           { action: 'pass', label: 'Pass' },
           { action: 'sprint', label: 'Sprint' },
+          { action: 'skill', label: 'Skill', size: 's' },
         ],
       },
     },
@@ -175,7 +177,7 @@ async function create(ctx) {
     hud.teams(sim.teams[0], sim.teams[1])
     if (snap) sim.restore(snap)
     sim.events.length = 0
-    painted = ''
+    painted = ''; tape = []; replay = null; replayAt = 0; view.replay = 0; hud.replay(false)
     play()
     hud.big(snap ? 'PLAY ON' : 'KICK OFF', teamById(setup.host).ground)
     say('kickoff', null, sim.teams[sim.side])
@@ -196,7 +198,7 @@ async function create(ctx) {
     startMatch(r, r.snap)
   }
 
-  const keep = () => { if (sim && match && sim.phase !== 'over') save.resume = { ...match, snap: sim.snapshot() } }
+  const keep = () => { stopReplay(); if (sim && match && sim.phase !== 'over') save.resume = { ...match, snap: sim.snapshot() } }
   const quitToMenu = () => { keep(); ctx.save.commit(); toMenu(); go('title') }
 
   function halftime() {
@@ -215,6 +217,7 @@ async function create(ctx) {
   }
 
   function finish(givenUp) {
+    stopReplay()
     const c = save.career, mine = givenUp ? 0 : sim.score[0], theirs = givenUp ? Math.max(3, sim.score[1]) : sim.score[1], won = mine > theirs
     c.games++; c.goals += sim.score[0]; c.tackles += sim.stats[0].tackles
     c.bestGoals = Math.max(c.bestGoals, sim.score[0])
@@ -267,6 +270,9 @@ async function create(ctx) {
       case 'wide': sound.fence(); sound.groan(); say('wide', p); excite = Math.max(excite, 0.3); break
       case 'post': sound.post(); sound.groan(); say('post'); hud.big('OFF THE POST!', '', '#ffffff'); excite = 0.7; ctx.input.rumble(0.5, 100); break
       case 'slide': sound.slide(pan(p)); break
+      case 'skill': sound.touch(pan(p)); break
+      case 'beat': say('beat', p); excite = Math.max(excite, 0.35); if (mine) { save.career.skills++; ctx.input.rumble(0.3, 60) } break
+      case 'first': say(e.head ? 'header' : 'volley', p); excite = Math.max(excite, 0.4); break
       case 'tackle': ctx.audio.play('hit', { volume: 0.5 }); if (Math.random() < 0.6) say('tackle', p); if (mine) { save.career; ctx.input.rumble(0.4, 80) } excite = Math.max(excite, mine ? 0.4 : 0.2); break
       case 'block': ctx.audio.play('hit', { volume: 0.4 }); say('block', p); break
       case 'save':
@@ -285,9 +291,10 @@ async function create(ctx) {
         const t = sim.teams[e.team]
         sound.net(); excite = 1
         if (e.team === 0) { sound.roar(); sound.chant([294, 370, 440, 587]); ctx.input.rumble(0.9, 260) } else sound.groan()
-        hud.big(e.own ? 'OWN GOAL' : 'GOAL!', e.own ? t.name : `${p.def.first} ${p.def.last}${e.assist ? ` · from ${e.assist.def.last.split('-')[0]}` : ''}`, t.main)
-        say(e.own ? 'own' : e.late ? 'late' : e.dist > 11 ? 'long' : e.dist < 3.5 ? 'tap' : 'goal', p)
-        if (e.team === 0 && !e.own) { if (e.dist > 11) save.career.longGoals++; if (e.late) save.career.lateGoals++ }
+        hud.big(e.own ? 'OWN GOAL' : e.first === 'header' ? 'HEADER!' : e.first === 'volley' ? 'VOLLEY!' : 'GOAL!', e.own ? t.name : `${p.def.first} ${p.def.last}${e.assist ? ` · from ${e.assist.def.last.split('-')[0]}` : ''}`, t.main)
+        say(e.own ? 'own' : e.late ? 'late' : e.first === 'header' ? 'headed' : e.first === 'volley' ? 'volleyed' : e.dist > 11 ? 'long' : e.curl ? 'curled' : e.dist < 3.5 ? 'tap' : 'goal', p)
+        if (e.team === 0 && !e.own) { const c = save.career; if (e.dist > 11) c.longGoals++; if (e.late) c.lateGoals++; if (e.first === 'header') c.headers++; if (e.first === 'volley') c.volleys++; if (e.curl) c.curlers++ }
+        replayAt = 1.7
         break
       }
     }
@@ -297,28 +304,74 @@ async function create(ctx) {
     if (s.phase !== 'live') return ''
     const d = ctx.input.device, keys = d === 'keys', pad = d === 'pad', def = defending(s)
     // Keys and pads have no button to rename, so the line stays up and changes with the ball.
-    if (keys) return def ? 'J Tackle · K Switch player · Shift Sprint' : 'J Shoot (hold) · K Pass · Shift Sprint'
-    if (pad) return def ? 'X Tackle · A Switch player · RT Sprint' : 'X Shoot (hold) · A Pass · RT Sprint'
-    if (!def) return seen.attack < 22 ? 'Pass to a team mate, hold Shoot for power' : ''
-    return seen.defend < 22 ? 'Defending: Tackle slides in, Switch takes the nearest player' : ''
+    if (keys) return def ? 'J Tackle · K Switch player · I Press · Shift Sprint' : 'J Shoot (hold) · K Pass (hold to loft) · I Skill · Shift Sprint'
+    if (pad) return def ? 'X Tackle · A Switch player · Y Press · RT Sprint' : 'X Shoot (hold) · A Pass (hold to loft) · Y Skill · RT Sprint'
+    if (!def) return seen.attack < 22 ? 'Tap Pass, or hold it to loft the ball. Hold Shoot for power' : seen.attack < 40 ? 'Skill steps past a tackle. A short, soft shot curls' : ''
+    return seen.defend < 22 ? 'Defending: Tackle slides in, Switch takes the nearest player' : seen.defend < 36 ? 'Hold Press and a team mate goes in as well' : ''
   }
 
   // The touch buttons are named for what they do right now: Shoot and Pass with the ball, Tackle and Switch without it.
-  const NAMES = { attack: ['Shoot', 'Pass', 'Sprint'], defend: ['Tackle', 'Switch', 'Sprint'] }
+  const NAMES = { attack: ['Shoot', 'Pass', 'Sprint', 'Skill'], defend: ['Tackle', 'Switch', 'Sprint', 'Press'] }
   let pads = [], padsNamed = ''
   function nameButtons(defending) {
-    if (pads.length !== 3 || !pads[0].isConnected) { pads = [...(ctx.canvas.parentNode || document).querySelectorAll('.tbtn')]; padsNamed = '' }
+    if (pads.length !== 4 || !pads[0].isConnected) { pads = [...(ctx.canvas.parentNode || document).querySelectorAll('.tbtn')]; padsNamed = '' }
     const key = defending ? 'defend' : 'attack'
-    if (pads.length !== 3 || padsNamed === key) return
+    if (pads.length !== 4 || padsNamed === key) return
     padsNamed = key
     pads.forEach((b, i) => { b.textContent = NAMES[key][i] })
   }
   const defending = s => !(s.ball.owner ? s.ball.owner.team === 0 : s.side === 0)
 
-  const input = { x: 0, z: 0, sprint: false, pass: false, shoot: false }
+  // ---- the goal again, slowly, from another seat
+  const TAPE = 150, KEEP = ['x', 'z', 'vx', 'vz', 'face', 'act', 't', 'dur', 'charge', 'stun', 'diveDir', 'diveY', 'kickPow']
+  let tape = [], tapeSkip = 0, replay = null, replayAt = 0
+  function record() {
+    if ((tapeSkip ^= 1)) return
+    const b = sim.ball
+    tape.push({ ps: sim.players.map(p => KEEP.map(k => p[k])), ball: [b.x, b.y, b.z, b.vx, b.vz], owner: b.owner })
+    if (tape.length > TAPE) tape.shift()
+  }
+  const put = (f, g, k) => {
+    sim.players.forEach((p, i) => {
+      const a = f.ps[i], c = g.ps[i]
+      KEEP.forEach((key, n) => { p[key] = typeof a[n] === 'number' && typeof c[n] === 'number' && key !== 'face' && key !== 't' ? a[n] + (c[n] - a[n]) * k : a[n] })
+      let turn = c[4] - a[4]
+      while (turn > Math.PI) turn -= 2 * Math.PI
+      while (turn < -Math.PI) turn += 2 * Math.PI
+      p.face = a[4] + turn * k
+      p.px = p.x; p.pz = p.z
+    })
+    const b = sim.ball, u = f.ball, v = g.ball
+    b.x = b.px = u[0] + (v[0] - u[0]) * k; b.y = b.py = u[1] + (v[1] - u[1]) * k; b.z = b.pz = u[2] + (v[2] - u[2]) * k; b.vx = u[3]; b.vz = u[4]; b.owner = f.owner
+  }
+  function startReplay() {
+    if (tape.length < 40 || ctx.settings.reducedMotion) return
+    const b = sim.ball
+    replay = { frames: tape.slice(-126), at: 0, real: sim.players.map(p => KEEP.map(k => p[k])), ball: [b.x, b.y, b.z, b.vx, b.vz, b.owner] }
+    tape = []
+    hud.replay(true); view.replay = sim.lastGoal === 0 ? 1 : -1; view.cut = -2
+  }
+  function stopReplay() {
+    if (!replay) return
+    sim.players.forEach((p, i) => { KEEP.forEach((key, n) => { p[key] = replay.real[i][n] }); p.px = p.x; p.pz = p.z })
+    const b = sim.ball, u = replay.ball
+    b.x = b.px = u[0]; b.y = b.py = u[1]; b.z = b.pz = u[2]; b.vx = u[3]; b.vz = u[4]; b.owner = u[5]
+    replay = null; hud.replay(false); view.replay = 0; view.cut = -2
+  }
+  /** One step of the replay: slower still as the ball goes in. */
+  function runReplay(dt) {
+    const i = ctx.input, n = replay.frames.length - 1
+    if (i.pressed('shoot') || i.pressed('pass') || i.pressed('skill') || i.pressed('sprint')) return stopReplay()
+    replay.at += dt * 30 * (replay.at > n - 50 && replay.at < n - 20 ? 0.3 : 0.6)
+    if (replay.at >= n) return stopReplay()
+    const at = Math.floor(replay.at)
+    put(replay.frames[at], replay.frames[at + 1], replay.at - at)
+  }
+
+  const input = { x: 0, z: 0, sprint: false, pass: false, shoot: false, skill: false }
   function inputs() {
     const i = ctx.input
-    input.x = i.axis('moveX'); input.z = i.axis('moveY'); input.sprint = i.down('sprint'); input.pass = i.down('pass'); input.shoot = i.down('shoot')
+    input.x = i.axis('moveX'); input.z = i.axis('moveY'); input.sprint = i.down('sprint'); input.pass = i.down('pass'); input.shoot = i.down('shoot'); input.skill = i.down('skill')
     return input
   }
 
@@ -328,6 +381,8 @@ async function create(ctx) {
   return {
     update(dt) {
       if (mode !== 'game' || !sim) return
+      if (replay) return runReplay(dt)
+      if (replayAt > 0 && sim.phase === 'goal' && (replayAt -= dt) <= 0) return startReplay()
       const inp = sim.human == null ? IDLE : inputs()
       if (!ctx.difficulty.mix) sim.tune = tune()
       sim.step(dt, inp)
@@ -336,6 +391,7 @@ async function create(ctx) {
       if (sim.phase === 'live') seen[sim.side === 0 ? 'attack' : 'defend'] += dt
       nameButtons(sim.phase === 'live' && defending(sim))
       for (const e of sim.events.splice(0)) hear(e)
+      if (sim.phase === 'live' || sim.phase === 'goal') record()
       // The last seconds tick, and the home end sings now and then.
       const left = Math.ceil(sim.clock)
       if (sim.phase === 'live' && !sim.sudden && sim.half === 2 && left <= 5 && left > 0 && left !== lastTick) { sound.tick(); lastTick = left }
@@ -356,7 +412,7 @@ async function create(ctx) {
         const near = Math.max(0, (Math.abs(sim.ball.x) - PITCH.L * 0.45) / PITCH.L) * 0.05
         sound.crowd(0.03 + close + near + excite * 0.13)
         view.excite = Math.max(view.excite, excite * 0.6)
-        hud.update(sim, view, ctx.view, dt, hints(sim))
+        hud.update(sim, view, ctx.view, dt, replay ? '' : hints(sim), !!replay)
       }
       const stamp = `${sim.score[0]}-${sim.score[1]}-${Math.ceil(sim.clock)}-${sim.sudden}`
       if (stamp !== painted) {

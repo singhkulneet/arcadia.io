@@ -16,6 +16,9 @@ export const CSS = `
 @keyframes lf-pop{from{transform:scale(1.5)}to{transform:scale(1)}}
 .lf-hint{position:absolute;left:calc(12px + var(--sl,0px));top:calc(64px + var(--st,0px));font-size:12px;opacity:.9;max-width:56%;padding:3px 8px;background:rgba(9,11,22,.72);border-radius:7px}
 .lf-hint:empty{display:none}
+.lf-replay{position:absolute;right:calc(64px + var(--sr,0px));top:calc(12px + var(--st,0px));display:flex;gap:8px;align-items:center;padding:5px 10px;background:rgba(9,11,22,.8);border-radius:8px;font-size:12px}
+.lf-replay b{color:#ff5a4d;text-transform:uppercase;letter-spacing:.08em;animation:lf-blink 1s steps(2) infinite}
+@keyframes lf-blink{50%{opacity:.35}}
 .lf-tag{position:absolute;left:0;top:0;text-align:center;font-size:11px;white-space:nowrap;will-change:transform}
 .lf-tag span{display:block;width:44px;height:4px;margin:2px auto 0;background:rgba(0,0,0,.6);border-radius:2px;overflow:hidden}
 .lf-tag span i{display:block;height:100%;background:#5ee07a;transform-origin:left}

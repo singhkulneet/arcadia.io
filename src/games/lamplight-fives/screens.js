@@ -59,10 +59,11 @@ export function createScreens(root, api) {
       const s = el('div.lf-screen.side', el('h2', 'How to play'),
         el('div.lf-keys',
           k(keys ? 'WASD or arrows' : 'Stick', 'Run. You steer the player with the gold ring.'),
-          k(keys ? 'K' : pad ? 'A' : 'Pass', 'With the ball: pass the way you are pushing. Without it: switch player.'),
-          k(keys ? 'J or Space' : pad ? 'X' : 'Shoot', 'With the ball: hold for power, let go to shoot. Push up or down to pick a corner. Without it: slide tackle.'),
+          k(keys ? 'K' : pad ? 'A' : 'Pass', 'Tap to pass the way you are pushing. Hold to loft it over the top. Without the ball: switch player.'),
+          k(keys ? 'J or Space' : pad ? 'X' : 'Shoot', 'Hold for power, push up or down to pick a corner. A soft shot curls. Hold it as a lofted ball drops to volley or head it. Without the ball: slide tackle.'),
+          k(keys ? 'I' : pad ? 'Y' : 'Skill', 'A quick step past a tackler. Without the ball it is Press: a team mate goes in too.'),
           k(keys ? 'Shift' : pad ? 'RT' : 'Sprint', 'Run faster until the green bar empties.')),
-        el('p', 'There are no throw-ins: the ball comes back off the boards and the fence. A tackle from behind is a foul. Cup ties that end level go to next goal wins, and the keepers tire.'),
+        el('p', 'The ball comes back off the boards. A tackle from behind is a foul. Level cup ties go to next goal wins.'),
         el('div.lf-row', btn('Back', back, 'go')))
       return show(s)
     },

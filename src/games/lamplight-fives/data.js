@@ -121,4 +121,10 @@ export const CALLS = {
   full: ['Full time. The lamps can cool.'],
   sudden: ['Next goal wins, and the keepers are tiring.'],
   press: ['%t are swarming.', 'No time on the ball here.'],
+  beat: ['%s leaves the tackle behind.', 'Quick feet from %s!', '%s dances past.'],
+  header: ['%s gets up to meet it!', 'Headed goalwards by %s.'],
+  volley: ['%s hits it before it drops!', 'On the volley from %s.'],
+  headed: ['%s rises and nods it in!', 'A header! %s was up highest.'],
+  volleyed: ['%s, first time, on the volley! Unstoppable.', 'It never touched the floor. %s!'],
+  curled: ['%s bends it round the keeper!', 'Curled in by %s. That is lovely.'],
 }

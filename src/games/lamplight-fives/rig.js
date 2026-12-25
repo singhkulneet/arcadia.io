@@ -172,7 +172,7 @@ export class Footballer {
     t.lEl = 0.3 + run * 0.95; t.rEl = 0.3 + run * 0.95
     t.lSo = t.rSo = 0.12 + (o.has ? 0.22 : 0)
     t.hip = -Math.abs(c) * 0.035 * run + Math.sin(this.cycle * 0.5) * 0.006 * (1 - run)
-    let rate = 16, y = 0
+    let rate = 16, y = 0, turn = 0
     const k = p.act ? Math.min(1, p.t / (p.dur || 1)) : 0
     if (p.role === 'GK' && !p.act && !o.menu) {
       // Ready: knees bent, hands out.
@@ -201,6 +201,14 @@ export class Footballer {
       t.lTh = 0.15; t.rTh = -0.1; t.lKn = -0.5; t.rKn = -0.25; t.spread = 0.1
       y = Math.max(0, Math.min(1.1, (p.diveY || 0.5) - 0.55)) * Math.sin(Math.min(1, p.t / 0.5) * Math.PI) * 0.9 - 0.62 * Math.min(1, p.t / 0.45) * a * 0.9
       rate = 34
+    } else if (p.act === 'skill') {
+      // A spin on the ball: all the way round, arms out for balance.
+      turn = k * Math.PI * 2; t.lean = 0.2; t.lSo = t.rSo = 0.9; t.lEl = t.rEl = 0.4; t.lTh = 0.5; t.lKn = -0.7; t.twist = 0.3
+      rate = 30
+    } else if (p.act === 'head') {
+      const up = Math.sin(Math.min(1, k * 1.3) * Math.PI)
+      y = up * 0.55; t.nod = k < 0.4 ? -0.35 : 0.55; t.lean = k < 0.4 ? -0.2 : 0.3; t.lSo = t.rSo = 0.8; t.lSf = t.rSf = -0.4; t.lKn = t.rKn = -0.5 * up
+      rate = 30
     } else if (p.act === 'hold') {
       t.lSf = t.rSf = 1.0; t.lEl = t.rEl = 1.25; t.lSo = t.rSo = -0.12; t.lean = 0.05
     } else if (p.act === 'throw') {
@@ -237,7 +245,7 @@ export class Footballer {
       b[k2 + 'F'].rotation.set(side * q.spread, 0, -(q[k2 + 'Th'] + q[k2 + 'Kn']) * 0.8)
     }
     this.group.position.set(o.x, Math.max(0, this.air) * this.scale, o.z)
-    this.group.rotation.y = -(o.face ?? p.face)
+    this.group.rotation.y = -(o.face ?? p.face) - turn
     this.group.updateMatrixWorld(true)
   }
 }

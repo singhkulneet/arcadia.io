@@ -165,6 +165,86 @@ test('a tackle from behind gives a free kick, in the area a penalty, and play re
   assert.ok(fouls > 0 && pens > 0)
 })
 
+/** A sim in open play with one of team 0's players on the ball at x, z and everyone else out of the way unless placed. */
+function setUp(seed, x = 0, z = 0, level = 0) {
+  const sim = new Sim({ teams: [team(0), team(1)], random: seeded(seed), human: 0, tune: tuning(level) })
+  sim.phase = 'live'
+  sim.players.forEach((q, i) => { if (q.role !== 'GK') { q.x = -15 + i; q.z = (i % 2 ? 1 : -1) * 10 } })
+  const p = sim.ctl
+  p.x = x; p.z = z; p.face = 0; p.vx = p.vz = 0
+  sim.ball.owner = p; sim.side = 0; sim.carry()
+  return [sim, p]
+}
+const pad = more => ({ x: 0, z: 0, sprint: false, pass: false, shoot: false, skill: false, ...more })
+
+test('a tap passes along the ground, a held pass is lofted to land in front of the runner', () => {
+  for (const held of [false, true]) {
+    const [sim, p] = setUp(5), m = sim.all[0][3]
+    m.x = 8; m.z = 2
+    let top = 0, kicked = -1
+    for (let i = 0; i < 90; i++) {
+      sim.control(p, pad({ x: 1, pass: held ? i < 30 : i < 3 }), DT); sim.readEdges(pad({ pass: held ? i < 30 : i < 3 }))
+      if (!sim.ball.owner) { if (kicked < 0) kicked = i; sim.ball.px = sim.ball.x; sim.ball.pz = sim.ball.z; sim.flight(DT); top = Math.max(top, sim.ball.y) }
+    }
+    assert.ok(kicked >= 0, 'the ball was played')
+    assert.equal(sim.ball.passTo, m)
+    if (held) { assert.ok(top > 1.5, `lofted, peak ${top}`); assert.ok(kicked >= 11, 'only after holding') }
+    else { assert.ok(top < 0.3, 'along the ground'); assert.ok(kicked <= 4, 'as the button comes up') }
+  }
+})
+
+test('a skill move gets past a slide tackle that would otherwise win the ball', () => {
+  let kept = 0, lost = 0
+  for (let i = 0; i < 60; i++) for (const skill of [true, false]) {
+    const [sim, p] = setUp(300 + i, 0, 0, 1), o = sim.all[1][2]
+    o.x = 1.3; o.z = 0; o.def = { ...o.def, tackle: 95 }
+    if (skill) { sim.control(p, pad({ z: 1, skill: true }), DT); assert.ok(p.dodge > 0); assert.equal(p.act, 'skill') }
+    sim.startTackle(o, -1, 0)
+    for (let n = 0; n < 30; n++) { sim.move(o, DT); if (sim.ball.owner === p) sim.carry() }
+    if (skill) kept += sim.ball.owner === p ? 1 : 0
+    else lost += sim.ball.owner !== p || sim.phase !== 'live' ? 1 : 0
+  }
+  assert.ok(kept >= 45, `kept it ${kept} times of 60 with the move`)
+  assert.ok(lost >= 25, `lost it ${lost} times of 60 without`)
+})
+
+test('a soft shot curls and still arrives between the posts, and a hard one flies straight', () => {
+  let inGoal = 0
+  for (let i = 0; i < 40; i++) {
+    const [sim, p] = setUp(700 + i, L - 9, -3)
+    sim.all[1][0].x = -50 // no keeper: only the flight matters
+    sim.humanShoot(p, 0.3, 0)
+    const b = sim.ball, heading = Math.atan2(b.vz, b.vx)
+    assert.ok(Math.abs(b.spin) > 0.2, 'it has spin')
+    for (let n = 0; n < 150 && sim.phase === 'live'; n++) { b.px = b.x; b.py = b.y; b.pz = b.z; sim.flight(DT) }
+    assert.ok(Math.abs(Math.atan2(b.vz, b.vx) - heading) > 0.03 || sim.phase === 'goal', 'the path bent')
+    if (sim.phase === 'goal') inGoal++
+    const [s2, p2] = setUp(700 + i, L - 9, -3)
+    s2.humanShoot(p2, 0.9, 0)
+    assert.equal(s2.ball.spin, 0)
+  }
+  assert.ok(inGoal >= 30, `${inGoal} of 40 curled shots went in an empty goal`)
+})
+
+test('a dropping ball can be volleyed or headed first time, and calling a press sends a team mate in', () => {
+  for (const height of [0.7, 1.7]) {
+    const [sim, p] = setUp(11, L - 7, 0), b = sim.ball
+    Object.assign(b, { owner: null, x: p.x + 0.3, y: height, z: 0.2, vx: 0, vy: -1, vz: 0, last: sim.all[0][2] })
+    p.charge = 0.5
+    sim.control(p, pad({ shoot: true }), DT)
+    const e = sim.events.find(x => x.type === 'first')
+    assert.ok(e, 'struck first time'); assert.equal(e.head, height > 1.2)
+    assert.equal(b.shot.first, height > 1.2 ? 'header' : 'volley')
+    assert.ok(b.vx > 8, 'towards goal')
+  }
+  const [sim, p] = setUp(12), o = sim.all[1][4]
+  o.x = 3; o.z = 0; sim.ball.owner = o; sim.side = 1; sim.carry()
+  sim.assign()
+  assert.ok(sim.all[0].some(q => q.job === 'cover') && !sim.all[0].some(q => q.job === 'press'))
+  sim.control(p, pad({ skill: true }), DT); sim.assign()
+  assert.ok(sim.all[0].some(q => q.job === 'press'), 'a team mate presses when called')
+})
+
 test('a level cup tie goes to next goal wins and always ends', () => {
   for (let i = 0; i < 12; i++) {
     const sim = new Sim({ teams: [team(i), team((i + 1) % 12)], halfSec: 20, tune: tuning(2), random: seeded(i + 77), decide: true })
@@ -234,7 +314,7 @@ for (const [name, viewport] of [['iPhone', { width: 844, height: 390 }], ['Andro
     const touch = (type, points = []) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y, id]) => ({ x, y, id })) })
     const names = () => page.evaluate(() => [...document.querySelectorAll('.tbtn')].map(b => b.textContent).join())
     const pads = await page.locator('.tbtn').all()
-    assert.equal(pads.length, 3)
+    assert.equal(pads.length, 4)
     const at = []
     for (const b of pads) { const r = await b.boundingBox(); assert.ok(r && Math.min(r.width, r.height) >= 44, 'buttons are thumb sized'); at.push([r.x + r.width / 2, r.y + r.height / 2]) }
     const [shoot, pass] = at, sy = viewport.height - 90
@@ -243,7 +323,7 @@ for (const [name, viewport] of [['iPhone', { width: 844, height: 390 }], ['Andro
       // The test build: the match is stopped and stepped by hand, so nothing here depends on how fast this machine is.
       // The fingers are real touch events, as a phone sends them.
       const step = n => page.evaluate(n => __shell.step(n), n)
-      const look = () => page.evaluate(() => { const s = __shell.session.instance.debug().sim, c = s.ctl; return { phase: s.phase, x: c.x, z: c.z, charge: c.charge, mine: s.ball.owner === c, loose: !s.ball.owner } })
+      const look = () => page.evaluate(() => { const s = __shell.session.instance.debug().sim, c = s.ctl; return { phase: s.phase, x: c.x, z: c.z, charge: c.charge, mine: s.ball.owner === c, loose: !s.ball.owner, passes: s.ball.id } })
       const give = team => page.evaluate(team => {
         const s = __shell.session.instance.debug().sim, p = team === 0 ? s.ctl : s.all[1][3]
         if (team === 0) { p.x = -4; p.z = 0 } // room to run and nobody near
@@ -256,7 +336,7 @@ for (const [name, viewport] of [['iPhone', { width: 844, height: 390 }], ['Andro
       assert.equal((await look()).phase, 'live', 'the whistle goes')
       // With the ball: the buttons say Shoot and Pass, holding Shoot fills the power bar and letting go kicks it.
       await give(0); await step(2)
-      assert.equal(await names(), 'Shoot,Pass,Sprint')
+      assert.equal(await names(), 'Shoot,Pass,Sprint,Skill')
       await touch('touchStart', [[...shoot, 5]]); await step(12)
       assert.ok((await look()).charge > 0, 'holding Shoot winds up a shot')
       assert.ok(await meter.isVisible(), 'the power bar shows')
@@ -270,17 +350,18 @@ for (const [name, viewport] of [['iPhone', { width: 844, height: 390 }], ['Andro
       const ran = await look()
       assert.ok(Math.hypot(ran.x - from.x, ran.z - from.z) > 0.5, 'the player ran with the stick')
       await give(0); await step(2)
+      const had = (await look()).passes
       await touch('touchStart', [[170, sy, 1], [...pass, 2]]); await step(3)
       await touch('touchEnd'); await step(8)
-      assert.ok(!(await look()).mine, 'Pass sent the ball on')
+      assert.ok((await look()).passes > had, 'a tap on Pass sent the ball on')
       await touch('touchStart', [[100, sy, 1]]); await touch('touchMove', [[170, sy, 1]]); await step(4)
       // The other side has it: the same buttons are now Tackle and Switch, and the held stick still steers.
       await give(1); await step(2)
-      assert.equal(await names(), 'Tackle,Switch,Sprint')
+      assert.equal(await names(), 'Tackle,Switch,Sprint,Press')
       const mid = await look(); await step(20); const on = await look()
       assert.ok(Math.hypot(on.x - mid.x, on.z - mid.z) > 0.3, 'renaming the buttons did not drop the stick')
       await give(0); await step(2)
-      assert.equal(await names(), 'Shoot,Pass,Sprint')
+      assert.equal(await names(), 'Shoot,Pass,Sprint,Skill')
       await touch('touchEnd')
     } else {
       // The published file has no test hooks and plays in real time, so only check that fingers do no harm
@@ -288,7 +369,7 @@ for (const [name, viewport] of [['iPhone', { width: 844, height: 390 }], ['Andro
       await touch('touchStart', [[...shoot, 5]]); await page.waitForTimeout(400); await touch('touchEnd')
       await touch('touchStart', [[100, sy, 1]]); await touch('touchMove', [[170, sy, 1]]); await page.waitForTimeout(400)
       await touch('touchStart', [[170, sy, 1], [...pass, 2]]); await page.waitForTimeout(120); await touch('touchEnd')
-      assert.ok(['Shoot,Pass,Sprint', 'Tackle,Switch,Sprint'].includes(await names()))
+      assert.ok(['Shoot,Pass,Sprint,Skill', 'Tackle,Switch,Sprint,Press'].includes(await names()))
     }
     // Pause, then leave: nothing throws and the canvas goes.
     await page.locator('.pausebtn').tap(); await page.waitForSelector('text=Paused')

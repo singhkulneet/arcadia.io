@@ -205,14 +205,14 @@ export class View {
       shadow(bx, bz, s, s, 0)
       if (!b.owner && speed > 17 && this.bits.length < MAX_BITS && this.ctx.quality.particles > 0.4) this.bits.push({ x: bx, y: by, z: bz, vx: 0, vy: 0, vz: 0, life: 0.22, max: 0.22, g: 0, c: new THREE.Color('#fff3c8') })
       // The ring under the player's footballer and the mate a pass would go to.
-      const c = sim.ctl && sim.phase !== 'goal' ? sim.ctl : null
+      const c = sim.ctl && sim.phase !== 'goal' && !this.replay ? sim.ctl : null
       this.marker.visible = this.arrow.visible = !!c
       if (c) {
         const x = c.px + (c.x - c.px) * alpha, z = c.pz + (c.z - c.pz) * alpha
         this.marker.position.set(x, 0.03, z); this.marker.material.opacity = 0.75 + Math.sin(this.time * 6) * 0.2
         this.arrow.position.set(x, 2.25 + Math.sin(this.time * 5) * 0.06, z)
       }
-      const h = this.passHint
+      const h = this.replay ? null : this.passHint
       this.target.visible = !!h
       if (h) this.target.position.set(h.px + (h.x - h.px) * alpha, 0.03, h.pz + (h.z - h.pz) * alpha)
     } else { this.ball.visible = this.marker.visible = this.arrow.visible = this.target.visible = false }
@@ -240,6 +240,13 @@ export class View {
       const a = still ? 0.6 : this.time * 0.06 + 0.6
       cam.position.set(Math.sin(a) * 9 + 2, 2.4, Math.cos(a) * 3 + 7.5)
       this.look.set(2.5, 1.15, 0)
+      cam.lookAt(this.look)
+    } else if (this.replay) {
+      // Low and close, from the corner by the goal the ball is heading for.
+      const end = this.replay, k = snap ? 1 : 1 - Math.exp(-dt * 3)
+      this.cam.x += (bx - this.cam.x) * k; this.cam.z += (bz - this.cam.z) * k
+      cam.position.set(Math.max(-L + 7, Math.min(L - 7, this.cam.x - end * 9)) - end * 3, 2.6, this.cam.z * 0.5 + 5.5)
+      this.look.set(this.cam.x + end * 1.5, 0.8 + by * 0.4, this.cam.z * 0.8)
       cam.lookAt(this.look)
     } else {
       this.zoom = Math.max(0, this.zoom - dt * (sim.phase === 'goal' ? 0.12 : 1.5))
