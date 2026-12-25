@@ -149,8 +149,7 @@ export function gameBall(m, squads) {
     for (const [i, v] of Object.entries(box.c)) offer(team, sq.off[i], v[1] / 9 + v[2] * 6, `${v[0]} catches, ${v[1]} yards${v[2] ? `, ${v[2]} TD` : ''}`)
     for (const [i, v] of Object.entries(box.d)) offer(team, sq.def[i], worth(v) * 1.1, `${v[0]} tackles${v[1] ? `, ${v[1]} sacks` : ''}${v[2] ? `, ${v[2]} interceptions` : ''}`)
   }
-  // the winning side's best man gets it unless someone on the other side was far better
-  return best
+  return best && best.score > 0 ? best : null
 }
 
 export function callTimeout(m) {

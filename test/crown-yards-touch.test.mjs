@@ -123,6 +123,33 @@ test('crown yards: on defense the buttons are Tackle, Sprint and Swap, Tackle wo
   await ctx.close()
 })
 
+test('crown yards: a touchdown is shown again in slow motion, a tap skips it, and the game carries on', async () => {
+  const { ctx, page, errors, touch, set, buttons, state, kickOff, step } = await open()
+  await kickOff({ poss: 0, ball: 88 })
+  await page.tap('button:has-text("Runs")'); await page.tap('button:has-text("Hammer Dive")')
+  await state('presnap'); await page.tap('.tbtn:has-text("Snap")'); await state('live')
+  await step(40)
+  await page.evaluate(() => { for (const q of __shell.session.instance.peek().play.players) if (q.team === 1) { q.x = q.px = 24; q.y = q.py = 60 } })
+  const now = () => page.evaluate(() => __shell.session.instance.peek().state)
+  for (let i = 0; i < 60 && await now() === 'live'; i++) await step(10)
+  assert.equal(await page.evaluate(() => __shell.session.instance.peek().match.score[0]), 6, 'the run scores')
+  for (let i = 0; i < 60 && await now() === 'whistle'; i++) await step(10)
+  assert.equal(await now(), 'replay')
+  assert.equal(await set(), 'replay')
+  assert.deepEqual(await buttons(), ['Skip'])
+  assert.ok(await page.locator('.cy-replay').isVisible())
+  await step(30)
+  assert.equal(await now(), 'replay', 'it plays by itself')
+  await touch('touchStart', [[400, 180, 1]]); await step(2); await touch('touchEnd'); await step(3)
+  assert.notEqual(await now(), 'replay', 'a tap anywhere skips it')
+  assert.ok(await page.locator('.cy-replay').isHidden())
+  await page.evaluate(() => __shell.session.startLoop())
+  await state('call')
+  assert.ok(await page.locator('button:has-text("Kick for 1")').isVisible(), 'and the extra point is next')
+  assert.deepEqual(errors, [])
+  await ctx.close()
+})
+
 test('crown yards: both ways out work by touch', async () => {
   const { ctx, page, errors, state, kickOff, sleep } = await open()
   // from the title

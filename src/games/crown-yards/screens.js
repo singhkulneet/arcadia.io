@@ -173,8 +173,8 @@ export function playbook({ match, side, flip, tab, tip, canKneel, canTimeout, on
 
 export function hud() {
   const names = [h('b'), h('b')], points = [h('strong', '0'), h('strong', '0')], dots = [h('i'), h('i')]
-  const clock = h('span'), down = h('em')
-  const bug = h('div.cy-bug', h('div', dots[0], names[0], points[0]), h('div', dots[1], names[1], points[1]), h('div.cy-time', clock, down))
+  const clock = h('span'), down = h('em'), pips = [h('u'), h('u')]
+  const bug = h('div.cy-bug', h('div', dots[0], names[0], pips[0], points[0]), h('div', dots[1], names[1], pips[1], points[1]), h('div.cy-time', clock, down))
   const banner = h('div.cy-banner.off'), hint = h('div.cy-hint')
   let shown = ''
   return {
@@ -188,12 +188,13 @@ export function hud() {
       if (!m) return
       const c = Math.ceil(m.clock), time = `${m.q > 4 ? 'OT' : 'Q' + m.q}  ${Math.floor(c / 60)}:${String(c % 60).padStart(2, '0')}`
       const line = m.phase === 'play' ? downName(m) : m.phase === 'try' ? 'Extra point' : 'Kickoff'
-      const key = time + line + m.score.join() + m.poss + m.teams.join()
+      const key = time + line + m.score.join() + m.poss + m.teams.join() + m.timeouts.join()
       if (key === shown) return
       shown = key
       m.teams.forEach((id, i) => {
         const t = teamOf(id)
         names[i].textContent = t.name; points[i].textContent = m.score[i]; dots[i].style.background = t.color
+        pips[i].textContent = '•'.repeat(Math.max(0, m.timeouts[i]))
         names[i].parentElement.classList.toggle('has', m.phase !== 'kickoff' && m.poss === i)
       })
       clock.textContent = time; down.textContent = line

@@ -265,3 +265,17 @@ test('crown yards career: every week has a briefing, results move the owner\'s t
   const c = T.newCareer()
   assert.ok(T.brief(T.ensure(old, c), c).headline)
 })
+
+test('crown yards replay: the tape keeps the last seconds of a play and can be read at any point', async () => {
+  const { makeTape } = await import('../src/games/crown-yards/fx.js')
+  const tape = makeTape(6)
+  const p = new Play({ los: 30, off: PLAYS.find(q => q.id === 'deep'), def: DEFENSES[0], user: null, level: 1, rng, offTeam: TEAMS[0], defTeam: TEAMS[1] })
+  p.snap()
+  for (let i = 0; i < 900; i++) { p.step(1 / 60, null); tape.record(p, q => p.ball.holder === q) }
+  assert.equal(tape.length, 360, 'only six seconds are kept')
+  for (let k = 0; k < tape.length - 1; k += 0.5) {
+    const f = tape.at(k)
+    assert.ok(f.alpha >= 0 && f.alpha <= 1 && Number.isFinite(f.ball.x + f.ball.y + f.ball.z + f.ball.px))
+    for (const q of f.players) assert.ok(Number.isFinite(q.x + q.y + q.px + q.py + q.face) && typeof q.state === 'string' && Math.hypot(q.x - q.px, q.y - q.py) < 1, 'players move smoothly from frame to frame')
+  }
+})

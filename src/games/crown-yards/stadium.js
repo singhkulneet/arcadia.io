@@ -8,6 +8,7 @@ export const SKIES = {
   day: { top: '#3d8fe0', low: '#cfe8ff', sun: 2.4, sunColor: '#fff2d8', hemi: 1.15, ground: '#3c6a35', fog: '#a9cdee', lamps: 0, label: 'Sunny afternoon' },
   dusk: { top: '#2b2a66', low: '#ff9a5a', sun: 1.7, sunColor: '#ffb070', hemi: 0.95, ground: '#3a3a4a', fog: '#8a5a72', lamps: 0.75, label: 'Golden evening' },
   night: { top: '#04060f', low: '#1a2a4d', sun: 2.0, sunColor: '#e8f0ff', hemi: 0.85, ground: '#1e2c3c', fog: '#0c1428', lamps: 1, label: 'Under the lights' },
+  rain: { top: '#2a3340', low: '#6f7c8a', sun: 0.9, sunColor: '#cfd8e6', hemi: 1.0, ground: '#3a4650', fog: '#56626e', lamps: 0.9, label: 'Rain' },
   snow: { top: '#6c7a92', low: '#dfe6ee', sun: 1.3, sunColor: '#e6efff', hemi: 1.5, ground: '#8a96a8', fog: '#c6d0dd', lamps: 0.5, label: 'Snow game' },
 }
 
@@ -143,6 +144,42 @@ export function makeStadium(scene, renderer, level) {
   const snow = new THREE.Points(flakeGeo, keep(new THREE.PointsMaterial({ color: '#ffffff', size: 0.16, transparent: true, opacity: 0.85 })))
   snow.visible = false; snow.frustumCulled = false; group.add(snow)
 
+  // Rain: short streaks that fall fast around wherever the play is
+  const DROPS = level >= 2 ? 520 : 240, drops = new Float32Array(DROPS * 6)
+  for (let i = 0; i < DROPS; i++) { const x = (fr() - 0.5) * 60, y = fr() * 24, z = (fr() - 0.5) * 60; drops.set([x, y, z, x + 0.05, y - 0.8, z], i * 6) }
+  const dropGeo = keep(new THREE.BufferGeometry()); dropGeo.setAttribute('position', new THREE.BufferAttribute(drops, 3))
+  const rain = new THREE.LineSegments(dropGeo, keep(new THREE.LineBasicMaterial({ color: '#cfe0f2', transparent: true, opacity: 0.42 })))
+  rain.visible = false; rain.frustumCulled = false; group.add(rain)
+
+  // The big boards behind each end zone: the score, lit, so they glow at night
+  const boardC = canvas(512, 192), boardTex = texture(boardC)
+  const boardMat = keep(new THREE.MeshBasicMaterial({ map: boardTex, fog: false }))
+  for (const [z, turn] of [[-139, 0], [39, Math.PI]]) {
+    const b = mesh(new THREE.PlaneGeometry(34, 12.75), boardMat, 0, 23, z); b.rotation.y = turn
+    const frame = mesh(new THREE.BoxGeometry(36, 14.5, 1), steel, 0, 23, z + (turn ? 0.6 : -0.6))
+    frame.rotation.y = turn
+    for (const x of [-12, 12]) mesh(new THREE.CylinderGeometry(0.5, 0.6, 18, 6), steel, x, 8, z + (turn ? 0.8 : -0.8))
+  }
+  let boardKey = ''
+  function board(home, away, score, line) {
+    const key = home.id + away.id + score.join() + line
+    if (key === boardKey) return
+    boardKey = key
+    const g = boardC.getContext('2d')
+    g.fillStyle = '#070b14'; g.fillRect(0, 0, 512, 192)
+    g.textBaseline = 'middle'
+    ;[home, away].forEach((t, i) => {
+      const y = 44 + i * 62
+      g.fillStyle = t.color; g.fillRect(14, y - 25, 484, 52)
+      g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(398, y - 25, 100, 52)
+      g.font = '700 34px B612, sans-serif'; g.textAlign = 'left'
+      g.lineWidth = 5; g.strokeStyle = 'rgba(0,0,0,.6)'; g.strokeText(t.name.toUpperCase(), 28, y + 2); g.fillStyle = '#ffffff'; g.fillText(t.name.toUpperCase(), 28, y + 2)
+      g.font = '700 44px B612, sans-serif'; g.textAlign = 'center'; g.strokeText(String(score[i]), 448, y + 3); g.fillText(String(score[i]), 448, y + 3)
+    })
+    g.font = '700 26px B612, sans-serif'; g.fillStyle = '#ffd45c'; g.textAlign = 'center'; g.fillText(line, 256, 164)
+    boardTex.needsUpdate = true
+  }
+
   const hemi = new THREE.HemisphereLight('#ffffff', '#335533', 1); group.add(hemi)
   const sun = new THREE.DirectionalLight('#ffffff', 2); sun.position.set(24, 40, 18); group.add(sun, sun.target)
   const rim = new THREE.DirectionalLight('#9ec4ff', 0.9); rim.position.set(-30, 18, -40); group.add(rim)
@@ -171,10 +208,14 @@ export function makeStadium(scene, renderer, level) {
     for (let i = 0; i < 44; i++) heads.setColorAt(i, new THREE.Color(i < 22 ? home.helmet : '#c9ced6'))
     heads.instanceColor.needsUpdate = true
     snow.visible = weather === 'snow'
+    rain.visible = weather === 'rain'
+    field.material.roughness = weather === 'rain' ? 0.5 : 0.95 // wet turf catches the lamps
+    for (const c of crowds) if (weather === 'rain') c.material.color.set('#9aa2b4')
+    boardKey = ''
   }
 
   return {
-    setup,
+    setup, board,
     lines(los, first) {
       losLine.visible = los != null; firstLine.visible = first != null && first < 100
       if (los != null) losLine.position.z = -los
@@ -188,6 +229,12 @@ export function makeStadium(scene, renderer, level) {
         for (let i = 0; i < a.length; i += 3) { a[i + 1] -= dt * (2.2 + (i % 7) * 0.2); a[i] += Math.sin(time + i) * dt * 0.4; if (a[i + 1] < 0) a[i + 1] += 26 }
         flakeGeo.attributes.position.needsUpdate = true
         snow.position.z = focusZ
+      }
+      if (rain.visible) {
+        const a = dropGeo.attributes.position.array, fall = dt * 20
+        for (let i = 0; i < a.length; i += 6) { a[i + 1] -= fall; a[i + 4] -= fall; if (a[i + 4] < 0) { a[i + 1] += 24; a[i + 4] += 24 } }
+        dropGeo.attributes.position.needsUpdate = true
+        rain.position.z = focusZ
       }
     },
     dispose() { for (const t of things) t.dispose && t.dispose(); gold.dispose(); orange.dispose(); steel.dispose() },

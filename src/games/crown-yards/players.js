@@ -11,7 +11,7 @@ const NUMBERS = [[12, 28, 61, 66, 73, 70, 78, 81, 88, 14, 85], [97, 92, 99, 90, 
 const lum = c => { const k = new THREE.Color(c); return k.r * 0.3 + k.g * 0.6 + k.b * 0.1 }
 
 export function makeSquads(scene, level) {
-  const n = 22, meshes = {}, group = new THREE.Group()
+  const n = 25, meshes = {}, group = new THREE.Group() // 22 players and three officials
   scene.add(group)
   const geo = {
     hips: new THREE.CylinderGeometry(0.25, 0.22, 0.32, 10), chest: new THREE.CylinderGeometry(0.34, 0.25, 0.62, 10),
@@ -61,7 +61,11 @@ export function makeSquads(scene, level) {
     const key = offense.id + defense.id + offHome
     if (key === dressed) return
     dressed = key
-    for (let i = 0; i < n; i++) {
+    for (let i = 22; i < n; i++) { // officials: white shirts, black sleeves and trousers, white caps
+      paint('chest', i, '#f4f4f1'); paint('pads', i, '#16181d'); paint('hips', i, '#16181d'); paint('helmet', i, '#f4f4f1'); paint('stripe', i, '#16181d'); paint('mask', i, '#f4f4f1'); paint('neck', i, SKINS[i % SKINS.length])
+      for (const k of [i * 2, i * 2 + 1]) { paint('upper', k, '#16181d'); paint('fore', k, '#f4f4f1'); paint('hand', k, SKINS[i % SKINS.length]); paint('thigh', k, '#16181d'); paint('shin', k, '#f4f4f1'); paint('shoe', k, '#101114') }
+    }
+    for (let i = 0; i < 22; i++) {
       const side = i < 11 ? 0 : 1, team = side ? defense : offense, home = side ? !offHome : offHome
       const jersey = home ? (lum(team.color) > 0.55 ? team.trim : team.color) : '#eef0f3'
       const accent = home ? (lum(team.color) > 0.55 ? team.color : team.trim) : team.color
@@ -69,7 +73,8 @@ export function makeSquads(scene, level) {
       const tone = SKINS[(i * 7 + 3 + team.id.charCodeAt(0)) % SKINS.length]
       paint('chest', i, jersey); paint('pads', i, jersey); paint('hips', i, pants); paint('helmet', i, team.helmet); paint('stripe', i, lum(team.helmet) > 0.5 ? team.color : team.trim)
       paint('mask', i, '#c9ced6'); paint('neck', i, tone)
-      for (const k of [i * 2, i * 2 + 1]) { paint('upper', k, jersey); paint('fore', k, tone); paint('hand', k, tone); paint('thigh', k, pants); paint('shin', k, accent); paint('shoe', k, '#1c1e24') }
+      const skillful = side ? i % 11 >= 7 : [1, 7, 8, 9, 10].includes(i) // backs and receivers wear gloves and light boots
+      for (const k of [i * 2, i * 2 + 1]) { paint('upper', k, jersey); paint('fore', k, tone); paint('hand', k, skillful ? accent : tone); paint('thigh', k, pants); paint('shin', k, accent); paint('shoe', k, skillful ? '#e9ebef' : '#1c1e24') }
       const p = plates[i], g = p.c.getContext('2d')
       g.clearRect(0, 0, 64, 64)
       g.font = '700 44px B612, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'
@@ -87,8 +92,8 @@ export function makeSquads(scene, level) {
   /** players from the sim; alpha interpolates; extra: { live, ballTo, cheer } */
   function pose(players, alpha, time, extra) {
     for (let i = 0; i < n; i++) {
-      const p = players && players[i]
-      if (!p) {
+      const p = i < 22 ? players && players[i] : extra.refs && extra.refs[i - 22]
+      if (!p || p.gone) {
         for (const k in meshes) { const two = meshes[k].count === n * 2; set(k, two ? i * 2 : i, hide); if (two) set(k, i * 2 + 1, hide) }
         shadows.setMatrixAt(i, hide); plates[i].mesh.visible = false
         continue
@@ -118,6 +123,7 @@ export function makeSquads(scene, level) {
       if (p.state === 'down') { flat = Math.min(1, 0.4 + p.t / 0.2) * 1.55; armL = -2.2; armR = -0.6; hipL = -0.3; hipR = 0.3; kneeL = 0.9; kneeR = 0.3 }
       if (p.state === 'stumble') { lean = 0.8; armL = -1.8; armR = 0.6; lift -= 0.2; kneeL = 1.2 }
       if (p.holds) { armR = -0.5; elR = -1.9 } // tuck the ball
+      if (p.signal) { armL = armR = -3.1; elL = elR = 0; spread = 0.12; lean = 0 } // touchdown: both arms straight up
       if (extra.cheer === p.team && p.state !== 'down') { armL = armR = -3.0 + Math.sin(time * 9 + i) * 0.25; elL = elR = -0.2; lift += Math.max(0, Math.sin(time * 8 + i * 2)) * 0.22; spread = 0.45; lean = 0 }
       // ease between poses so a change of state never snaps
       const want = [lean, lift, hipL, hipR, kneeL, kneeR, armL, armR, elL, elR, spread, flat, roll]
@@ -151,9 +157,8 @@ export function makeSquads(scene, level) {
         set('shoe', i * 2 + side, at(part, limb, 0, -0.47, 0.07))
       }
       const plate = plates[i].mesh
-      plate.visible = true
-      at(plate.matrix, body, 0, 0.5, -0.325, 0.06, Math.PI, 0)
-      plate.matrixWorldNeedsUpdate = true
+      plate.visible = i < 22
+      if (i < 22) { at(plate.matrix, body, 0, 0.5, -0.325, 0.06, Math.PI, 0); plate.matrixWorldNeedsUpdate = true }
       shadows.setMatrixAt(i, part.makeScale(big, 1, big + flat * 0.7).setPosition(x, 0.02, -y))
     }
     for (const k in meshes) meshes[k].instanceMatrix.needsUpdate = true

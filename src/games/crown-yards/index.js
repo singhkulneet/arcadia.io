@@ -2,7 +2,8 @@
 import * as THREE from 'three'
 import { createRenderer, applyView } from '../../core/gfx.js'
 import { h } from '../../shell/dom.js'
-import { teamOf, TEAMS, PLAYS, DEFENSES, LETTERS, TARGETS, roster } from './data.js'
+import { teamOf, TEAMS, PLAYS, DEFENSES, LETTERS, TARGETS, HALF_W, roster } from './data.js'
+import { makeFootball, makeFx, makeTape } from './fx.js'
 import { callOf } from './calls.js'
 import { Play, SKILL } from './sim.js'
 import * as R from './rules.js'
@@ -25,6 +26,7 @@ const controls = {
     pre: { touches: true, actions: { snap: { keys: ['Space', 'Enter'], pad: ['A'], label: 'Snap' }, again: { keys: ['KeyR', 'Backspace'], pad: ['B'], label: 'Change play' } }, touch: { right: [{ action: 'snap', label: 'Snap', size: 'l' }, { action: 'again', label: 'Plays' }] } },
     preD: { actions: { change: { keys: ['KeyQ', 'Tab'], pad: ['Y', 'LB'], label: 'Change defender' } }, touch: { right: [{ action: 'change', label: 'Swap', size: 'l' }] } },
     wait: {}, // nothing to press: a kick in the air, or the whistle has gone
+    replay: { touches: true, actions: { skip: { keys: ['Space', 'Enter', 'KeyR'], pad: ['A', 'B'], label: 'Skip the replay' } }, touch: { right: [{ action: 'skip', label: 'Skip', size: 'l' }] } },
     pass: { touches: true, axes: move, actions: { ...throws, away: { keys: ['KeyT', 'Space'], pad: ['LB'], label: 'Throw it away' } },
       touch: { left: stick, right: [...LETTERS.map((l, i) => ({ action: 't' + i, label: l, size: 's' })), { action: 'away', label: 'Toss', size: 's' }] } },
     run: { axes: move, actions: { sprint: { ...sprint, pad: ['RT', 'A'] }, juke: { keys: ['Space', 'KeyJ'], pad: ['X'], label: 'Juke' }, arm: { keys: ['KeyE', 'KeyL'], pad: ['Y', 'LB'], label: 'Stiff arm' }, dive: { keys: ['KeyK'], pad: ['B'], label: 'Dive' } },
@@ -67,9 +69,36 @@ export default {
     const tags = LETTERS.map(l => h('div.cy-tag', { hidden: true }, l))
     ctx.ui.append(style, ...tags, ...hud.els)
 
-    const football = new THREE.Mesh(new THREE.SphereGeometry(0.17, 12, 8), new THREE.MeshStandardMaterial({ color: '#8a4a22', roughness: 0.5, emissive: '#2a1204' }))
-    football.scale.set(0.85, 0.85, 1.5)
+    const ball3 = makeFootball(), football = ball3.mesh
     scene.add(football)
+    const fx = makeFx(scene, ctx.quality.level)
+    const tape = makeTape(6)
+    const badge = h('div.cy-replay', { hidden: true }, 'Replay')
+    ctx.ui.append(badge)
+    // Three officials: one on each sideline and one behind the offense. They are scenery and never touch the play.
+    const refs = [0, 1, 2].map(i => ({ x: i === 0 ? -28 : i === 1 ? 28 : -5, y: 40, px: 0, py: 40, vx: 0, vy: 0, face: 0, state: 'run', t: 0, phase: i * 2, role: 'REF', team: 2, i: 22 + i, signal: false }))
+    function moveRefs(dt) {
+      if (!play) return
+      // Kept ahead of the ball as the camera sees it, so they are in the picture: two on the sidelines, one deep in the middle.
+      const b = play.ball, d = play.o.user === 'def' ? -1 : 1, lim = y => Math.max(-8, Math.min(108, y))
+      const deep = d > 0 ? Math.max(play.los + 24, b.y + 15) : Math.min(play.los - 16, b.y - 15)
+      const spots = [[-HALF_W - 1.6, lim(b.y + 9 * d)], [HALF_W + 1.6, lim(b.y + 14 * d)], [-5, lim(deep)]]
+      refs.forEach((q, i) => {
+        q.px = q.x; q.py = q.y
+        let wx = (spots[i][0] - q.x) * 3, wy = (spots[i][1] - q.y) * 3
+        const w = Math.hypot(wx, wy)
+        if (w > 6.5) { wx *= 6.5 / w; wy *= 6.5 / w }
+        if (w < 0.4) wx = wy = 0
+        q.vx += (wx - q.vx) * Math.min(1, dt * 6); q.vy += (wy - q.vy) * Math.min(1, dt * 6)
+        q.x += q.vx * dt; q.y += q.vy * dt
+        const sp = Math.hypot(q.vx, q.vy)
+        q.phase += sp * dt * 1.9
+        const want = sp > 1.5 ? Math.atan2(q.vx, q.vy) : Math.atan2(b.x - q.x, b.y - q.y)
+        q.face += Math.atan2(Math.sin(want - q.face), Math.cos(want - q.face)) * Math.min(1, dt * 8)
+        q.signal = signal
+      })
+    }
+    const holdsOf = q => play.ball.holder === q && q.state === 'run' && (q.i !== 0 || q.team !== 0 || play.thrown)
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.62, 0.82, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffd45c', transparent: true, opacity: 0.95, depthWrite: false }))
     const target = new THREE.Mesh(ring.geometry, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.7, depthWrite: false }))
     const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.5, 2.4, 4).rotateX(-Math.PI / 2).translate(0, 0, -3), new THREE.MeshBasicMaterial({ color: '#ffd45c' }))
@@ -83,6 +112,7 @@ export default {
     let hinting = false
     let match = null, play = null, offCall = null, defCall = null, lastOff = PLAYS[2], flip = false
     let held = null, kick = null, flight = null, meter = null, cheer = null, twoPoint = false, weather = 'day', shake = 0
+    let replay = null, replayDue = false, signal = false
     const eye = new THREE.Vector3(0, 9, 14), look = new THREE.Vector3(0, 0, -20), want = new THREE.Vector3(), wantLook = new THREE.Vector3()
     const proj = new THREE.Vector3()
 
@@ -104,6 +134,7 @@ export default {
     // ---- menus
     function dressIdle(a, b) {
       weather = 'dusk'
+      fx.ground(false); fx.stop()
       stadium.setup(teamOf(a), weather)
       squads.dress(teamOf(a), teamOf(b), true)
       play = new Play({ los: 50, off: PLAYS[3], def: { id: 'cover', rush: 0, man: false, deep: 2 }, user: null, offTeam: teamOf(a), defTeam: teamOf(b) })
@@ -187,10 +218,11 @@ export default {
       close()
       ctx.audio.song(null)
       if (!m.weather) {
-        m.weather = !m.season ? ['day', 'dusk', 'night', 'snow'][Math.floor(Math.random() * 4)] : m.playoff ? 'night' : ['day', 'day', 'dusk', 'night', 'day', 'dusk', 'snow'][data.season.week % 7]
-        m.wind = Math.round((Math.random() * 2 - 1) * (m.weather === 'snow' ? 14 : 8))
+        m.weather = !m.season ? ['day', 'dusk', 'night', 'snow', 'rain', 'day'][Math.floor(Math.random() * 6)] : m.playoff ? 'night' : ['day', 'day', 'dusk', 'night', 'rain', 'dusk', 'snow'][data.season.week % 7]
+        m.wind = Math.round((Math.random() * 2 - 1) * (m.weather === 'snow' ? 14 : m.weather === 'rain' ? 12 : 8))
       }
       weather = m.weather
+      fx.ground(weather === 'snow'); fx.stop()
       stadium.setup(teamOf(m.teams[0]), weather)
       hud.banner(`${teamOf(m.teams[1]).name} at ${teamOf(m.teams[0]).name}`, m.season && data.season ? `${S.weekName(data.season).replace(/^./, c => c.toUpperCase())}, ${SKY_WORDS[weather] || 'kickoff'}. ${windText(m.wind)}` : `${windText(m.wind)}, ${SKY_WORDS[weather] || 'kickoff'}`)
       play = null
@@ -201,7 +233,7 @@ export default {
 
     /** Decides what happens next after anything that stops play. */
     function next() {
-      hud.banner(''); hud.hint(''); cheer = null; twoPoint = false
+      hud.banner(''); hud.hint(''); cheer = null; twoPoint = false; signal = false; replayDue = false
       for (const t of tags) t.hidden = true
       if (match.clock <= 0 && match.phase !== 'try') {
         const what = R.endQuarter(match)
@@ -281,6 +313,7 @@ export default {
     function snap() {
       state = 'live'
       held = null
+      tape.clear()
       play.snap()
       sound.snap()
       const passing = play.user === 'off' && offCall.type === 'pass'
@@ -371,6 +404,7 @@ export default {
       play = new Play({ kind: 'return', los: Math.max(1, to.land), from: to.from, hang: to.hang, x: to.x, user: receiving === 0 ? 'off' : 'def', level: ctx.difficulty.level, skill, offTeam: offense, defTeam: defense, grip: GRIP[weather] })
       stadium.lines(null, null)
       state = 'live'; held = null
+      tape.clear()
       ctx.setControls(receiving === 0 ? 'run' : 'defend')
       hud.hint(receiving === 0 ? 'Field it and run it back.' : 'Cover the return.')
       snapCamera()
@@ -427,8 +461,12 @@ export default {
       else if (out.kind === 'first') excite = good ? 0.75 : 0.35
       else if (r.sack) excite = p.o.user === 'def' ? 0.9 : 0.2
       else excite = Math.max(excite, 0.2)
-      const sub = twoPoint ? '' : callOf(r, out, p.o.off, names[0], names[1], Math.floor(time * 7), p.kind === 'return')
+      let sub = twoPoint ? '' : callOf(r, out, p.o.off, names[0], names[1], Math.floor(time * 7), p.kind === 'return')
+      if (out.kind === 'td' && !twoPoint && p.kind !== 'return' && !r.intercepted && match.drive && match.drive.plays > 1) sub += `. Drive: ${match.drive.plays} plays, ${match.drive.yards} yards`
       hud.banner(out.text, sub)
+      signal = out.kind === 'td' || out.kind === 'safety'
+      // The person's best moments are shown again: scores, takeaways and long gains.
+      replayDue = good && tape.length > 80 && (out.kind === 'td' || out.kind === 'turnover' && !!r.intercepted || out.kind === 'first' && (out.yards || 0) >= 30)
       timer = out.kind === 'td' ? 3 : 1.9
       twoPoint = false
     }
@@ -453,6 +491,7 @@ export default {
       data.match = null
       save()
       sound.horn(); ctx.audio.play(mine > theirs ? 'win' : 'lose'); excite = mine > theirs ? 1 : 0.2
+      if (mine > theirs) { const t = teamOf(m.teams[0]); fx.confetti([t.color, t.trim, '#ffd45c', '#ffffff'], 0, 50) }
       hud.banner('')
       show(S.finalScreen({
         match: m, note, lines: [...extra, ...(m.box ? [...R.leaders(m.box[0], squads2[0]), ...R.leaders(m.box[1], squads2[1], false).slice(0, 1)] : [])],
@@ -514,13 +553,14 @@ export default {
         else if (ev.type === 'throw') sound.throw()
         else if (ev.type === 'catch') { sound.catch(); excite = Math.max(excite, ev.kick ? 0.4 : ev.yards > 15 ? 0.8 : 0.45) }
         else if (ev.type === 'interception') { sound.catch(); excite = 1; hud.banner('Picked off!') }
-        else if (ev.type === 'tackle') sound.thud(false)
+        else if (ev.type === 'tackle') { sound.thud(false); fx.burst(ev.x, ev.y, 10, 2.6) }
         else if (ev.type === 'swat') { sound.catch(); excite = Math.max(excite, p.user === 'def' ? 0.7 : 0.3) }
-        else if (ev.type === 'bighit') { sound.thud(true); ctx.input.rumble(0.8, 120); shake = 0.35 }
+        else if (ev.type === 'bighit') { sound.thud(true); ctx.input.rumble(0.8, 120); shake = 0.35; fx.burst(ev.x, ev.y, 24, 4.2); excite = Math.max(excite, 0.7) }
         else if (ev.type === 'broken') { excite = Math.max(excite, 0.6); sound.snap() }
-        else if (ev.type === 'juke' || ev.type === 'dive') ctx.audio.play('whoosh', { volume: 0.4, rate: 1.6 })
+        else if (ev.type === 'juke' || ev.type === 'dive') { ctx.audio.play('whoosh', { volume: 0.4, rate: 1.6 }); const c = p.ball.holder || p.control; if (c) fx.burst(c.x, c.y, 6, 2) }
         else if (ev.type === 'whistle') return whistle(ev.result)
       }
+      tape.record(p, holdsOf)
       use(liveControls(p))
       if (p.thrown && hinting) { hinting = false; hud.hint('') }
     }
@@ -552,6 +592,20 @@ export default {
       ctx.ui.parentElement.querySelectorAll('.tbtn').forEach((el, i) => { if (names[i] && el.textContent !== names[i]) el.textContent = names[i] })
     }
 
+    // ---- the replay: the end of the play again, at half speed, from low down beside it
+    function startReplay() {
+      const from = Math.max(0, tape.length - 60 * 3.4)
+      replay = { k: from, from, end: tape.length - 1.01, side: Math.random() < 0.5 ? -1 : 1 }
+      state = 'replay'; replayDue = false
+      hud.banner(''); badge.hidden = false
+      ctx.setControls('replay')
+      snapCamera()
+    }
+    function replayTick() {
+      replay.k += 0.5
+      if (replay.k >= replay.end || ctx.input.pressed('skip') || ctx.input.touches.some(t => t.fresh)) { replay = null; badge.hidden = true; state = 'pause'; timer = 0; ctx.setControls('wait') }
+    }
+
     function screenOf(p, height) {
       proj.set(p.x, height, -p.y).project(camera)
       return { x: (proj.x + 1) / 2 * view.w, y: (1 - proj.y) / 2 * view.h, behind: proj.z > 1 }
@@ -561,6 +615,12 @@ export default {
     function aimCamera() {
       const wide = view.w / view.h
       const back = wide < 1.5 ? 1.18 : 1
+      if (state === 'replay') {
+        const fb = tape.at(replay.k).ball, bx = fb.px + (fb.x - fb.px) * 0.5, by = fb.py + (fb.y - fb.py) * 0.5
+        const a = replay.side * (0.9 + (replay.k - replay.from) * 0.003)
+        want.set(bx + Math.sin(a) * 9.5, 2.3, -(by - Math.cos(a) * 9.5)); wantLook.set(bx, 1.2, -by)
+        return
+      }
       if (!match || state === 'over') {
         const a = time * 0.05
         want.set(Math.sin(a) * 30, 14, -50 + Math.cos(a) * 30); wantLook.set(0, 0, -52)
@@ -603,6 +663,7 @@ export default {
         excite = Math.max(0, excite - dt * 0.28)
         shake = Math.max(0, shake - dt)
         if (match && state !== 'over') sound.crowd(excite)
+        moveRefs(dt)
         if (state === 'presnap') {
           play.step(dt)
           if (play.user === 'off') {
@@ -617,31 +678,45 @@ export default {
         else if (state === 'whistle') {
           if (!play.ball.flight || play.after < 1.5) play.step(dt)
           play.events.length = 0
+          if (play.after < 0.9) tape.record(play, holdsOf)
           timer -= dt
-          if (timer <= 0) next()
-        } else if (state === 'kick') { play.step(dt); kickTick(dt) }
+          if (timer <= 0) replayDue ? startReplay() : next()
+        } else if (state === 'replay') replayTick()
+        else if (state === 'kick') { play.step(dt); kickTick(dt) }
         else if (state === 'flight') { play.step(dt); flightTick(dt) }
         else if (state === 'pause') { timer -= dt; if (timer <= 0) next() }
       },
       render(alpha, frameDt) {
         const dt = frameDt || 1 / 60
         aimCamera()
-        const k = 1 - Math.exp(-dt * (state === 'live' ? 4.5 : 3))
+        const k = 1 - Math.exp(-dt * (state === 'replay' ? 9 : state === 'live' ? 4.5 : 3))
         eye.lerp(want, k); look.lerp(wantLook, k)
         camera.position.copy(eye)
         if (shake > 0 && !ctx.settings.reducedMotion) camera.position.x += Math.sin(time * 70) * shake * 0.5
         camera.lookAt(look)
         camera.updateMatrixWorld()
-        const p = play
+        const p = state === 'replay' ? null : play
+        if (state === 'replay') {
+          const fr = tape.at(replay.k), b = fr.ball, a = fr.alpha
+          squads.pose(fr.players, a, time, { ballTo: -1, cheer: null })
+          football.visible = true
+          football.position.set(b.px + (b.x - b.px) * a, b.pz + (b.z - b.pz) * a, -(b.py + (b.y - b.py) * a))
+          if (b.air === 1) ball3.spiral(b.x - b.px, b.z - b.pz, -(b.y - b.py), replay.k * 0.9); else if (b.air) ball3.tumble(replay.k * 0.3); else ball3.rest()
+          ring.visible = target.visible = false
+          for (const el of tags) el.hidden = true
+        }
         if (p) {
           for (const q of p.players) q.holds = p.ball.holder === q && q.state === 'run' && (state === 'live' || state === 'whistle') && (q.i !== 0 || q.team !== 0 || p.thrown)
           const f = p.ball.flight
-          squads.pose(p.players, p.live ? alpha : 1, time, { ballTo: f && !f.kick && f.to >= 0 && f.t > f.T - 0.45 ? f.to : -1, cheer })
+          squads.pose(p.players, p.live ? alpha : 1, time, { ballTo: f && !f.kick && f.to >= 0 && f.t > f.T - 0.45 ? f.to : -1, cheer, refs: match ? refs : null })
           const b = p.ball
           football.visible = !flight
           if (p.live) football.position.set(b.px + (b.x - b.px) * alpha, b.pz + (b.z - b.pz) * alpha || b.z, -(b.py + (b.y - b.py) * alpha))
           else football.position.set(state === 'kick' ? 0 : p.players[2].x, 0.2, -(state === 'kick' ? kick.ball - (kick.kind === 'punt' ? 11 : 6) : p.los))
-          football.rotation.set(f ? time * 14 : 0, f ? Math.atan2(f.tx - f.sx, -(f.ty - f.sy)) : 0, 0)
+          // A pass spirals nose first, a kick or a loose ball tumbles, a carried ball points the way the runner faces.
+          if (f && !f.kick) ball3.spiral(b.x - b.px, b.z - b.pz, -(b.y - b.py), time * 26)
+          else if (f || b.loose) ball3.tumble(time * (f ? 14 : 9), b.loose ? 0.6 : 0)
+          else ball3.rest(b.holder ? -b.holder.face : Math.PI / 2)
           const c = p.control
           ring.visible = !!c && (state === 'live' || state === 'presnap') && !(state === 'presnap' && p.user === 'off')
           if (ring.visible) ring.position.set(c.px + (c.x - c.px) * alpha, 0.05, -(c.py + (c.y - c.py) * alpha))
@@ -663,12 +738,15 @@ export default {
           const t = Math.min(1, flight.t / flight.T)
           football.visible = true
           football.position.set(flight.from.x + (flight.to.x - flight.from.x) * t, 0.3 + (flight.z - 0.3) * t + Math.sin(t * Math.PI) * flight.h, -(flight.from.y + (flight.to.y - flight.from.y) * t))
-          football.rotation.set(time * 16, 0, 0)
+          ball3.tumble(time * 16)
         }
         arrow.visible = state === 'kick' && kick.team === 0
         if (arrow.visible) { arrow.position.set(0, 0.3, -(kick.ball - 6)); arrow.rotation.y = -kick.aim * 0.3 }
         relabel(); narrow()
         hud.update(state === 'over' || state === 'menu' ? null : match)
+        if (match) { const c = Math.ceil(match.clock); stadium.board(teamOf(match.teams[0]), teamOf(match.teams[1]), match.score, match.over ? 'FINAL' : `${match.q > 4 ? 'OT' : 'Q' + match.q}   ${Math.floor(c / 60)}:${String(c % 60).padStart(2, '0')}`) }
+        else stadium.board(teamOf(data.prefs.team), teamOf(data.prefs.rival), [0, 0], 'CROWN YARDS')
+        fx.update(dt, time, excite, ctx.settings.reducedMotion)
         stadium.update(dt, look.z, excite, time)
         renderer.render(scene, camera)
       },
@@ -685,7 +763,7 @@ export default {
         if (stage) stage.classList.remove('cy-pass')
         sound.destroy()
         squads.dispose(); stadium.dispose()
-        football.geometry.dispose(); football.material.dispose(); ring.geometry.dispose(); ring.material.dispose(); target.material.dispose(); arrow.geometry.dispose(); arrow.material.dispose()
+        ball3.dispose(); fx.dispose(); ring.geometry.dispose(); ring.material.dispose(); target.material.dispose(); arrow.geometry.dispose(); arrow.material.dispose()
         renderer.dispose()
       },
     }

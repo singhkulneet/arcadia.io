@@ -27,6 +27,9 @@ export const CSS = `
 .cy-bug > div { display: flex; align-items: center; gap: 6px; padding: 4px 10px; }
 .cy-bug i { width: 9px; height: 9px; border-radius: 50%; border: 1px solid #fff8; }
 .cy-bug strong { font-size: 17px; }
+.cy-bug u { text-decoration: none; color: #ffd45c; font-size: 11px; letter-spacing: 1px; margin-left: -2px; }
+.cy-replay { position: absolute; top: calc(var(--st) + 52px); left: calc(var(--sl) + 12px); background: #c8102e; color: #fff; font: 700 12px/1 B612, sans-serif; letter-spacing: .14em; text-transform: uppercase; padding: 6px 10px; border-radius: 6px; box-shadow: 0 2px 10px #0008; }
+.cy-replay[hidden] { display: none; }
 .cy-bug .has { background: #ffffff1f; box-shadow: inset 0 -2px #ffd45c; }
 .cy-bug .cy-time { flex-direction: column; gap: 0; line-height: 1.15; background: #ffd45c; color: #16130a; font-weight: 700; justify-content: center; }
 .cy-time em { font-style: normal; font-size: 11px; }
