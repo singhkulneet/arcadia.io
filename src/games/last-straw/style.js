@@ -49,6 +49,9 @@ export const CSS = `
 .ls .straws button.gone{opacity:.14;pointer-events:none}
 .ls .straws button.short{height:26%;opacity:1;box-shadow:0 0 26px #ff6f61}
 .ls .secret{font-size:clamp(46px,20vh,110px);font-weight:700;line-height:1;color:#ffc65c}
+.ls .grid{display:grid;gap:clamp(4px,1.4vh,10px);width:100%;max-width:460px}
+.ls .grid button{height:clamp(38px,12.5vh,76px);min-width:0;padding:0;font-size:clamp(17px,5.6vh,28px);font-weight:700}
+.ls .grid button.done{opacity:.18}
 .ls>.tagline{padding-right:52px}
 @media (orientation:portrait){
 .ls{font-size:16px}
@@ -59,6 +62,7 @@ export const CSS = `
 .ls .big{min-height:96px;font-size:26px}
 .ls .names{grid-template-columns:repeat(2,minmax(0,1fr))}
 .ls .pads button{height:96px;font-size:30px}
+.ls .grid button{height:clamp(44px,7.4vh,64px);font-size:24px}
 .ls .straws{height:240px;gap:5px}
 .ls .straws button{min-width:28px}
 .ls .secret{font-size:96px}

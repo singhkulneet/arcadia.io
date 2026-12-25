@@ -1,4 +1,4 @@
-// The eight mini-games. Two shapes:
+// The ten mini-games. Two shapes:
 //   turn(env, who)  every player has one go; env.score(value, words) ends it. `better` says which end wins.
 //   group(env)      everyone at once or passing the phone; env.lose([players], why) ends the round.
 // env gives the screen (env.layout), the canvas (returned draw), sound and the difficulty level 0..2.
@@ -268,4 +268,74 @@ const shortStraw = {
   },
 }
 
-export const MINIS = [shortFuse, deadStop, topItOff, quickSpark, glowCatch, echoPads, straightFace, shortStraw]
+const shuffled = a => { for (let i = a.length - 1; i > 0; i--) { const j = int(0, i); [a[i], a[j]] = [a[j], a[i]] } return a }
+/** A board of tiles for the two finding games, laid out to suit how many there are. */
+const board = (cells, cols) => h('div.grid', { style: `grid-template-columns:repeat(${cols},minmax(0,1fr))` }, cells)
+
+const countMeIn = {
+  id: 'count', name: 'Count Me In', kind: 'Sharp eyes', better: 'low',
+  how: 'Tap the numbers in order, from 1 upward, as fast as you can. A wrong tap costs a second.',
+  turn(env) {
+    const n = [9, 12, 16][env.level], order = shuffled(Array.from({ length: n }, (_, i) => i + 1))
+    let next = 1, t = 0, state = 'ready'
+    const time = h('h2', '0.0 s'), say = h('p.soft', `Find 1 to ${n}. The numbers show when you start.`)
+    const cells = order.map(v => env.plainTap(h('button', { disabled: true }, '?'), () => press(v)))
+    const btn = env.tapButton('Start', () => {
+      if (state !== 'ready') return
+      state = 'run'; btn.style.visibility = 'hidden'; env.sound('go', { volume: 0.5 })
+      cells.forEach((c, i) => { c.disabled = false; c.textContent = String(order[i]) })
+    })
+    function press(v) {
+      if (state !== 'run') return
+      if (v !== next) { t += 1; say.textContent = 'Wrong one: a second added.'; env.sound('error', { volume: 0.5 }); env.rumble(0.4, 60); return }
+      const c = cells[order.indexOf(v)]
+      c.classList.add('done'); c.disabled = true; next++
+      env.audio.synth({ type: 'triangle', from: 330 * 2 ** (v / 12), time: 0.09, volume: 0.2 })
+      if (next > n) { state = 'done'; env.sound('confirm'); env.score(+t.toFixed(2), `${t.toFixed(2)} s`) }
+    }
+    env.layout({ left: [time, say], mid: [board(cells, n === 9 ? 3 : 4)], right: [btn] })
+    return {
+      update(dt) {
+        if (state !== 'run') return
+        t += dt; time.textContent = t.toFixed(1) + ' s'
+        if (t >= 60) { state = 'done'; env.score(60, 'Ran out of time') }
+      },
+    }
+  },
+}
+
+const LOOKALIKES = [['O', 'Q'], ['E', 'F'], ['b', 'd'], ['p', 'q'], ['M', 'W'], ['6', '9'], ['C', 'G'], ['U', 'V'], ['S', '5'], ['Z', '2'], ['8', '3'], ['n', 'u']]
+const oddOneOut = {
+  id: 'odd', name: 'Odd One Out', kind: 'Sharp eyes', better: 'low',
+  how: 'One tile is not like the others. Find it three times over. A wrong tap costs a second.',
+  turn(env) {
+    const n = [12, 20, 30][env.level], cols = [4, 5, 6][env.level], pairs = shuffled(LOOKALIKES.slice()).slice(0, 3)
+    let round = 0, odd = -1, t = 0, state = 'ready'
+    const time = h('h2', '0.0 s'), say = h('p.soft', 'Three boards. Tap the odd tile in each.')
+    const cells = Array.from({ length: n }, (_, i) => env.plainTap(h('button', { disabled: true }, '?'), () => press(i)))
+    const deal = () => {
+      const [a, b] = Math.random() < 0.5 ? pairs[round] : pairs[round].slice().reverse()
+      odd = int(0, n - 1)
+      cells.forEach((c, i) => { c.disabled = false; c.textContent = i === odd ? b : a })
+      say.textContent = `Board ${round + 1} of 3`
+    }
+    const btn = env.tapButton('Start', () => { if (state !== 'ready') return; state = 'run'; btn.style.visibility = 'hidden'; env.sound('go', { volume: 0.5 }); deal() })
+    function press(i) {
+      if (state !== 'run') return
+      if (i !== odd) { t += 1; say.textContent = 'Not that one: a second added.'; env.sound('error', { volume: 0.5 }); env.rumble(0.4, 60); return }
+      env.sound('coin', { volume: 0.6 })
+      if (++round < 3) return deal()
+      state = 'done'; cells.forEach(c => { c.disabled = true }); env.sound('confirm'); env.score(+t.toFixed(2), `${t.toFixed(2)} s`)
+    }
+    env.layout({ left: [time, say], mid: [board(cells, cols)], right: [btn] })
+    return {
+      update(dt) {
+        if (state !== 'run') return
+        t += dt; time.textContent = t.toFixed(1) + ' s'
+        if (t >= 60) { state = 'done'; env.score(60, 'Ran out of time') }
+      },
+    }
+  },
+}
+
+export const MINIS = [shortFuse, deadStop, topItOff, quickSpark, glowCatch, echoPads, straightFace, shortStraw, countMeIn, oddOneOut]
