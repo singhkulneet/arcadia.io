@@ -69,6 +69,53 @@ export function buildCity() {
     return s
   }
 
+  // What makes a roof look used: gardens, skylights, pipe runs, solar panels and landing pads. Nothing here is solid,
+  // and it draws from its own dice, so the layout of the city (and everything placed on it) stays exactly as it was.
+  const deco = rng(90210)
+  function dress(b, x0, z0, x1, z1, y) {
+    const w = x1 - x0, d = z1 - z0, steel = [0.42, 0.44, 0.48], dark = [0.2, 0.21, 0.24]
+    const kind = deco()
+    if (y > 88 && w > 18 && d > 18) {                       // a landing pad on the tall ones
+      const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2
+      b.cylinder(cx, cz, 6.2, y, y + 0.1, [0.95, 0.75, 0.2], MAT.NEON, 20)
+      b.cylinder(cx, cz, 5.7, y, y + 0.14, [0.24, 0.25, 0.29], MAT.METAL, 20)
+      for (const [ax, az, bx, bz] of [[-1.6, -2.2, -1, 2.2], [1, -2.2, 1.6, 2.2], [-1, -0.3, 1, 0.3]]) b.box(cx + ax, y + 0.14, cz + az, cx + bx, y + 0.2, cz + bz, [0.92, 0.92, 0.88], MAT.CONCRETE, 0, [0.92, 0.92, 0.88], MAT.CONCRETE)
+      return
+    }
+    if (kind < 0.24) {                                      // a roof garden with planters
+      const gx0 = x0 + w * 0.08, gx1 = x0 + w * (0.45 + deco() * 0.3), gz0 = z0 + d * 0.1, gz1 = z0 + d * (0.5 + deco() * 0.35)
+      b.box(gx0, y, gz0, gx1, y + 0.22, gz1, [0.36, 0.3, 0.26], MAT.CONCRETE, 0, rgb(0x4f7d45), MAT.LEAF)
+      for (let k = 0; k < 5; k++) {
+        const tx = gx0 + 1 + deco() * Math.max(0.1, gx1 - gx0 - 2), tz = gz0 + 1 + deco() * Math.max(0.1, gz1 - gz0 - 2), r = 0.5 + deco() * 0.5
+        b.cylinder(tx, tz, r, y + 0.22, y + 0.5, rgb(deco() < 0.3 ? 0xd9833f : 0x3f7a4a), MAT.LEAF, 6, r * 1.3)
+      }
+    } else if (kind < 0.5) {                                // solar panels in rows
+      const rows = Math.min(4, Math.floor(d / 5)), cols = Math.min(5, Math.floor(w / 4.5))
+      for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
+        const px = x0 + 1.5 + i * 4.2, pz = z0 + 1.5 + j * 4.6
+        if (px + 3.4 > x1 || pz + 2 > z1) continue
+        b.box(px, y, pz, px + 3.4, y + 0.3, pz + 2, dark, MAT.METAL, 0, [0.1, 0.16, 0.34], MAT.METAL)
+        b.box(px + 0.1, y + 0.3, pz + 0.95, px + 3.3, y + 0.33, pz + 1.05, steel, MAT.METAL, 0, steel, MAT.METAL)
+      }
+    } else if (kind < 0.74) {                               // skylights, lit from below
+      const n = 2 + Math.floor(deco() * 3), along = w > d
+      for (let k = 0; k < n; k++) {
+        const u = (k + 0.5) / n, cx = along ? x0 + w * u : x0 + w * 0.5, cz = along ? z0 + d * 0.5 : z0 + d * u
+        const hw = along ? Math.min(2, w / n * 0.3) : Math.min(4, w * 0.25), hd = along ? Math.min(4, d * 0.25) : Math.min(2, d / n * 0.3)
+        b.box(cx - hw - 0.2, y, cz - hd - 0.2, cx + hw + 0.2, y + 0.4, cz + hd + 0.2, steel, MAT.METAL, 0, steel, MAT.METAL)
+        b.box(cx - hw, y + 0.4, cz - hd, cx + hw, y + 0.46, cz + hd, [0.75, 0.62, 0.38], MAT.NEON, 0, [0.75, 0.62, 0.38], MAT.NEON)
+      }
+    }
+    // pipe runs and vents along one edge, on most roofs
+    if (deco() < 0.7) {
+      const pz = z1 - 0.9 - deco() * 1.5
+      b.box(x0 + 0.5, y + 0.25, pz - 0.14, x1 - 0.5, y + 0.53, pz + 0.14, steel, MAT.METAL, 0, steel, MAT.METAL)
+      b.box(x0 + 0.5, y + 0.25, pz - 0.6, x1 - 2.5, y + 0.45, pz - 0.4, [0.55, 0.36, 0.26], MAT.METAL, 0, [0.55, 0.36, 0.26], MAT.METAL)
+      for (let px = x0 + 1; px < x1 - 1; px += 5) b.box(px - 0.1, y, pz - 0.7, px + 0.1, y + 0.25, pz + 0.2, dark, MAT.METAL)
+      for (let k = Math.floor(deco() * 3); k > 0; k--) { const vx = x0 + 1 + deco() * (w - 2); b.cylinder(vx, pz - 1.6, 0.38, y, y + 0.8, steel, MAT.METAL, 8, 0.25) }
+    }
+  }
+
   // A building tier: walls, parapet and whatever stands on the roof.
   function tier(b, x0, z0, x1, z1, y0, y1, style, col, seed, last) {
     const roofCol = [0.3, 0.29, 0.31]
@@ -115,6 +162,7 @@ export function buildCity() {
         for (const [zz, n, a, c2] of [[bz - 0.2, [0, 0, -1], bx + bw, bx], [bz + 0.2, [0, 0, 1], bx, bx + bw]])
           b.quad([a, y1 + 2.5, zz], [c2, y1 + 2.5, zz], [c2, y1 + 8, zz], [a, y1 + 8, zz], n, c, MAT.SIGN, Math.floor(rand() * 97), [[0, 0], [1, 0], [1, 1], [0, 1]])
       }
+      dress(b, x0 + 1.2, z0 + 1.2, x1 - 1.2, z1 - 1.2, y1)
     }
   }
 
