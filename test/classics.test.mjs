@@ -116,3 +116,35 @@ test('keystone: every excavation site starts with its relics buried, and the fir
   assert.equal(out.last.relics, 0); assert.equal(out.last.dug, 12)
   assert.deepEqual(errors, []); await page.close()
 })
+
+test('glowtail: heading for the dew is enough to wake the first garden on Fun', async () => {
+  const { page, errors } = await start('glowtail')
+  const out = await page.evaluate(() => {
+    const d = __shell.session.canvas.dev; d.bot(true)
+    for (let n = 0; n < 900 && d.get().playing; n++) __shell.step(30)
+    return d.get()
+  })
+  assert.equal(out.garden, 1); assert.equal(out.lit, 1); assert.ok(out.lives >= 1)
+  assert.deepEqual(errors, []); await page.close()
+})
+
+test('glowtail: a beetle costs a life when bumped, pays when boxed in, and an ember berry burns through thorn and beetle', async () => {
+  const { page, errors } = await start('glowtail')
+  const out = await page.evaluate(() => {
+    const d = __shell.session.canvas.dev, row = [[5, 5], [4, 5], [3, 5], [2, 5], [1, 5]]
+    d.begin(0)
+    const lives = d.get().lives
+    d.set(row, [], 'right', { beetles: [[7, 5]] }); __shell.step(30)
+    const bumped = d.get()
+    d.begin(0)
+    d.set([[9, 5], [9, 6], [10, 6], [11, 6], [11, 5], [11, 4], [10, 4], [10, 3]], [], 'up', { beetles: [[10, 5]] }); __shell.step(12)
+    const boxed = d.get()
+    d.begin(0)
+    d.set(row, [], 'right', { thorns: [[7, 5]], beetles: [[9, 5]], berry: ['ember', 6, 5] }); __shell.step(60)
+    return { lives, bumped, boxed, burnt: d.get() }
+  })
+  assert.equal(out.bumped.lives, out.lives - 1)
+  assert.equal(out.boxed.boxed, 1); assert.ok(out.boxed.score >= 300); assert.equal(out.boxed.lives, out.lives)
+  assert.equal(out.burnt.thorns, 0); assert.equal(out.burnt.beetles, 0); assert.equal(out.burnt.lives, out.lives); assert.ok(out.burnt.score >= 170)
+  assert.deepEqual(errors, []); await page.close()
+})
