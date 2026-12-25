@@ -91,3 +91,28 @@ test('shardfall: the warden on panel 6 can be struck and shattered', async () =>
   assert.ok(out.first && out.first.hp >= 5); assert.equal(out.warden, null); assert.equal(out.wardens, 1)
   assert.deepEqual(errors, []); await page.close()
 })
+
+test('keystone: a sloppy player gets past level 1 of the endless well on Fun', async () => {
+  const { page, errors } = await start('keystone')
+  const out = await page.evaluate(() => {
+    const d = __shell.session.canvas.dev; d.bot(0.3)
+    for (let n = 0; n < 2000 && d.get().playing && d.get().level < 1; n++) __shell.step(30)
+    return d.get()
+  })
+  assert.ok(out.level >= 1, 'never reached level 2'); assert.ok(out.playing)
+  assert.deepEqual(errors, []); await page.close()
+})
+
+test('keystone: every excavation site starts with its relics buried, and the first and the last can be dug out', async () => {
+  const { page, errors } = await start('keystone')
+  const out = await page.evaluate(() => {
+    const d = __shell.session.canvas.dev, sites = []
+    for (let s = 0; s < 12; s++) { d.begin(0, s); sites.push([d.get().relics, d.get().rubble]) }
+    const play = (s, sloppy) => { d.begin(0, s); d.bot(sloppy); for (let n = 0; n < 1500 && d.get().playing; n++) __shell.step(30); d.bot(-1); return d.get() }
+    return { sites, first: play(0, 0.3), last: play(11, 0.05) }
+  })
+  for (const [relics, rubble] of out.sites) { assert.ok(relics >= 2 && relics <= 5); assert.ok(rubble >= 15) }
+  assert.equal(out.first.relics, 0); assert.ok(out.first.stars[0] >= 1); assert.equal(out.first.menu, true)
+  assert.equal(out.last.relics, 0); assert.equal(out.last.dug, 12)
+  assert.deepEqual(errors, []); await page.close()
+})

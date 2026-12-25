@@ -6,7 +6,7 @@ export default {
   id: 'keystone',
   title: 'Keystone',
   kind: 'Falling stones',
-  text: 'Stack carved stones so five of a colour touch and crumble. Gold keystones bring down a whole row.',
+  text: 'Stack carved stones so five of a colour touch and crumble. Play the endless well, or dig relics out of twelve buried sites.',
   category: 'classic',
   players: { max: 1 },
   orientation: 'any',

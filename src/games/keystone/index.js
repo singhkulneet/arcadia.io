@@ -1,5 +1,7 @@
 // Keystone: drop carved stones into a well. Five or more of one colour touching crumble away.
 // Gold-ringed keystones also bring down their whole row. Pieces are dominoes and three-stone shapes.
+// Two ways to play: the endless well, and the excavation, twelve buried sites where the aim is to dig
+// relics out of the rubble. Rubble goes when stones crumble beside it.
 import { rng, roundRect, createStage, createFx, createHud, createMenus, gestures, bestWatch, glow, offscreen, bestLine, record, topScore } from '../arcade-kit/kit.js'
 
 const COLS = 8, ROWS = 13, C = 30, BW = COLS * C, BH = ROWS * C, GROUP = 5, RUBBLE = 9
@@ -14,6 +16,12 @@ const MODE = [
   { colors: 4, fall: 0.62, keyEvery: 9, winds: 1, goal: 34 },
   { colors: 5, fall: 0.48, keyEvery: 10, winds: 0, goal: 38 },
 ]
+const SITES = 12
+const FINDS = ['a brass oil lamp', 'a mosaic of a heron', 'a set of bone dice', 'a merchant’s scales', 'a blue glass bottle', 'a bronze mirror',
+  'a carved game board', 'a mason’s plumb line', 'a child’s clay horse', 'a silver hairpin', 'the arcade’s sundial', 'the founder’s keystone']
+/** What a site starts with: how deep the rubble lies and how many relics are in it. */
+const siteOf = n => ({ rows: Math.min(6, 3 + Math.floor(n / 3)), relics: Math.min(5, 2 + Math.floor(n / 3)) })
+const parOf = n => { const s = siteOf(n); return s.rows * 4 + s.relics * 3 }
 const SONG = { bpm: 96, bars: 4, tracks: [
   { wave: 'triangle', volume: 0.12, decay: 0.3, notes: 'E2 - B2 - E3 - B2 - C2 - G2 - C3 - G2 - D2 - A2 - D3 - A2 - B1 - F#2 - B2 - D#3 -' },
   { wave: 'square', volume: 0.025, decay: 0.25, filter: 2200, notes: 'B4 - - G4 - - E4 - C5 - - G4 - - E4 - D5 - - A4 - - F#4 - D#5 - - B4 - F#4 - -' },
@@ -21,8 +29,8 @@ const SONG = { bpm: 96, bars: 4, tracks: [
 
 export default {
   id: 'keystone', saveVersion: 1,
-  newSave: () => ({ level: 0, score: 0, diff: '', stones: 0, best: {} }),
-  describe: d => `Level ${d.level + 1}, best ${topScore(d)}`,
+  newSave: () => ({ level: 0, score: 0, diff: '', stones: 0, best: {}, dig: 0, digStars: [], relics: 0 }),
+  describe: d => `Level ${d.level + 1}, best ${topScore(d)}${d.dig ? `, ${d.dig} sites dug` : ''}`,
   controls: {
     sets: {
       play: {
@@ -44,6 +52,7 @@ export default {
     let grid = [], piece = null, nextPiece = null, level = 0, score = 0, stones = 0, winds = mode.winds
     let held = null, swapped = false, beaten = () => false
     let playing = false, fall = 0, lock = 0, resolve = null, pieces = 0, chain = 0, clock = 0, repeat = 0
+    let dig = -1, relics = 0, used = 0, bot = -1 // dig: the excavation site being played, or -1 in the endless well
 
     let L = WIDE
     const stage = createStage(ctx, view => (L = view.portrait ? TALL : WIDE), 0, { bottom: 8, paint: (g, view, st) => {
@@ -83,6 +92,13 @@ export default {
     }
     function stone(g, x, y, s, scale = 1) {
       g.drawImage(block(s.c), x + C * (1 - scale) / 2, y + C * (1 - scale) / 2, C * scale, C * scale)
+      if (s.relic) { // a find, still held in the rubble
+        const cx = x + C / 2, cy = y + C / 2
+        glow(g, cx, cy, 24, '#7fe9ff', 0.5 + 0.25 * Math.sin(clock * 4 + x))
+        g.fillStyle = '#eaffff'; g.beginPath(); g.moveTo(cx, cy - 9); g.lineTo(cx + 8, cy); g.lineTo(cx, cy + 9); g.lineTo(cx - 8, cy); g.fill()
+        g.fillStyle = '#39c4e6'; g.beginPath(); g.moveTo(cx, cy - 9); g.lineTo(cx + 8, cy); g.lineTo(cx, cy + 2); g.lineTo(cx - 8, cy); g.fill()
+        g.strokeStyle = '#0b3d52'; g.lineWidth = 1; g.beginPath(); g.moveTo(cx, cy - 9); g.lineTo(cx + 8, cy); g.lineTo(cx, cy + 9); g.lineTo(cx - 8, cy); g.closePath(); g.stroke()
+      }
       if (!s.key) return
       glow(g, x + C / 2, y + C / 2, 26, '#ffd76a', 0.45 + 0.2 * Math.sin(clock * 5))
       g.strokeStyle = '#ffe08a'; g.lineWidth = 3; g.beginPath(); g.moveTo(x + 8, y + 6); g.lineTo(x + C - 8, y + 6); g.lineTo(x + C - 11, y + C - 6); g.lineTo(x + 11, y + C - 6); g.closePath(); g.stroke()
@@ -91,7 +107,8 @@ export default {
     function makePiece() {
       pieces++
       const shape = SHAPES[Math.floor(Math.random() * SHAPES.length)]
-      const a = Math.floor(Math.random() * mode.colors), b = Math.random() < 0.55 ? a : Math.floor(Math.random() * mode.colors)
+      const n = dig >= 0 ? Math.max(3, mode.colors - 1) : mode.colors // a dig is cramped, so it plays with one colour fewer
+      const a = Math.floor(Math.random() * n), b = Math.random() < 0.55 ? a : Math.floor(Math.random() * n)
       const cells = shape.map(([x, y], i) => ({ x, y, c: i === shape.length - 1 ? b : a }))
       if (pieces % mode.keyEvery === 0) cells[Math.floor(Math.random() * cells.length)].key = true
       return { cells, x: 3, y: 0 }
@@ -130,7 +147,9 @@ export default {
         if (y >= 0) grid[y][piece.x + c.x] = { c: c.c, key: c.key, off: 0 }
       }
       const above = piece.cells.some(c => piece.y + c.y < 0)
-      piece = null; chain = 0; ctx.audio.play('land', { volume: 0.8 })
+      piece = null; chain = 0; used++; ctx.audio.play('land', { volume: 0.8 })
+      const top = grid.findIndex(r => r.some(Boolean))
+      ctx.audio.intensity(top < 0 ? 0 : Math.min(1, (ROWS - top) / (ROWS - 3))) // the music opens up as the well fills
       if (above) return full()
       resolve = { phase: 'fall', t: 0 }
     }
@@ -180,6 +199,10 @@ export default {
       for (const k of cells) {
         const x = k % COLS, y = (k / COLS) | 0, s = grid[y][x]
         fx.burst((x + 0.5) * C, (y + 0.5) * C, s.c === RUBBLE ? '#a89f96' : COLORS[s.c], 9)
+        if (s.relic) {
+          relics--; score += 200; data.relics = (data.relics || 0) + 1
+          fx.burst((x + 0.5) * C, (y + 0.5) * C, '#7fe9ff', 22, { speed: 190, grav: 40 }); fx.word((x + 0.5) * C, (y - 0.4) * C, relics ? 'Relic! +200' : 'The last relic!', '#9ff2ff', 18); ctx.audio.play('coin')
+        }
         grid[y][x] = null; sx += x; sy += y
       }
       fx.word((sx / cells.length + 0.5) * C, (sy / cells.length) * C, (chain > 1 ? `Chain ×${chain}  ` : '') + '+' + pts, chain > 1 ? '#ffe27a' : '#ffffff', 14 + chain * 3)
@@ -202,10 +225,29 @@ export default {
         resolve = { phase: 'fall', t: 0 }
         return
       }
-      playing = false; const best = record(data, ctx, score); data.score = 0; ctx.save.commit(); ctx.audio.play('lose')
+      playing = false; ctx.audio.play('lose'); ctx.audio.intensity(0)
+      if (dig >= 0) {
+        const site = dig
+        return menus.show({ title: 'The dig caved in', stats: `${relics} ${relics === 1 ? 'relic' : 'relics'} still buried at site ${site + 1}`, buttons: [
+          { label: `Dig site ${site + 1} again`, primary: true, run: () => begin(0, 0, site) }, { label: 'Back to camp', run: home }] })
+      }
+      const best = record(data, ctx, score); data.score = 0; ctx.save.commit()
       const at = level
       menus.show({ title: best ? 'New best!' : 'The well is full', stats: `${score} points on level ${at + 1}`, buttons: [
         { label: `Retry level ${at + 1}`, primary: true, run: () => begin(at, 0) }, { label: 'Start over', run: () => begin(0, 0) }] })
+    }
+    function siteDone() {
+      playing = false; piece = null; resolve = null
+      const site = dig, par = parOf(site), stars = used <= par ? 3 : used <= par * 1.5 ? 2 : 1
+      data.dig = Math.max(data.dig || 0, site + 1)
+      data.digStars = data.digStars || []; data.digStars[site] = Math.max(data.digStars[site] || 0, stars)
+      for (let i = 0; i < site; i++) data.digStars[i] = data.digStars[i] || 0 // no holes in the list
+      ctx.save.commit(); ctx.audio.play('win'); ctx.audio.intensity(0); fx.confetti(BW)
+      const last = site + 1 >= SITES
+      menus.show({ title: last ? 'The arcade is uncovered' : `Site ${site + 1} cleared`, text: `You dug out ${FINDS[site]}.${last ? ' Every find is safe in the museum now.' : ''}`, stars,
+        stats: `${used} pieces used. Three stars at ${par} or fewer.`, buttons: [
+          !last && { label: `Site ${site + 2}`, primary: true, run: () => begin(0, 0, site + 1) },
+          { label: 'Back to camp', primary: last, run: home }].filter(Boolean) })
     }
     function rise() {
       if (grid[0].some(Boolean)) return
@@ -221,20 +263,60 @@ export default {
     }
 
     const empty = () => Array.from({ length: ROWS }, () => Array(COLS).fill(null))
-    function begin(n, pts) {
-      level = n; score = pts; stones = 0; winds = mode.winds; pieces = 0; grid = empty(); fx.clear(); resolve = null
-      held = null; beaten = bestWatch(data, ctx); nextPiece = makePiece(); spawn(); playing = true; fx.banner(BW / 2, BH * 0.3, `Level ${n + 1}`, 'Tap HOLD to save a piece for later'); ctx.audio.song(SONG)
+    /** A site: rubble with a gap or two in each row, a few loose stones caught in it, and the relics. */
+    function bury(site) {
+      const r = rng(site * 53 + 11), { rows, relics: want } = siteOf(site), cells = []
+      for (let y = ROWS - rows; y < ROWS; y++) {
+        const gap = Math.floor(r() * COLS), gap2 = r() < 0.4 ? Math.floor(r() * COLS) : -1
+        for (let x = 0; x < COLS; x++) {
+          if (x === gap || x === gap2) continue
+          const loose = r() < 0.14
+          grid[y][x] = { c: loose ? Math.floor(r() * 3) : RUBBLE, off: 0 }
+          if (!loose) cells.push(grid[y][x])
+        }
+      }
+      relics = 0
+      while (relics < want) { const s = cells[Math.floor(r() * cells.length)]; if (!s.relic) { s.relic = true; relics++ } }
+    }
+    function begin(n, pts, site = -1) {
+      dig = site; level = n; score = pts; stones = 0; winds = site < 0 ? mode.winds : 0; pieces = 0; used = 0; grid = empty(); fx.clear(); resolve = null; relics = 0
+      if (site >= 0) bury(site)
+      held = null; beaten = site < 0 ? bestWatch(data, ctx) : () => false; nextPiece = makePiece(); spawn(); playing = true; ctx.audio.song(SONG); ctx.audio.intensity(0)
+      if (site < 0) fx.banner(BW / 2, BH * 0.3, `Level ${n + 1}`, 'Tap HOLD to save a piece for later')
+      else fx.banner(BW / 2, BH * 0.3, `Site ${site + 1}`, 'Crumble stones beside the rubble to dig', '#9ff2ff')
     }
     function home() {
       playing = false
       const resume = data.diff === ctx.difficulty.id && data.level > 0
+      const dug = Math.min(SITES, data.dig || 0), stars = (data.digStars || []).reduce((a, b) => a + (b || 0), 0)
       menus.show({
-        title: 'Keystone', text: 'Five or more matching stones that touch crumble away. Gold keystones take their whole row. Drag to move, tap to turn, flick down to drop, tap HOLD to swap.', stats: bestLine(data, ctx),
+        title: 'Keystone', text: 'Five or more matching stones that touch crumble away. Gold keystones take their whole row. Drag to move, tap to turn, flick down to drop, tap HOLD to swap.',
+        stats: `${bestLine(data, ctx)}${dug ? ` · ${dug} of ${SITES} sites dug, ${stars}★` : ''}`,
         buttons: [
           resume && { label: `Continue: level ${data.level + 1}`, sub: `${data.score} points`, primary: true, run: () => begin(data.level, data.score) },
-          { label: 'New run', primary: !resume, run: () => begin(0, 0) },
+          { label: resume ? 'New run' : 'Endless well', primary: !resume, run: () => begin(0, 0) },
+          { label: dug < SITES ? `Excavation: site ${dug + 1}` : 'Excavation: dig again', sub: dug < SITES ? 'Free the relics from the rubble' : 'All twelve finds are in the museum', run: () => begin(0, 0, dug < SITES ? dug : 0) },
         ].filter(Boolean),
       })
+    }
+    function botMove() { // for the tests: a so-so player that puts each piece low down beside its own colour, and sometimes just anywhere
+      let best = null, cells = piece.cells
+      for (let turn = 0; turn < 4; turn++) {
+        for (let x = -1; x <= COLS; x++) {
+          if (!fits(cells, x, piece.y)) continue
+          let y = piece.y; while (fits(cells, x, y + 1)) y++
+          let v = Math.random() < bot ? Math.random() * 1000 : 0
+          for (const c of cells) {
+            const cx = x + c.x, cy = y + c.y
+            v += cy * 3 - (cy < 4 ? 60 : 0)
+            for (const [nx, ny] of [[cx + 1, cy], [cx - 1, cy], [cx, cy + 1]]) { const s = grid[ny] && grid[ny][nx]; if (s && s.c === c.c) v += 12; if (s && s.relic) v += 4 }
+          }
+          if (!best || v > best.v) best = { v, x, cells }
+        }
+        cells = cells.map(c => ({ ...c, x: -c.y, y: c.x }))
+      }
+      if (best) { piece.cells = best.cells; piece.x = best.x }
+      hardDrop()
     }
 
     let g0 = null
@@ -275,8 +357,10 @@ export default {
           if (g) resolve = { phase: 'flash', t: 0, ...g }
           else {
             resolve = null
-            if (stones >= mode.goal) levelUp()
-            const every = ctx.difficulty.t > 1 ? Math.round(9 + (2 - ctx.difficulty.t) * 14) : 0 // stones push up from below past Hard, more often towards Brutal
+            if (chain > 0 && dig < 0 && grid.every(r => r.every(s => !s))) { score += 500; fx.word(BW / 2, BH * 0.5, 'Clean sweep! +500', '#9fe8ff', 22); ctx.audio.play('power', { volume: 0.6 }) }
+            if (dig >= 0 && relics <= 0) return siteDone()
+            if (dig < 0 && stones >= mode.goal) levelUp()
+            const every = dig < 0 && ctx.difficulty.t > 1 ? Math.round(9 + (2 - ctx.difficulty.t) * 14) : 0 // stones push up from below past Hard, more often towards Brutal
             if (every && pieces % every === 0) rise()
             spawn()
           }
@@ -284,6 +368,7 @@ export default {
         return
       }
       if (!piece) return
+      if (__DEV__ && bot >= 0) return botMove()
       const dir = (i.down('right') || i.axis('x') > 0.5 ? 1 : 0) - (i.down('left') || i.axis('x') < -0.5 ? 1 : 0)
       if (!dir) repeat = 0
       else { if (repeat === 0) { move(dir); repeat = dt } else { repeat += dt; if (repeat > 0.2) { move(dir); repeat -= 0.07 } } }
@@ -291,7 +376,7 @@ export default {
       if (i.pressed('turn')) rotate(1)
       if (i.pressed('back')) rotate(-1)
       if (i.pressed('drop')) return hardDrop()
-      const interval = Math.max(0.09, mode.fall * 0.9 ** level)
+      const interval = Math.max(0.09, mode.fall * (dig < 0 ? 0.9 ** level : 0.96 ** dig))
       if (!fits(piece.cells, piece.x, piece.y + 1)) { lock += dt; if (lock > ctx.difficulty.mix([0.7, 0.42, 0.42])) settle(); return }
       if (beaten(score)) { fx.word(BW / 2, BH * 0.18, 'New best!', '#ffe27a', 22); ctx.audio.play('power', { volume: 0.5 }) }
       fall += dt * (i.down('soft') ? Math.max(1, interval / 0.045) : 1)
@@ -341,19 +426,25 @@ export default {
       if (held) { g.globalAlpha = swapped ? 0.45 : 1; preview(held, hx, hy, hw, hh); g.globalAlpha = 1 }
       else label('tap', hx + hw / 2, hy + hh / 2 + 8, 11, '#776f68')
       panel(L.info)
-      const rows = [['LEVEL', String(level + 1)], ['TO NEXT', String(Math.max(0, mode.goal - stones))], ['WINDS', winds ? '✦'.repeat(winds) : '–']]
+      const rows = dig >= 0 ? [['SITE', String(dig + 1)], ['RELICS', String(Math.max(0, relics))], ['PIECES', String(used)]]
+        : [['LEVEL', String(level + 1)], ['TO NEXT', String(Math.max(0, mode.goal - stones))], ['WINDS', winds ? '✦'.repeat(winds) : '–']]
       rows.forEach(([name, value], i) => {
         if (L === TALL) { label(name, ix + iw / 2, iy + 12 + i * 28, 8); label(value, ix + iw / 2, iy + 24 + i * 28, 13, i === 2 ? '#ffd76a' : '#fff') }
-        else { label(name, ix + iw / 2, iy + 16 + i * 50); label(value, ix + iw / 2, iy + 38 + i * 50, i === 2 ? 14 : 20, i === 2 ? '#ffd76a' : '#fff') }
+        else { label(name, ix + iw / 2, iy + 16 + i * 50); label(value, ix + iw / 2, iy + 38 + i * 50, i === 2 && dig < 0 ? 14 : 20, i === 2 && dig < 0 ? '#ffd76a' : '#fff') }
       })
-      hud.set([['Score', score], ['Best', data.best[ctx.difficulty.id] || 0]])
+      hud.set(dig >= 0 ? [['Score', score], ['Three stars', `${parOf(dig)} pieces`]] : [['Score', score], ['Best', data.best[ctx.difficulty.id] || 0]])
     }
 
     grid = empty(); level = data.level; nextPiece = makePiece(); home()
+    // for the tests: a so-so player (n is how often it drops a piece just anywhere), and a look at the well
+    if (__DEV__) ctx.canvas.dev = {
+      bot(n) { bot = n }, begin(n, site) { menus.close(); ctx.setControls('play'); begin(n, 0, site) },
+      get: () => ({ level, score, playing, dig, relics, pieces: used, winds, dug: data.dig || 0, stars: data.digStars || [], rubble: grid.flat().filter(s => s && s.c === RUBBLE).length, menu: menus.open }),
+    }
     return {
       update, render,
       resize: v => stage.resize(v), setQuality() {}, destroy() { menus.close() },
-      pauseItems: () => [{ label: 'Restart level', run: () => { menus.close(); ctx.setControls('play'); begin(level, 0) } }],
+      pauseItems: () => [{ label: dig >= 0 ? 'Restart site' : 'Restart level', run: () => { menus.close(); ctx.setControls('play'); begin(dig >= 0 ? 0 : level, 0, dig) } }, ...(dig >= 0 ? [{ label: 'Back to camp', run: home }] : [])],
     }
   },
 }
