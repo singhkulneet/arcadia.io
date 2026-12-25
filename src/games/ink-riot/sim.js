@@ -970,6 +970,8 @@ export class World {
       else if (sp.name === 'storm') { const a2 = this.t * (telling ? 9 : 24); handL = [sh[0] + Math.cos(a2) * 30, sh[1] - 6 + Math.sin(a2) * 8]; handR = [sh[0] - Math.cos(a2) * 30, sh[1] - 6 - Math.sin(a2) * 8] }
       quick = 0.5
     }
+    // The page is won: arms up.
+    if (f.cheer && f.grounded && !a) { const up = Math.abs(Math.sin(this.t * 9 + f.id)); handL = [sh[0] - d * 15, sh[1] - 24 - up * 8]; handR = [sh[0] + d * 15, sh[1] - 24 - (1 - up) * 8]; hip[1] -= up * 3; quick = 0.4 }
     if (f.guard > 0 && !a) { handL = [sh[0] + d * 15, sh[1] - 9]; handR = [sh[0] + d * 19, sh[1] + 1]; quick = 0.5 }
     if (a && a.name === 'dive') {
       const go = a.t >= a.wind

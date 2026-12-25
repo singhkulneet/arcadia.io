@@ -744,13 +744,27 @@ export class Renderer {
     const lamp = LIGHT[this.world.arenaId], ldx = lamp.x - P[HIP].x, ldy = lamp.y - P[HIP].y, ld = Math.hypot(ldx, ldy) || 1
     const lx = ldx / ld * 2.3 * s, ly = ldy / ld * 2.3 * s, rim = rgba(lamp.color, 0.85)
     const head = P[HEAD]
+    const limp = f.dead || f.down > 0
+    // A fist at the end of an arm, a shoe at the end of a leg.
+    const end = (i, far) => {
+      const hand = i === 0 || i === 4, p = P[limbs[i][2]]
+      if (hand) { disc(g, p.x, p.y, 7.4 * s, O); disc(g, p.x, p.y, 5.1 * s, color); if (far) disc(g, p.x, p.y, 5.1 * s, 'rgba(10,6,30,.32)') }
+      else {
+        const k = P[limbs[i][1]], dx = limp ? (p.y - k.y) * -0.4 : f.facing * 9 * s, dy = limp ? (p.x - k.x) * 0.4 : 0
+        g.strokeStyle = O; g.lineWidth = 12.5 * s; g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(p.x + dx, p.y + dy); g.stroke()
+        g.strokeStyle = color; g.lineWidth = 7.6 * s; g.stroke(); if (far) { g.strokeStyle = 'rgba(10,6,30,.32)'; g.stroke() }
+      }
+    }
     for (let i = 0; i < limbs.length; i++) {
       // The far arm and leg are drawn first and a shade darker.
       g.strokeStyle = O; g.lineWidth = (i === 2 ? 13 : 11.5) * s; path(limbs[i], 0, 0)
       g.strokeStyle = color; g.lineWidth = (i === 2 ? 8.5 : 6.8) * s; path(limbs[i], 0, 0)
       if (i < 2) { g.strokeStyle = 'rgba(10,6,30,.32)'; path(limbs[i], 0, 0) }
       else if (q.level > 1) { g.strokeStyle = rim; g.lineWidth = 2 * s; path(limbs[i], lx, ly) }
+      if (i !== 2 && q.level > 0) end(i, i < 2)
     }
+    // Badly hurt fighters drip.
+    if (!f.dead && f.hp < f.maxHp * 0.3 && !this.reduced && this.rng() < 0.12) this.spark({ kind: 'ink', x: P[HIP].x + (this.rng() - 0.5) * 16 * s, y: P[HIP].y, vx: 0, vy: 40, g: 900, life: 0.5, r: 3, color: f.color })
     disc(g, head.x, head.y, 13.5 * s, O); disc(g, head.x, head.y, 11 * s, color)
     if (q.level > 1) { const at = Math.atan2(ly, lx); g.strokeStyle = rim; g.lineWidth = 2.6 * s; g.beginPath(); g.arc(head.x, head.y, 8.4 * s, at - 0.9, at + 0.9); g.stroke() }
     // Face turns with the neck, so a tumbling head spins.
@@ -805,6 +819,8 @@ export class Renderer {
       case 4: line(g, [0, -11, 0, -23], O, 3); disc(g, 0, -25, 4, Math.floor(this.t * 3) % 2 ? '#ff4d5e' : '#ffd23f'); break
       case 5: shape([-13, -7, 0, -32, 13, -7], '#5a3fa8'); disc(g, 1, -16, 2.4, '#ffd23f'); break
       case 6: shape([-11, -7, -12, -20, -5, -13, 0, -22, 5, -13, 12, -20, 11, -7], '#ffd23f'); break
+      case 8: g.strokeStyle = '#ffe9a8'; g.lineWidth = 2.6; g.beginPath(); g.ellipse(0, -19 + Math.sin(this.t * 3) * 1.2, 10, 3.4, 0, 0, TAU); g.stroke(); break
+      case 9: shape([-6, -9, -7, -16, -3, -12, 0, -17, 3, -12, 7, -16, 6, -9], '#ffd23f'); break
       case 7: g.lineWidth = 2; g.strokeRect(d * 0.2 - 1, -5, d * 4.6, 6.5); g.strokeRect(d * 5.6, -5, d * 4.6, 6.5); line(g, [0, -3, -d * 10, -4], O, 2); break
     }
   }

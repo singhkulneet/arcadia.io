@@ -133,6 +133,7 @@ export class Screens {
   story(o) {
     const lines = STORY[o.i].intro, n = o.n || 0, [who, text] = lines[n], c = CAST[who], last = n === lines.length - 1
     return [
+      o.i % 3 === 0 && n === 0 ? el('span', { class: 'ik-step', style: 'letter-spacing:.14em;text-transform:uppercase;opacity:.8' }, `World ${o.i / 3 + 1} · ${ARENAS[TOUR[o.i].arena].name}`) : null,
       el('h2', {}, `Page ${o.i + 1}: ${TOUR[o.i].name}`),
       this.say(c, text),
       el('div', { class: 'ik-row' },

@@ -220,7 +220,7 @@ export default {
       const foesUp = alive.some(f => f.team !== 0)
       if (!humansUp) { match.done = 2.2; match.lost = true; slowmo(); screens.banner(match.humanCount === 2 ? 'You both got smudged' : 'Smudged!', '#ff6b5e', 2) }
       else if (!foesUp) {
-        if (match.mode === 'tour') { match.done = 2.2; slowmo(); screens.banner('Page cleared!', '#8ee64b', 2); ctx.audio.play('win') }
+        if (match.mode === 'tour') { match.done = 2.6; slowmo(); screens.banner('Page cleared!', '#8ee64b', 2); ctx.audio.play('win'); for (const f of world.fighters) if (!f.dead && f.team === 0) f.cheer = true }
         else if (match.wave && !match.next) { match.next = 2; screens.banner('Wave cleared', '#8ee64b', 1); ctx.audio.play('coin') }
       }
     }

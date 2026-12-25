@@ -32,7 +32,7 @@ export const INKS = [
   { name: 'Sunflower', color: '#ffd23f', need: 3 }, { name: 'Rose', color: '#ff70c0', need: 6 }, { name: 'Snow', color: '#f4f7ff', need: 9 }, { name: 'Gold', color: '#ffb020', need: 12 }, { name: 'Midnight', color: '#6f7dff', need: 14 }, { name: 'Highlighter', color: '#d4ff3a', need: 18 }, { name: 'Red ink', color: '#ff3b4e', need: 21 },
 ]
 export const HATS = [
-  { name: 'None' }, { name: 'Headband' }, { name: 'Cap', need: 2 }, { name: 'Paper boat', need: 4 }, { name: 'Antenna', need: 7 }, { name: 'Wizard cone', need: 10 }, { name: 'Crown', need: 12 }, { name: 'Glasses', need: 15 },
+  { name: 'None' }, { name: 'Headband' }, { name: 'Cap', need: 2 }, { name: 'Paper boat', need: 4 }, { name: 'Antenna', need: 7 }, { name: 'Wizard cone', need: 10 }, { name: 'Crown', need: 12 }, { name: 'Glasses', need: 15 }, { name: 'Halo', need: 18 }, { name: 'Tiny crown', need: 21 },
 ]
 
 // Platforms: x, y, w, h in world units (y grows downward). thin = jump through from below.
