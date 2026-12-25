@@ -31,6 +31,7 @@ export function createMissions(W) {
   const point = (at, kind = 'road') => {
     if (!at) return null
     if (typeof at === 'string') return W.map.place(at, kind)
+    if (!Array.isArray(at)) return { x: at.x, z: at.z }
     return W.map.spot(at[0], at[1], kind)
   }
   const yard = at => (typeof at === 'string' ? (PLACES[at] && PLACES[at].lot ? W.map.place(at, 'yard') : W.map.place(at, 'walk')) : W.map.spot(at[0], at[1], 'walk'))
@@ -70,6 +71,7 @@ export function createMissions(W) {
   function beginStep() {
     const step = job.def.steps[job.step], d = job.data
     d.t = step.time || 0; d.index = 0; d.wave = 0; d.hunters = null
+    d.age = 0; d.said = 0; d.cargo = 100; d.lastHp = d.car ? d.car.hp : 0; d.fuse = 0; d.armed = false
     if (step.say) W.say(step.say)
     if (step.wanted) W.setWanted(step.wanted)
     const type = step.type
@@ -120,7 +122,7 @@ export function createMissions(W) {
       W.map.collide(spot, 0.8)
       d.spot = spot
     } else if (type === 'choice') {
-      W.choose(step.text, step.options.map(o => ({ label: o.label, run: () => { save().ending = o.id; W.playScene(o.lines, advance) } })))
+      W.choose(step.text, step.options.map(o => ({ label: o.label, run: () => { save()[step.key || 'ending'] = o.id; if (o.money) save().money += Math.round(o.money * W.diff.reward); W.playScene(o.lines, advance) } })))
     }
     W.markDirty()
   }
@@ -267,8 +269,10 @@ export function createMissions(W) {
     if (job.kind === 'race') return updateRace(dt)
     const step = job.def.steps[job.step], d = job.data, p = W.player
     const pos = W.you()
+    d.age += dt
+    while (step.banter && d.said < step.banter.length && d.age >= step.banter[d.said][0]) { const b = step.banter[d.said++]; W.say([[b[1], b[2]]]) }
     if (step.time) { d.t -= dt * (W.diff.level === 0 ? 0.8 : 1); if (d.t <= 0) return fail('Out of time.') }
-    if (d.car && d.car.dead && (step.type === 'car' || step.type === 'deliver')) return fail('The car is scrap.')
+    if (d.car && d.car.dead && (step.type === 'car' || step.type === 'deliver')) return fail(step.hot ? 'Boom. That was the car.' : 'The car is scrap.')
     if (job.ally && job.ally.dead) return fail(`${job.ally.name} didn’t make it.`)
     if (SCENARIOS.has(step.type)) return updateScenario(helpers(), dt)
     if (step.chasers && d.hunters) updateScenario(helpers(), dt)
@@ -278,13 +282,28 @@ export function createMissions(W) {
         if (p.car === d.car) { if (step.wantedOnEnter) W.setWanted(step.wantedOnEnter); advance() }
         break
       case 'deliver': {
-        const t = point(step.at)
-        if (p.car === d.car && dist(pos.x, pos.z, t.x, t.z) < 10) advance()
+        const t = point(step.at), c = d.car
+        if (step.fragile) { // what's in the back feels every knock
+          d.cargo = Math.max(0, d.cargo - Math.max(0, d.lastHp - c.hp) * step.fragile); d.lastHp = c.hp
+          if (d.cargo <= 0) return fail(step.broken || 'The cargo is ruined.')
+        }
+        if (step.hot && p.car === c) { // wired to the speedometer
+          const speed = Math.abs(c.speed)
+          if (!d.armed) { if (speed > step.hot + 2 || d.age > 9) { d.armed = true; d.fuse = 1 } }
+          else {
+            d.fuse = Math.min(1, d.fuse + dt * (speed >= step.hot ? 0.25 : -1 / W.diff.mix([6, 4.5, 3.2])))
+            if (d.fuse <= 0 && !c.burn) c.burn = 0.05
+          }
+        } else if (step.hot && d.armed && !c.burn) c.burn = 0.3 // bailing early sets it off too
+        if (p.car === c && dist(pos.x, pos.z, t.x, t.z) < (step.hot ? 16 : 10)) {
+          if (step.hot) { W.exit(true); c.burn = 1.1; c.blame = false; W.ctx.toast('Out! Out! Out!') }
+          advance()
+        }
         break
       }
       case 'kill': bossPhases(step, d); if (d.foes.every(f => f.dead)) advance(); break
       case 'survive':
-        if (dist(pos.x, pos.z, yard(step.at).x, yard(step.at).z) > 130) return fail('You ran out on Raine.')
+        if (dist(pos.x, pos.z, yard(step.at).x, yard(step.at).z) > 130) return fail(step.leave || 'You ran out on Raine.')
         if (d.foes.every(f => f.dead)) { if (++d.wave >= step.waves.length) advance(); else spawnWave() }
         break
       case 'destroy': if (d.cars.every(c => c.dead)) advance(); break
@@ -357,6 +376,8 @@ export function createMissions(W) {
       if (SCENARIOS.has(step.type)) return scenarioText(helpers())
       let s = step.text
       if (step.time) s += `  ${Math.ceil(d.t)}s`
+      if (step.fragile) s += `  ${step.cargo || 'Cargo'} ${Math.round(d.cargo)}%`
+      if (step.hot) s = d.armed ? `${Math.abs(d.car.speed) < step.hot ? 'FASTER! ' : ''}Stay above ${Math.round(step.hot * 3.6)} km/h. Get to the beach.  Fuse ${'▮'.repeat(Math.ceil(d.fuse * 6))}` : s
       if (step.type === 'kill' || step.type === 'survive') s += `  (${(d.foes || []).filter(f => !f.dead).length} left)`
       if (step.type === 'destroy') s += `  (${d.cars.filter(c => !c.dead).length} left)`
       if (step.type === 'chase' && d.started) s += `  ${Math.round(100 * Math.max(0, d.car.hp / d.car.maxHp - 0.3) / 0.7)}%`

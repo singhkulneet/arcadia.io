@@ -1,4 +1,4 @@
-// The story: twenty-one jobs in four chapters. Every name, business and place is made up for this game.
+// The story: twenty-four jobs in four chapters. Every name, business and place is made up for this game.
 // Lines are [speaker, text]. Places are ids from map.js PLACES, or [i, j] blocks.
 
 /** How each speaker looks when they stand in a scene. Voices without a body are heard over a view of the city. */
@@ -13,8 +13,36 @@ export const CAST = {
   Vale: { color: '#ffd36b', look: { skin: 0xf1c9a5, hair: 0x9a9a9e, shirt: 0xd9ad34, pants: 0xf0ece2 } },
   Dentist: { color: '#ffffff', look: { skin: 0xf1c9a5, hair: 0x7a4a22, shirt: 0xf2f2f2, pants: 0x59c2c2 } },
   Mouse: { color: '#d0d0d0', look: { skin: 0xd9a273, hair: 0x7a4a22, shirt: 0x8a8578, pants: 0x26314a, scale: 0.92 } },
+  'Mrs. Abara': { color: '#9be29a', look: { skin: 0x5c3820, hair: 0x9a9a9e, shirt: 0x3f8a62, pants: 0x6b5a45, female: true, style: 3, scale: 0.9 } },
   'Chip Harrow': { color: '#9fe8ff', look: null },
 }
+/** Who they are, for the notebook at home. Each is shown once the job with that id is done ('' is from the start). */
+export const PEOPLE = [
+  ['', 'Dez Calloway', 'You. Four years inside for a job you never talked about. Home again, broke, and owed an apology by most of the city.'],
+  ['', 'Raine Okafor', 'Owns the Dry Dock. Raised half of Old Harbor from behind that bar, you included. Hears everything, forgives little.'],
+  ['home', 'Sal Brannigan', 'Sal’s Easy Money, the Flats. Lends at rates that would embarrass a shark. Says you owe him forty grand.'],
+  ['parts', 'Pim Vasko', 'Mechanic, planner, fainter. Your oldest friend. Can build anything and should be stopped from doing so.'],
+  ['bait', 'Mrs. Abara', 'Fifty-one years over her bait shop on Harbor Row. Babysat you and Nia. Has not once been wrong.'],
+  ['kings', 'The Brine Kings', 'Pier gang in teal. Used to steal outboard motors. Now somebody pays them to burn the Harbor a building at a time.'],
+  ['lastorders', 'Nia Calloway', 'Your sister. Grew up while you were away. Temps at Vale Tower and sees more than they think.'],
+  ['tail', 'Det. Anita Corso', 'Precinct 9. One year from a pension, and collecting envelopes to pad it.'],
+  ['snitch', 'Mouse', 'Small, fast, owes everybody. Sells what he hears to whoever is nearest.'],
+  ['overwatch', 'Rook Mercer', 'Runs the Kings from the Marsh scrapyard. Wants to be more than hired matches.'],
+  ['rook', 'Preston Vale', 'Vale Shores Development. Burns the block, buys the ashes, sells the view. Gold tie.'],
+]
+/** What the talk station reports once a job is done. */
+export const NEWS = [
+  ['home', 'Local man released after four years says prison food “wasn’t the worst part.” The worst part was the other food.'],
+  ['kings', 'A fire at the old cannery is being called an accident, involving several armed accidents.'],
+  ['lastorders', 'Gunfire on Harbor Row last night. Police arrived promptly the following morning.'],
+  ['corso', 'Precinct 9 denies losing a patrol car. It says the car is “on a journey.”'],
+  ['hotseat', 'A sports car exploded on Saltwater Beach. Lifeguards rated the swimmer’s exit nine out of ten.'],
+  ['cashbox', 'An armoured truck was robbed today. Witnesses describe a purple pickup and a man working very hard in the back of it.'],
+  ['arson', 'Vale Shores says three of its vans “retired early.” Smoke was visible from the ferry.'],
+  ['fireworks', 'Vale Shores calls last night’s explosions at its site “an unscheduled celebration of progress.”'],
+  ['rook', 'Scrapyard owner Rook Mercer has been found. Police say most of him is helping with inquiries.'],
+  ['tower', 'Shots fired at the Homes For Tomorrow gala. Guests describe the canapés as “abandoned.”'],
+]
 
 export const CHAPTERS = ['Low Tide', 'Paper Trail', 'The Big Score', 'High Water']
 
@@ -28,7 +56,7 @@ export const STORY = [
       { type: 'go', at: 'sal', text: 'Go and see Sal. Take any car you like.' }],
     outro: [['Sal', 'You broke my collectors! You know what dental costs in this city?'], ['Dez', 'Less than forty grand.'], ['Sal', 'Then work it off. I got jobs nobody with a future would touch.']] },
   { id: 'repo', chapter: 0, title: 'Repo Sunday', giver: 'sal', pay: 900,
-    intro: [['Sal', 'Dentist up in Sundown Heights. Three payments behind on a Brawler 71.'], ['Dez', 'So it’s repossession.'], ['Sal', 'It’s theft with a clipboard. Don’t wrap it around a palm.']],
+    call: [['Sal', '(phone) Clock’s running, Calloway. My office, the Flats. Bring your own pen.']], intro: [['Sal', 'Dentist up in Sundown Heights. Three payments behind on a Brawler 71.'], ['Dez', 'So it’s repossession.'], ['Sal', 'It’s theft with a clipboard. Don’t wrap it around a palm.']],
     steps: [{ type: 'car', car: 'muscle', at: [8, 0], color: 0xc0261f, text: 'Take the dentist’s Brawler in Sundown Heights.' },
       { type: 'scene', lines: [['Dentist', 'THAT’S MY CAR! I have a molar at two o’clock!'], ['Dez', 'Then you’d better walk fast.'], ['Dentist', 'Boys! Get him!']] },
       { type: 'deliver', at: 'sal', text: 'Drive it back to Sal before the dentist’s friends wreck it.', chasers: 2 }],
@@ -39,6 +67,12 @@ export const STORY = [
       { type: 'car', car: 'van', at: 'docks', color: 0x6b3f7c, text: 'Get in Pim’s van.' },
       { type: 'deliver', at: 'garage', text: 'Drive the van to Pim’s garage.' }],
     outro: [['Pim', 'They ate the lasagna. These people are animals.']] },
+  { id: 'bait', chapter: 0, title: 'Live Bait', giver: 'bar', pay: 700,
+    intro: [['Raine', 'Mrs. Abara needs her van driven. Her eyes went about the same time her patience did.'], ['Mrs. Abara', 'Desmond Calloway. You used to steal my gummy worms.'], ['Dez', 'They were bait, Mrs. A. I found that out the hard way.'], ['Mrs. Abara', 'Forty tubs of live shrimp for the Boardwalk stalls. Drive like there’s a baby on board. There are four thousand.']],
+    steps: [{ type: 'car', car: 'van', at: 'bar', color: 0x3f8a62, text: 'Get in Mrs. Abara’s bait van.' },
+      { type: 'deliver', at: [9, 9], fragile: 2, cargo: 'Shrimp alive', broken: 'That was four thousand shrimp. Mrs. Abara would like a word.', text: 'Drive the shrimp to the Boardwalk. Gently.',
+        banter: [[5, 'Mrs. Abara', 'Your sister cried for a week when they took you. Then she got angry. Angry lasted longer.'], [15, 'Dez', 'I’ll make it right.'], [21, 'Mrs. Abara', 'Don’t make it right. Make it to Tuesday. Then Wednesday. That’s how it’s done.'], [36, 'Mrs. Abara', 'A man in a gold tie offered to buy my shop. I told him where he could keep his tie.']] }],
+    outro: [['Mrs. Abara', 'Thirty-nine tubs. One is in the footwell. I’m told you can drive, so I blame the road.'], ['Dez', 'Good to see you, Mrs. A.'], ['Mrs. Abara', 'Here. Don’t spend it on anything Raine sells.']] },
   { id: 'kings', chapter: 0, title: 'Bait and Burn', giver: 'bar', pay: 2000,
     intro: [['Raine', 'The Kings torched Mrs. Abara’s bait shop. Third fire on this street.'], ['Dez', 'Since when do the Kings care about bait?'], ['Raine', 'Since somebody started paying them to. They’re celebrating at the old cannery.'], ['Dez', 'Then I’ll bring something to the party.']],
     steps: [{ type: 'kill', at: 'cannery', n: 6, hp: 60, weapons: ['pistol', 'bat', 'pistol', 'smg', 'pistol', 'bat'], text: 'Hit the Brine Kings at the old cannery.', who: KINGS },
@@ -50,7 +84,7 @@ export const STORY = [
     outro: [['Raine', 'My window. My jukebox. My only decent stool.'], ['Nia', 'Dez? I heard gunfire and thought, that’ll be my brother.'], ['Dez', 'Nia. You got tall.'], ['Nia', 'You got four years. I temp at Vale Tower now. Don’t get me fired.']] },
   // ---- Chapter two: Paper Trail ----
   { id: 'nightshift', chapter: 1, title: 'Night Shift', giver: 'bar', pay: 3000, hour: 23,
-    intro: [['Nia', 'Vale’s foreman keeps the real books at the construction site. Not at the tower.'], ['Dez', 'Why are you helping?'], ['Nia', 'Because Mrs. Abara used to babysit me, idiot. Photograph the books. Don’t shoot anybody if you can help it.']],
+    call: [['Nia', '(phone) It’s me. Don’t say my name. I found something at work. Meet me at Raine’s.']], intro: [['Nia', 'Vale’s foreman keeps the real books at the construction site. Not at the tower.'], ['Dez', 'Why are you helping?'], ['Nia', 'Because Mrs. Abara used to babysit me, idiot. Photograph the books. Don’t shoot anybody if you can help it.']],
     steps: [{ type: 'sneak', at: 'site', n: 5, hp: 65, weapons: ['bat', 'pistol', 'bat', 'pistol', 'smg'], text: 'Reach the site office. Stay out of the guards’ sight.', who: CREW, bonus: 2000 },
       { type: 'plant', at: 'site', n: 3, verb: 'Photograph', text: 'Photograph the three ledgers.', keep: true },
       { type: 'go', at: 'bar', text: 'Get the pictures back to the Dry Dock.' }],
@@ -68,11 +102,18 @@ export const STORY = [
       { type: 'kill', at: 'docks', n: 4, hp: 65, weapons: ['pistol', 'smg', 'pistol', 'bat'], text: 'You’ve been spotted. Fight your way out.', who: KINGS }],
     outro: [['Raine', 'A detective on the payroll. That explains my parking tickets.']] },
   { id: 'corso', chapter: 1, title: 'Officer Friendly', giver: 'bar', pay: 3500,
-    intro: [['Corso', 'Detective Anita Corso. I know about the pier, the courier and your haircut.'], ['Dez', 'What do you want?'], ['Corso', 'My captain’s patrol car. There’s a ledger in the trunk with my name in it.'], ['Corso', 'Bring it to Pim’s, or I find a body to put in your file.']],
+    call: [['Corso', '(phone) Mr. Calloway. We haven’t met, but I’ve read you. The Dry Dock. Come alone or bring witnesses, I’m flexible.']], intro: [['Corso', 'Detective Anita Corso. I know about the pier, the courier and your haircut.'], ['Dez', 'What do you want?'], ['Corso', 'My captain’s patrol car. There’s a ledger in the trunk with my name in it.'], ['Corso', 'Bring it to Pim’s, or I find a body to put in your file.']],
     steps: [{ type: 'car', car: 'police', at: 'police', color: 0x1c2a4a, text: 'Steal the captain’s Interceptor from outside Precinct 9.', wantedOnEnter: 2 },
       { type: 'lose', text: 'Lose your fellow officers.' },
       { type: 'deliver', at: 'garage', text: 'Bring the cruiser to Pim’s garage.' }],
     outro: [['Dez', 'You get the car. I get a copy of the ledger.'], ['Corso', 'Look at you, learning to read.']] },
+  { id: 'hotseat', chapter: 1, title: 'Hot Seat', giver: 'garage', pay: 3500,
+    intro: [['Pim', 'Good news. I tuned up a Vantara for you. The bad news is more of a feeling.'], ['Dez', 'Pim.'], ['Pim', 'Somebody was in my garage last night. Nothing’s missing. That’s what worries me.']],
+    steps: [{ type: 'car', car: 'coupe', at: 'garage', color: 0xb23a32, text: 'Take the Vantara out.' },
+      { type: 'deliver', at: { x: 520, z: 500 }, hot: 14, text: 'Don’t slow down. Get the car to the beach.',
+        say: [['Rook', '(phone) Enjoying the car, Calloway? There’s a present under your seat.'], ['Rook', '(phone) Drop under fifty and it opens itself. The Kings send their regards.'], ['Pim', '(phone) THE BEACH! Put it in the sea! I cannot afford another garage!']] },
+      { type: 'go', at: 'garage', text: 'Walk it off. Get back to Pim.', say: [['Dez', 'I liked that car.']] }],
+    outro: [['Pim', 'They wired it to the speedometer. That’s actually clever. I hate that it’s clever.'], ['Dez', 'Only one person knew I’d be here today.'], ['Pim', 'Don’t look at me. I faint under pressure, I don’t talk.']] },
   { id: 'snitch', chapter: 1, title: 'Little Mouse', giver: 'sal', pay: 3000,
     intro: [['Sal', 'Somebody told Corso where you sleep. Kid called Mouse. Owes me too.'], ['Dez', 'You want him hurt?'], ['Sal', 'I want him able to pay. Catch him. Talk to him.']],
     steps: [{ type: 'footchase', from: 'court', text: 'Chase Mouse down. Sal wants him in one piece.', say: [['Mouse', 'Nope! Nope nope nope!']] },
@@ -80,7 +121,7 @@ export const STORY = [
     outro: [['Sal', 'You let him GO?'], ['Dez', 'He gave me a truck.']] },
   // ---- Chapter three: The Big Score ----
   { id: 'dryrun', chapter: 2, title: 'Dry Run', giver: 'garage', pay: 1500, gift: 'shotgun',
-    intro: [['Pim', 'Friday, an armoured truck leaves the depot with Vale’s whole bribe budget.'], ['Dez', 'Forty grand problem, solved.'], ['Pim', 'First we time the getaway. If you drive like my aunt, we all go to jail.']],
+    call: [['Pim', '(phone) Dez! I have a plan. It has a whiteboard. Garage. Now.']], intro: [['Pim', 'Friday, an armoured truck leaves the depot with Vale’s whole bribe budget.'], ['Dez', 'Forty grand problem, solved.'], ['Pim', 'First we time the getaway. If you drive like my aunt, we all go to jail.']],
     steps: [{ type: 'car', car: 'coupe', at: 'garage', color: 0xd08a2e, text: 'Get in the coupe.' },
       { type: 'route', points: [[6, 6], [10, 4], [12, 2], [8, 1], [2, 2]], time: 100, text: 'Drive the getaway route before the clock runs out.' },
       { type: 'go', at: 'garage', text: 'Back to the garage.' }],
@@ -101,6 +142,11 @@ export const STORY = [
     steps: [{ type: 'destroy', car: 'van', at: 'site', n: 3, guards: 5, hp: 65, weapons: ['pistol', 'smg', 'shotgun'], text: 'Blow up all three of the burn crew’s vans.', who: CREW },
       { type: 'lose', wanted: 2, text: 'Get clear of the police.' }],
     outro: [['Raine', 'You could see that from the ferry. Mrs. Abara cried. Good crying.']] },
+  { id: 'moving', chapter: 2, title: 'Moving Day', giver: 'bar', pay: 7000,
+    intro: [['Raine', 'Vale’s people nailed notices to every door on the row. Forty-eight hours.'], ['Mrs. Abara', 'Fifty-one years over that shop. My husband is in a jar on the shelf.'], ['Raine', 'I’ve got a truck with every family’s boxes in it. The Kings know the route.'], ['Dez', 'Then I’m the insurance.']],
+    steps: [{ type: 'escort', car: 'van', from: 'bar', color: 0xd9d9d6, route: [[2, 9], [4, 9], [4, 6], [8, 6], [8, 2], [10, 2]], waves: [2, 2, 3], lost: 'The truck burned, and fifty years of boxes with it.', text: 'Stay with Raine’s moving truck. Wreck anything that goes for it.',
+      banter: [[8, 'Raine', '(radio) I’m driving a truck full of other people’s wedding photos. No pressure, Dez.'], [30, 'Mrs. Abara', '(radio) Tell that boy the jar is in the front seat with me.'], [55, 'Raine', '(radio) More of them! Do your job, insurance!']] }],
+    outro: [['Mrs. Abara', 'You drive like your father. He was a terrible driver. He always got us there.'], ['Raine', 'They’re out. Now we make sure there’s a street to come back to.']] },
   { id: 'fireworks', chapter: 2, title: 'Fireworks', giver: 'bar', pay: 9000, hour: 0.5,
     intro: [['Nia', 'He’s got excavators due at dawn to flatten the whole row.'], ['Pim', 'I brought homemade fireworks. Do not ask what’s in them.'], ['Dez', 'What’s in them?'], ['Pim', 'Regret, mostly. Set three, then run. You get twenty seconds.']],
     steps: [{ type: 'plant', at: 'cannery', n: 3, verb: 'Plant a charge on', guards: 4, hp: 65, weapons: ['pistol', 'smg'], escape: 20, text: 'Plant three charges on Vale’s machines.', who: CREW }],
@@ -111,7 +157,7 @@ export const STORY = [
     outro: [['Rook', 'He’s buying the judge… the cops… your bartender’s lease…'], ['Dez', 'Then I’ll take it up with him.']] },
   // ---- Chapter four: High Water ----
   { id: 'pim', chapter: 3, title: 'No Friend Left Behind', giver: 'bar', pay: 5000,
-    intro: [['Raine', 'Corso’s got Pim. Pier 6. She wants the ledger copy.'], ['Dez', 'She can have it. Page by page. Through the window.']],
+    call: [['Raine', '(phone) Dez. Get here. It’s Pim. No, don’t ask me on the phone.']], intro: [['Raine', 'Corso’s got Pim. Pier 6. She wants the ledger copy.'], ['Dez', 'She can have it. Page by page. Through the window.']],
     steps: [{ type: 'kill', at: 'docks', n: 8, hp: 75, weapons: ['pistol', 'shotgun', 'smg', 'pistol', 'rifle'], boss: { name: 'Corso', hp: 320, weapon: 'smg', phases: [['Corso', 'Officer needs assistance! Paid assistance!'], ['Corso', 'I had ONE more year to my pension!']] }, text: 'Get Pim back from Corso at Pier 6.', who: { shirt: 0x1c2a4a, cap: 0x1c2a4a } },
       { type: 'join', who: 'Pim', at: 'docks', text: 'Untie Pim.' },
       { type: 'go', at: 'garage', text: 'Get Pim home. He’ll follow you, and ride along.' }],
@@ -122,6 +168,15 @@ export const STORY = [
       { type: 'join', who: 'Nia', at: 'depot', text: 'Cut Nia loose.' },
       { type: 'go', at: 'home', text: 'Take Nia home. Keep her close.', chasers: 2 }],
     outro: [['Nia', 'You came.'], ['Dez', 'I missed four years. I’m not missing you.'], ['Nia', 'Then finish him. I know the vault code.']] },
+  { id: 'interest', chapter: 3, title: 'Compound Interest', giver: 'sal', pay: 6000,
+    call: [['Sal', '(phone) Dez, my friend! Swing by the office. Good news about your account. Come on your own.']], intro: [['Sal', 'Dez! Come in, come in. Stand right there. A little to the left.'], ['Dez', 'Why are you sweating, Sal?'], ['Sal', 'It’s a warm business. Listen. Mr. Vale made an offer on your debt. A generous offer.'], ['Dez', 'You sold me.'], ['Sal', 'I sold a PRODUCT. Nothing personal. Boys!']],
+    steps: [{ type: 'survive', at: 'sal', waves: [3, 4], hp: 70, weapons: ['pistol', 'smg', 'shotgun', 'pistol'], leave: 'Sal got away with it.', text: 'It’s a set-up. Deal with Vale’s men.', who: VALE },
+      { type: 'chase', car: 'sedan', from: 'sal', color: 0x5c6b2c, text: 'Sal’s running. Stop his car.' },
+      { type: 'scene', lines: [['Sal', 'Okay! Okay! The forty grand is gone. Wiped. We’re square!'], ['Dez', 'We were square when I did four years for you.'], ['Sal', 'I have a mother!'], ['Dez', 'She has you. That’s punishment enough.']] },
+      { type: 'choice', key: 'sal', text: 'What happens to Sal?', options: [
+        { id: 'burn', label: 'Burn his debt book', money: 10000, lines: [['Dez', 'The book. Every name in it is free as of now.'], ['Sal', 'That’s my life’s work!'], ['Dez', 'And now it’s kindling. Empty the till and start walking.']] },
+        { id: 'take', label: 'Take his shop', lines: [['Dez', 'Sign it over. The shop, the book, the stupid neon sign.'], ['Sal', 'You’ll make a worse loan shark than me.'], ['Dez', 'I’m counting on it. Rates just dropped to zero. The pawn counter stays.']] }] }],
+    outro: [['Raine', 'Sal Brannigan left town on a bus. In a hurry. Without his shoes.'], ['Dez', 'One more name off the list.'], ['Nia', 'Then there’s one left. And he’s throwing a party.']] },
   { id: 'tower', chapter: 3, title: 'Heist: Black Tie', giver: 'garage', pay: 45000, hour: 22,
     intro: [['Pim', 'Vale’s throwing a gala. “Homes For Tomorrow.” Nobody there has ever needed one.'], ['Dez', 'Security?'], ['Nia', 'A private army in nice shirts. The server’s in the lobby vault. Code’s his own birthday.'], ['Dez', 'Of course it is.']],
     steps: [{ type: 'kill', at: 'tower', n: 10, hp: 80, weapons: ['pistol', 'smg', 'smg', 'shotgun', 'rifle'], text: 'Fight through Vale’s security at the tower.', who: VALE },
@@ -140,5 +195,13 @@ export const STORY = [
     outro: [['Nia', 'It’s over?'], ['Dez', 'It’s over.'], ['Raine', 'Come on home. First round’s on you, forever.']] },
 ]
 
+/** What plays after the last job, by the choice made in it. */
+export const ENDINGS = {
+  air: [['Chip Harrow', 'This is WSLT. Preston Vale’s lawyers have asked us to stop reading his emails on air. We’re on page two hundred.'], ['Raine', 'City’s still yours to make trouble in. Corners, races, cabs, conches. Go on.']],
+  sell: [['Chip Harrow', 'Vale Shores has cancelled its Harbor project to “pursue other coastlines.” A jukebox was delivered to a local bar.'], ['Raine', 'City’s still yours to make trouble in. Corners, races, cabs, conches. Go on.']],
+}
+
+/** Saves made when the story had twenty jobs. */
+export const SECOND_EDITION = ['home', 'repo', 'parts', 'kings', 'lastorders', 'nightshift', 'suit', 'tail', 'corso', 'snitch', 'dryrun', 'overwatch', 'cashbox', 'arson', 'fireworks', 'rook', 'pim', 'sister', 'tower', 'tideout']
 /** Old saves counted through the first fourteen jobs. */
 export const FIRST_EDITION = ['home', 'repo', 'parts', 'kings', 'lastorders', 'suit', 'corso', 'dryrun', 'cashbox', 'arson', 'rook', 'pim', 'tower', 'tideout']

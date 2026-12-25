@@ -110,12 +110,20 @@ export function beginScenario(h) {
     d.ally = p
   }
 
+  else if (step.type === 'escort') {
+    const p = h.point(step.from, 'road')
+    const car = makeCar(step.car, p.x, p.z, Math.PI / 2, { color: step.color, keep: true, mission: true, mode: 'tail', driver: 'ai', ai: {} })
+    car.hp = car.maxHp = car.spec.hp * [3.2, 2.3, 1.7][level]
+    W.cars.push(car)
+    d.car = car; d.route = step.route.map(([i, j]) => ({ x: roadX(i), z: roadZ(j) })); d.next = 0; d.started = false; d.wave = 0; d.hunters = []
+  }
+
   if (step.chasers) spawnHunters(h, step.chasers, h.d.hunters = [])
 }
 
-function spawnHunters(h, n, list) {
+function spawnHunters(h, n, list, around) {
   const { W } = h
-  const me = W.you()
+  const me = around || W.you()
   for (let k = 0; k < n; k++) {
     const i = clamp(Math.round(me.x / BLOCK + NX / 2) + (k % 2 ? 2 : -2), 0, NX), j = clamp(Math.round(me.z / BLOCK + NZ / 2) + (k > 1 ? 1 : 0), 0, NZ)
     const c = makeCar(k % 2 ? 'muscle' : 'sedan', roadX(i), roadZ(j) + k, k % 2 ? -Math.PI / 2 : Math.PI / 2, { color: 0x15161b, keep: true, mission: true, mode: 'ram', driver: 'ai', ai: {} })
@@ -125,16 +133,20 @@ function spawnHunters(h, n, list) {
   }
 }
 
-/** Cars that follow and shoot. */
-function hunt(h, dt, list) {
-  const { W } = h, me = W.you()
+/** Cars that follow and shoot: at you, or at a car you are looking after. */
+function hunt(h, dt, list, ward) {
+  const { W } = h, me = ward || W.you()
   for (const c of list) {
     if (c.dead || c.mode !== 'ram') continue
     const away = dist(c.x, c.z, me.x, me.z)
-    driveTo(c, me.x, me.z, dt, W, { speed: c.spec.top * W.diff.mix([0.62, 0.75, 0.9]) * (away > 60 ? 1.25 : 1), stopAt: W.player.car ? 8 : 10 })
+    driveTo(c, me.x, me.z, dt, W, { speed: c.spec.top * W.diff.mix([0.62, 0.75, 0.9]) * (away > 60 ? 1.25 : 1), stopAt: ward ? 0 : W.player.car ? 8 : 10 })
     if (away > 220) { const a = Math.random() * 6.28; c.x = roadX(clamp(Math.round((me.x + Math.sin(a) * 90) / BLOCK + NX / 2), 0, NX)); c.z = roadZ(clamp(Math.round((me.z + Math.cos(a) * 90) / BLOCK + NZ / 2), 0, NZ)); c.vx = c.vz = 0 }
     c.gunT -= dt
-    if (c.gunT <= 0 && away < 30 && W.map.sees(c.x, c.z, me.x, me.z)) { c.gunT = W.diff.mix([2.4, 1.5, 1]); W.shoot(c, 'pistol', Math.atan2(me.x - c.x, me.z - c.z), away) }
+    if (c.gunT <= 0 && away < 30 && W.map.sees(c.x, c.z, me.x, me.z)) {
+      c.gunT = W.diff.mix([2.4, 1.5, 1])
+      if (!ward) W.shoot(c, 'pistol', Math.atan2(me.x - c.x, me.z - c.z), away)
+      else { W.fx.muzzle(c.x, 1.35, c.z); W.fx.tracer(c.x, 1.35, c.z, me.x, 1.2, me.z); W.fx.spark(me.x, 1.2, me.z, 3); me.hp -= W.diff.mix([4, 7, 10]) }
+    }
   }
 }
 
@@ -283,6 +295,30 @@ export function updateScenario(h, dt) {
       }
       break
     }
+    case 'escort': {
+      const c = d.car
+      if (c.dead || c.hp <= 0) return h.fail(step.lost || 'The truck is scrap.')
+      const away = dist(you.x, you.z, c.x, c.z)
+      if (!d.started) { if (away < 40) { d.started = true; W.ctx.toast('Stay close. Ram or shoot whoever goes for the truck') } break }
+      const to = d.route[d.next]
+      // it waits for you rather than driving off alone
+      driveTo(c, to.x, to.z, dt, W, { speed: away > 90 ? 2 : W.diff.mix([11, 12, 13]) })
+      c.throttle = 1
+      if (dist(c.x, c.z, to.x, to.z) < 13) d.next++
+      if (d.next >= d.route.length) {
+        c.mode = 'parked'; c.driver = null; c.vx = c.vz = 0
+        for (const e of d.hunters) if (!e.dead) { e.mode = 'parked'; e.driver = null }
+        return h.advance()
+      }
+      // a new wave at each part of the way
+      if (d.wave < step.waves.length && d.next >= 1 + Math.floor((d.wave * (d.route.length - 1)) / step.waves.length) && d.hunters.every(e => e.dead || e.hp <= 0)) {
+        spawnHunters(h, Math.max(1, step.waves[d.wave] - (level === 0 ? 1 : 0)), d.hunters = [], c)
+        d.wave++
+        W.ctx.toast(`Here they come: ${d.wave} of ${step.waves.length}`)
+      }
+      hunt(h, dt, d.hunters, c)
+      break
+    }
     case 'join': {
       const a = d.ally
       if (a.dead) return h.fail(`${a.name} didn’t make it.`)
@@ -303,6 +339,7 @@ export function scenarioTarget(h) {
     case 'sneak': return d.goal
     case 'plant': { if (d.fuse > 0) return null; const me = W.you(); return d.spots.filter(s => !s.done).sort((a, b) => dist(a.x, a.z, me.x, me.z) - dist(b.x, b.z, me.x, me.z))[0] || null }
     case 'tail': return d.car
+    case 'escort': return d.hunters.find(e => !e.dead && e.mode === 'ram') || d.car
     case 'footchase': return d.runner
     case 'gunner': return d.hunters.find(e => !e.dead) || null
     case 'join': return d.ally
@@ -316,8 +353,9 @@ export function scenarioText({ step, d }) {
   if (step.type === 'plant') s = d.fuse > 0 ? `GET CLEAR!  ${Math.ceil(d.fuse)}s` : d.progress > 0 ? `${step.verb}… ${Math.round(d.progress * 100)}%` : `${s}  (${d.spots.filter(s => s.done).length}/${d.spots.length}) Stand on the marker.`
   if (step.type === 'tail' && d.started) s += d.meter > 0.05 ? `  Suspicion ${Math.round(d.meter * 100)}%` : d.lost > 0 ? '  You’re losing them!' : ''
   if (step.type === 'snipe') s += `  (${d.foes.filter(f => !f.dead).length} left)  Pim ${Math.max(0, Math.round(d.allyHp))}%`
+  if (step.type === 'escort') s += `  Truck ${Math.max(0, Math.round((d.car.hp / d.car.maxHp) * 100))}%`
   if (step.type === 'gunner') s += `  Truck ${Math.max(0, Math.round((d.car.hp / d.car.maxHp) * 100))}%`
   return s
 }
 
-export const SCENARIOS = new Set(['scene', 'sneak', 'plant', 'tail', 'footchase', 'snipe', 'gunner', 'join'])
+export const SCENARIOS = new Set(['scene', 'sneak', 'plant', 'tail', 'footchase', 'snipe', 'gunner', 'join', 'escort'])

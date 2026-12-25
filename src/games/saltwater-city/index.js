@@ -12,7 +12,7 @@ import { createUI } from './ui.js'
 import { createSound } from './sound.js'
 import { createCine } from './cine.js'
 import { createLife } from './life.js'
-import { FIRST_EDITION } from './story.js'
+import { FIRST_EDITION, SECOND_EDITION, ENDINGS, NEWS, PEOPLE, CHAPTERS } from './story.js'
 import { VEHICLES, WEAPONS, WEAPON_ORDER, OUTFITS, STATIONS, CHASE_SONG, PAINTS } from './data.js'
 import { clamp, lerp, damp, wrap, dist, pick } from './util.js'
 
@@ -76,7 +76,7 @@ const CONTROLS = {
 
 const newSave = () => ({
   story: 0, money: 150, weapons: { fist: 1 }, weapon: 'fist', outfit: 'street', outfits: ['street'], armor: 0,
-  cam: 'follow', props: [], turf: [], races: [], conches: [], hour: 17.3, at: null, ending: null, taxi: 0, repo: 0, stats: { down: 0, wrecks: 0, deaths: 0 },
+  cam: 'follow', props: [], turf: [], races: [], conches: [], hour: 17.3, at: null, ending: null, sal: null, rang: '', taxi: 0, repo: 0, stats: { down: 0, wrecks: 0, deaths: 0 },
 })
 
 const HEAT = [0, 8, 30, 75, 150, 270] // heat needed for each star
@@ -179,7 +179,7 @@ async function create(ctx) {
   let wet = 0, weather = 0, weatherT = 150
 
   const cam = { yaw: player.h, pitch: 0.22, dist: 5, free: 0, shake: 0, x: 0, y: 3, z: 0 }
-  let hurt = 0, sinceHit = 9, bust = 0, down = null, promptText = '', radioStation = 0, radioT = 4, songKey = '', popT = 0, policeT = 0, sightT = 0, propT = 0, prompted = {}
+  let hurt = 0, sinceHit = 9, bust = 0, down = null, promptText = '', radioStation = 0, radioT = 4, songKey = '', popT = 0, callT = 0, policeT = 0, sightT = 0, propT = 0, prompted = {}
   let quality = ctx.quality, view = ctx.view, dirty = true, aimTarget = null
 
   const hint = (key, text) => { if (!prompted[key]) { prompted[key] = true; ctx.toast(text) } }
@@ -601,8 +601,19 @@ async function create(ctx) {
         const own = save.outfits.includes(o.id)
         return { label: o.name, value: save.outfit === o.id ? 'Wearing' : own ? 'Wear' : `$${o.price.toLocaleString()}`, disabled: !own && save.money < o.price, run: () => { if (!own) { save.money -= o.price; save.outfits.push(o.id) } save.outfit = o.id; applyOutfit(); checkpoint(); homeMenu() } }
       }),
+      { label: 'Notebook: people', value: `${people().length}/${PEOPLE.length}`, run: notebook },
       { label: 'Notes', value: `${save.conches.length}/20 conches · ${save.turf.length}/4 corners · ${save.races.length}/3 races`, disabled: true },
     ])
+  }
+
+  const doneJobs = () => new Set(STORY.slice(0, save.story).map(s => s.id))
+  const people = () => { const done = doneJobs(); return PEOPLE.filter(p => !p[0] || done.has(p[0])) }
+  function notebook() {
+    const next = STORY[save.story]
+    const kids = people().map(([, name, text]) => { const p = document.createElement('p'); const b = document.createElement('b'); b.textContent = name + '. '; p.append(b, text); return p })
+    const head = document.createElement('p')
+    head.textContent = next ? `Chapter ${next.chapter + 1}, ${CHAPTERS[next.chapter]}. Job ${save.story + 1} of ${STORY.length}.` : 'The story is told. The city is yours.'
+    ui.open('Notebook', [head, ...kids], [ui.button('Back', homeMenu, { primary: true, 'data-first': true })])
   }
 
   function propertyMenu(p) {
@@ -659,7 +670,7 @@ async function create(ctx) {
     choose: (text, options) => ui.open('Your call', [Object.assign(document.createElement('p'), { textContent: text })], options.map((o, i) => ui.button(o.label, () => { ui.close(); o.run() }, { primary: true, 'data-first': i === 0 }))),
     banner: (a, b, c) => ui.banner(a, b, c),
     offerRetry: again => ui.open('Job failed', [Object.assign(document.createElement('p'), { textContent: 'Try it again from the start of the job, without the chat?' })], [ui.button('Later', () => ui.close()), ui.button('Retry', () => { ui.close(); again() }, { primary: true, 'data-first': true })]),
-    epilogue: () => { save.done = true; ui.say([['Raine', 'City’s still yours to make trouble in. Corners, races, cabs, conches. Go on.']]) },
+    epilogue: () => { save.done = true; ui.say(ENDINGS[save.ending] || ENDINGS.air) },
     objective() {
       if (missions.active) return missions.target() || W.waypoint
       if (fare) return fare
@@ -917,7 +928,12 @@ async function create(ctx) {
     const song = fighting ? CHASE_SONG : station ? station.song : null
     const key = fighting ? 'chase' : station ? station.name : ''
     if (key !== songKey) { songKey = key; ctx.audio.song(song); if (station && !fighting) ui.radio(`♪ ${station.name} · ${station.dj}`) }
-    if (station && !fighting && (radioT -= dt) <= 0) { radioT = 26; ui.radio(`${station.dj}: “${pick(station.lines)}”`) }
+    if (station && !fighting && (radioT -= dt) <= 0) {
+      radioT = 26
+      // the talk station keeps up with what you've done
+      const done = doneJobs(), news = station.dj === 'Chip Harrow' ? NEWS.filter(n => done.has(n[0])).slice(-3).map(n => n[1]) : []
+      ui.radio(`${station.dj}: “${news.length && Math.random() < 0.6 ? pick(news) : pick(station.lines)}”`)
+    }
     ctx.audio.intensity(fighting ? 1 : 0.75)
   }
 
@@ -986,9 +1002,14 @@ async function create(ctx) {
     life.update(dt, W.time, W.scope || W.you(), player.car ? 11 : player.moving > 1.2 ? 6 : 2.5, scenery.night || 0, quality.particles, W)
 
     if ((popT -= dt) <= 0) { popT = 0.5; populate() }
-    if (save.props.length && (propT += dt) > 240) {
+    // whoever has the next job rings once things are quiet
+    const nextJob = STORY[save.story]
+    if (nextJob && nextJob.call && save.rang !== nextJob.id && !missions.active && !W.wanted && !down) {
+      if ((callT += dt) > 7) { callT = 0; save.rang = nextJob.id; ctx.audio.synth({ type: 'sine', from: 880, to: 880, time: 0.14, volume: 0.2 }); ctx.audio.synth({ type: 'sine', from: 1175, to: 1175, time: 0.3, volume: 0.2 }); ui.say(nextJob.call) }
+    } else callT = 0
+    if ((save.props.length || save.sal === 'take') && (propT += dt) > 240) {
       propT = 0
-      const pay = PROPERTIES.filter(p => save.props.includes(p.id)).reduce((s, p) => s + p.pays, 0)
+      const pay = PROPERTIES.filter(p => save.props.includes(p.id)).reduce((s, p) => s + p.pays, 0) + (save.sal === 'take' ? 600 : 0)
       save.money += pay; ctx.toast(`Your businesses paid $${pay.toLocaleString()}`); checkpoint()
     }
     fx.update(dt)
@@ -1243,12 +1264,12 @@ async function create(ctx) {
 
 export default {
   id: 'saltwater-city',
-  saveVersion: 2,
+  saveVersion: 3,
   newSave,
-  // The story grew from 14 jobs to 20: carry on from the same point in it.
+  // The story grew from 14 jobs to 20 and then 24: carry on from the same point in it.
   migrate(data, from) {
-    if (from < 2 && data && data.story > 0) {
-      const next = FIRST_EDITION[data.story]
+    if (from < 3 && data && data.story > 0) {
+      const next = (from < 2 ? FIRST_EDITION : SECOND_EDITION)[data.story]
       data.story = next ? STORY.findIndex(s => s.id === next) : STORY.length
     }
     return data
