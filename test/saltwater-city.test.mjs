@@ -231,6 +231,98 @@ test('the bomb car goes off when it slows, and shrimp do not survive a wall', { 
   await ctx.close()
 })
 
+test('traffic waits at red lights, street things get knocked over, and the police set roadblocks and search', { timeout: 180000 }, async () => {
+  const { ctx, page, errors } = await open()
+  const out = await page.evaluate(() => {
+    const s = window.__shell.session, d = s.instance.debug, W = d.W, save = s.saveApi.data, step = n => window.__shell.step(n)
+    const out = {}
+    d.ui.hush()
+    // --- lights: nobody drives over the line on red, and some cars are seen waiting ---
+    let ran = 0, waited = 0
+    const red = [0, 0] // how long each way has been red
+    const B = 90, centre = v => Math.round(v / B) * B
+    for (let k = 0; k < 420; k++) {
+      step(10)
+      W.player.hp = 100
+      for (const axis of [0, 1]) red[axis] = W.light(axis) === 'red' ? red[axis] + 1 : 0
+      for (const c of W.cars) {
+        if (c.mode !== 'traffic') continue
+        const ew = Math.abs(Math.sin(c.h)) > 0.7, axis = ew ? 0 : 1
+        const along = ew ? c.x : c.z, to = (ew ? Math.sin(c.h) : Math.cos(c.h)) > 0 ? Math.ceil(along / B) * B : Math.floor(along / B) * B, gap = Math.abs(to - along) // the crossing ahead
+        if (Math.abs((ew ? c.z : c.x) - centre(ew ? c.z : c.x)) > 7) continue // mid-turn
+        if (red[axis] < 12) continue // two seconds in: anyone who crossed on amber is clear by now
+        if (gap > 10.5 && gap < 19 && c.speed < 0.3) waited++
+        if (gap > 7 && gap < 9.5 && c.speed > 3) ran++
+      }
+    }
+    out.ran = ran; out.waited = waited > 5
+    // --- props ---
+    const car = W.cars.find(c => c.mode === 'parked' && c.type !== 'bike')
+    d.enter(car)
+    const ram = (kind, speed) => {
+      const t = d.street.things.filter(t => t.kind === kind && !t.loose).sort((a, b) => Math.hypot(a.x - car.x, a.z - car.z) - Math.hypot(b.x - car.x, b.z - car.z))[0]
+      car.x = t.x - 6; car.z = t.z; car.h = Math.PI / 2; car.vx = speed; car.vz = 0; car.hp = car.maxHp
+      for (let k = 0; k < 30 && !t.loose; k++) { car.vx = speed; car.vz = 0; car.z = t.z; step(1) }
+      car.vx = car.vz = 0
+      return t
+    }
+    out.mastStands = !ram('mast', 3).loose
+    out.mastFalls = ram('mast', 22).loose
+    const h = ram('hydrant', 14)
+    out.hydrant = h.loose
+    step(240)
+    out.settles = h.rest && h.y < 0.5 && Number.isFinite(h.x + h.z)
+    if (!out.settles) out.why = JSON.stringify(h)
+    W.setWanted(0)
+    // --- roadblock ---
+    car.x = -90 * 3; car.z = 0; car.h = Math.PI / 2; car.vx = 22; car.vz = 0; car.hp = car.maxHp
+    step(1)
+    W.setWanted(3)
+    out.block = d.roadblock()
+    const blockers = W.cars.filter(c => c.block)
+    out.blockers = blockers.length
+    out.ahead = blockers.every(c => c.x - car.x > 100 && c.x - car.x < 240 && Math.abs(c.z) < 7)
+    // --- search: out of sight, they look where you were and then give up ---
+    W.teleport(540, -400); step(2)
+    W.setWanted(2); W.seenAt = { x: -400, z: 300 }
+    for (const c of W.cars) if (c.mode === 'police') { c.x = -380; c.z = 270 }
+    W.people = W.people.filter(p => p.kind !== 'cop')
+    let lost = false
+    for (let k = 0; k < 120 && !lost; k++) { W.player.hp = 100; if (W.unseen === 0 && k > 2) break; step(30); lost = W.wanted === 0 }
+    out.lost = lost
+    out.cleared = W.cars.every(c => !c.block)
+    // --- street events ---
+    save.story = 8; W.setWanted(0); W.teleport(-45, 2); step(5)
+    let money = save.money
+    out.mugging = d.events.start('mugging')
+    step(30)
+    const thief = d.events.current.people[1]
+    W.teleport(thief.x + 0.6, thief.z); step(3)
+    out.bagBack = save.money > money
+    step(400)
+    const c2 = W.cars.find(c => c.mode === 'parked' && c.type !== 'bike' && c.type !== 'taxi' && !c.dead)
+    d.enter(c2); step(2)
+    money = save.money
+    out.ride = d.events.start('ride')
+    const rider = d.events.current.people[0]
+    c2.x = rider.x + 3; c2.z = rider.z + 3; c2.vx = c2.vz = 0; step(4)
+    const to = d.events.current && d.events.current.to
+    out.pickedUp = !!to
+    if (to) { c2.x = to.x; c2.z = to.z; c2.vx = c2.vz = 0; step(4) }
+    out.paid = save.money > money
+    for (let k = 0; k < 30 && !out.ambush; k++) out.ambush = d.events.start('ambush')
+    const foe = d.events.current.car
+    step(60)
+    out.hunts = foe.mode === 'ram'
+    foe.hp = 0; foe.dead = true; step(3)
+    out.reward = W.pickups.some(p => p.type === 'cash') && !d.events.current
+    return out
+  })
+  assert.deepEqual(errors, [])
+  assert.deepEqual(out, { ran: 0, waited: true, mastStands: true, mastFalls: true, hydrant: true, settles: true, block: true, blockers: 2, ahead: true, lost: true, cleared: true, mugging: true, bagBack: true, ride: true, pickedUp: true, paid: true, ambush: true, hunts: true, reward: true })
+  await ctx.close()
+})
+
 test('on a phone, real touches walk, attack, get into a car and drive it', { timeout: 120000 }, async () => {
   const { ctx, page, errors } = await open({ ...devices['iPhone 13'], viewport: { width: 844, height: 390 } })
   const cdp = await ctx.newCDPSession(page)

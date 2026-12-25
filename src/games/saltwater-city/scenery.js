@@ -229,7 +229,7 @@ export function createScenery(scene, map) {
     p.box(hx - 0.28, 5.55, hz - 0.28, hx + 0.28, 5.75, hz + 0.28, 0xfff1c4)
   }
   for (const b of map.blocks) {
-    if (r() < 0.55) { const p = chunk(b.x0, b.z0).prop, x = b.x0 - 1.4, z = b.z0 + 10 + r() * 50; p.box(x - 0.2, 0, z - 0.2, x + 0.2, 0.75, z + 0.2, 0xc8382c); p.box(x - 0.28, 0.45, z - 0.1, x + 0.28, 0.62, z + 0.1, 0xc8382c) }
+    if (r() < 0.55) r() // hydrants stand in street.js now, where cars can knock them over
     if (b.district === 'The Boardwalk' || b.district === 'Glassline') { const p = chunk(b.x0, b.z1).prop, x = b.x0 + 20 + r() * 40, z = b.z1 + 1.6; p.box(x - 1, 0.45, z - 0.3, x + 1, 0.55, z + 0.3, 0x8a5c38); p.box(x - 1, 0.55, z - 0.34, x + 1, 1.05, z - 0.24, 0x8a5c38); p.box(x - 0.9, 0, z - 0.2, x - 0.75, 0.45, z + 0.2, 0x333840); p.box(x + 0.75, 0, z - 0.2, x + 0.9, 0.45, z + 0.2, 0x333840) }
   }
 

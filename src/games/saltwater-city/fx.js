@@ -86,6 +86,7 @@ export function createFx(scene) {
       for (let i = 0; i < 16 * amount; i++) glow.add(x, y + 0.6, z, { color: 0xffb050, vx: rand(-16, 16), vy: rand(4, 15), vz: rand(-16, 16), g: 16, life: rand(0.5, 1.2), size: 0.3, grow: 0.1 })
       light.position.set(x, y + 3, z); light.intensity = 160
     },
+    jet(x, z) { for (let i = 0; i < 2; i++) soft.add(x, 0.5, z, { color: 0xd4ecff, vx: rand(-1.2, 1.2), vy: rand(9, 13), vz: rand(-1.2, 1.2), g: 15, drag: 0.2, life: 1.5, size: 0.4, grow: 1.1, alpha: 0.55 }) },
     splash(x, z, color) { for (let i = 0; i < 12 * amount; i++) glow.add(x, 1, z, { color, vx: rand(-3, 3), vy: rand(1, 6), vz: rand(-3, 3), g: 8, life: rand(0.4, 0.9), size: 0.3, grow: 0.05 }) },
     update(dt) {
       glow.update(dt); soft.update(dt)

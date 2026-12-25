@@ -176,6 +176,10 @@ export function updatePerson(p, dt, W) {
       p.aim = damp(p.aim, d < 9 ? 1 : 0, 8, dt)
       walk(p, Math.atan2(you.x - p.x, you.z - p.z), d > 1 ? 4.6 : 0, dt, W)
       if (d < 1.5) W.arrest(dt)
+    } else if (W.unseen > 2.5 && W.seenAt) { // lost sight: go and look where you were last seen
+      const d2 = dist(p.x, p.z, W.seenAt.x, W.seenAt.z)
+      p.aim = damp(p.aim, 0, 8, dt)
+      if (d2 > 4) walk(p, Math.atan2(W.seenAt.x - p.x, W.seenAt.z - p.z), 3.6, dt, W); else { walk(p, p.h, 0, dt, W); p.h += dt * 1.2 }
     } else fighterThink(p, dt, W, you)
   }
 }

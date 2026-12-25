@@ -37,18 +37,36 @@ function vehicleGeometry(type) {
     }
   }
   const painted = [[profile(s.body, w), 0xffffff], [boxAt(w - 0.3, 0.09, s.roof[1] - s.roof[0] + 0.1, 0, s.roof[2] + 0.02, (s.roof[0] + s.roof[1]) / 2), 0xffffff]]
-  if (s.solidBack) painted.push([boxAt(w - 0.12, 0.78, 3.0, 0, 1.7, -1.05), 0xffffff])
+  if (s.solidBack) painted.push([boxAt(w - 0.12, 0.78, 3.08, 0, 1.7, -1.09), 0xffffff])
   if (s.box) painted.push([boxAt(w, 1.15, 3.7, 0, 2.05, -0.9), 0xffffff])
   if (s.scoop) painted.push([boxAt(0.7, 0.16, 0.9, 0, 1.08, 1.35), 0x333333])
   if (s.spoiler) painted.push([boxAt(w - 0.2, 0.06, 0.35, 0, 1.14, -2.05), 0x555555], [boxAt(0.1, 0.2, 0.2, 0.6, 1.02, -2.05), 0x555555], [boxAt(0.1, 0.2, 0.2, -0.6, 1.02, -2.05), 0x555555])
   if (s.bed) for (const x of [-w / 2 + 0.08, w / 2 - 0.08]) painted.push([boxAt(0.14, 0.34, 2.0, x, 1.36, -1.5), 0xffffff])
   const glass = [[profile(s.glass, w - 0.2, 0.05), 0x1b2a3a]]
+  // pillars between the side windows, in the body colour
+  const [g0, g1, g2, g3] = s.glass, cabin = g1[0] - g0[0]
+  if (!s.box) for (const t of cabin > 3 ? [0.36, 0.7] : [0.5]) {
+    const zb = g0[0] + cabin * t, lean = (g2[0] - g1[0]) * 0.5 * t
+    painted.push([boxAt(w - 0.17, g2[1] - g1[1] + 0.02, 0.1, 0, (g1[1] + g2[1]) / 2, zb + lean * 0.3), 0xffffff])
+  }
   const trim = [
     [boxAt(w + 0.06, 0.2, 0.22, 0, 0.45, half - 0.02), 0x23262b], [boxAt(w + 0.06, 0.2, 0.22, 0, 0.45, -half + 0.02), 0x23262b],
     [boxAt(w * 0.5, 0.18, 0.06, 0, 0.68, half + 0.01), 0x111215], [boxAt(w - 0.5, 0.1, half * 1.6, 0, 0.34, 0), 0x131416],
   ]
   for (const x of [-w / 2 - 0.07, w / 2 + 0.07]) trim.push([boxAt(0.16, 0.12, 0.2, x, s.glass[0][1] + 0.12, s.glass[1][0] - 0.15), 0x1c1e22])
   for (const z of [-s.axle, s.axle]) for (const x of [-w / 2 + 0.02, w / 2 - 0.02]) trim.push([new THREE.CylinderGeometry(0.47, 0.47, 0.06, 14, 1, false).rotateZ(Math.PI / 2).translate(x, 0.38, z), 0x0b0b0d])
+  // wheel arches, door seams and handles, number plates, exhaust
+  for (const z of s.box ? [-s.axle, s.axle] : [-s.axle, s.axle]) for (const side of [-1, 1])
+    trim.push([new THREE.TorusGeometry(0.5, 0.055, 5, 12, Math.PI).rotateY(Math.PI / 2).translate(side * (w / 2 + 0.004), 0.38, z), 0x101114])
+  for (const side of [-1, 1]) {
+    const x = side * (w / 2 + 0.006), top = s.glass[0][1] - 0.02
+    for (const z of [g0[0] + cabin * 0.5, g1[0] - 0.05, ...(cabin > 3 || s.box ? [] : [g0[0] + 0.1])]) trim.push([boxAt(0.016, top - 0.5, 0.025, x, (top + 0.5) / 2, z), 0x0d0e10])
+    trim.push([boxAt(0.03, 0.035, 0.16, x, top - 0.14, g0[0] + cabin * 0.5 - 0.22), 0x9aa0a8], [boxAt(0.03, 0.035, 0.16, x, top - 0.14, g1[0] - 0.3), 0x9aa0a8])
+    trim.push([boxAt(0.02, 0.09, half * 1.25, x, 0.46, 0), 0x17181b])
+  }
+  trim.push([boxAt(0.52, 0.15, 0.02, 0, 0.6, -half - 0.125), 0xe6e4d8], [boxAt(0.52, 0.15, 0.02, 0, 0.47, half + 0.125), 0xe6e4d8])
+  trim.push([new THREE.CylinderGeometry(0.05, 0.05, 0.3, 8).rotateX(Math.PI / 2).translate(-w / 2 + 0.45, 0.3, -half + 0.05), 0x77797e])
+  if (s.bar) for (const side of [-1, 1]) trim.push([boxAt(0.018, 0.42, 1.7, side * (w / 2 + 0.008), 0.72, 0.1), 0xe9edf2])
   if (s.sign) trim.push([boxAt(0.7, 0.22, 0.3, 0, s.roof[2] + 0.18, -0.2), s.sign])
   if (s.box) trim.push([boxAt(w + 0.02, 0.1, 3.72, 0, 1.75, -0.9), 0x2f7d5b])
   const lights = []
@@ -125,21 +143,30 @@ export function createModels(scene, renderer) {
 
   // ---- people: parts hang from their joints ----
   const skinMat = new THREE.MeshLambertMaterial({ vertexColors: true })
-  const cap = (r, len, y) => new THREE.CapsuleGeometry(r, len, 2, 6).translate(0, y, 0)
+  const cap = (r, len, y) => new THREE.CapsuleGeometry(r, len, 4, 10).translate(0, y, 0)
+  const ball = (r, sx, sy, sz, x, y, z, w = 10, h = 8) => new THREE.SphereGeometry(r, w, h).scale(sx, sy, sz).translate(x, y, z)
   const white = g => paint([[g, 0xffffff]])
   const part = (geo, n = 1) => instanced(scene, geo, skinMat, MAX_PEOPLE * n)
   const parts = {
     torso: part(paint([[cap(0.2, 0.24, 0.3).scale(1.15, 1, 0.72), 0xffffff], [new THREE.SphereGeometry(0.11, 8, 6).translate(0.2, 0.49, 0), 0xffffff], [new THREE.SphereGeometry(0.11, 8, 6).translate(-0.2, 0.49, 0), 0xffffff],
-      [new THREE.CylinderGeometry(0.06, 0.07, 0.12, 8).translate(0, 0.6, 0), 0xc9b0a0], [boxAt(0.4, 0.07, 0.27, 0, 0.05, 0), 0x3a3a3a]])),
+      [new THREE.CylinderGeometry(0.06, 0.07, 0.12, 10).translate(0, 0.6, 0), 0xc9b0a0], [new THREE.TorusGeometry(0.085, 0.028, 5, 12).rotateX(Math.PI / 2).translate(0, 0.555, 0), 0xdadada],
+      [new THREE.CylinderGeometry(0.215, 0.215, 0.06, 12).scale(1, 1, 0.68).translate(0, 0.05, 0), 0x3a3a3a], [boxAt(0.05, 0.05, 0.02, 0, 0.05, 0.146), 0xb8b8b8]])),
     hips: part(white(boxAt(0.36, 0.2, 0.24, 0, 0, 0))),
-    head: part(paint([[new THREE.SphereGeometry(0.14, 10, 8).scale(0.95, 1.08, 1), 0xffffff], [boxAt(0.035, 0.05, 0.05, 0, -0.01, 0.14), 0xeeeeee], [boxAt(0.035, 0.02, 0.01, 0.05, 0.035, 0.132), 0x222222], [boxAt(0.035, 0.02, 0.01, -0.05, 0.035, 0.132), 0x222222]])),
-    hair: part(white(new THREE.SphereGeometry(0.152, 10, 5, 0, Math.PI * 2, 0, Math.PI * 0.52).rotateX(-0.28))),
+    head: part(paint([[ball(0.14, 0.93, 1.1, 1, 0, 0, 0, 16, 12), 0xffffff], [ball(0.105, 0.95, 0.8, 0.95, 0, -0.072, 0.022), 0xffffff],
+      [new THREE.ConeGeometry(0.024, 0.07, 5).rotateX(-0.5).translate(0, -0.012, 0.137), 0xdcdcdc], [ball(0.036, 0.45, 1, 0.7, 0.13, -0.005, 0, 6, 5), 0xe2e2e2], [ball(0.036, 0.45, 1, 0.7, -0.13, -0.005, 0, 6, 5), 0xe2e2e2]])),
+    // eyes keep their own colours whatever the skin
+    face: part(paint([[ball(0.027, 1, 0.68, 0.4, 0.05, 0.03, 0.123, 8, 6), 0xf6f4ee], [ball(0.027, 1, 0.68, 0.4, -0.05, 0.03, 0.123, 8, 6), 0xf6f4ee],
+      [ball(0.0135, 1, 1, 0.45, 0.05, 0.029, 0.132, 6, 5), 0x24160e], [ball(0.0135, 1, 1, 0.45, -0.05, 0.029, 0.132, 6, 5), 0x24160e]])),
+    mouth: part(paint([[boxAt(0.062, 0.012, 0.012, 0, 0, 0), 0x6e2622]])),
+    brow: part(white(boxAt(0.052, 0.013, 0.018, 0.05, 0.064, 0.127))),
+    brow2: part(white(boxAt(0.052, 0.013, 0.018, -0.05, 0.064, 0.127))),
+    hair: part(white(new THREE.SphereGeometry(0.152, 14, 6, 0, Math.PI * 2, 0, Math.PI * 0.52).scale(0.95, 1.08, 1.02).rotateX(-0.3))),
     uarm: part(white(cap(0.075, 0.2, -0.15)), 2),
     farm: part(white(cap(0.058, 0.2, -0.13)), 2),
-    hand: part(white(new THREE.SphereGeometry(0.06, 8, 6)), 2),
+    hand: part(paint([[ball(0.06, 0.8, 1.15, 1, 0, -0.01, 0), 0xffffff], [ball(0.025, 1, 1.4, 1, 0, -0.01, 0.055, 6, 5), 0xffffff]]), 2),
     thigh: part(white(cap(0.095, 0.3, -0.21)), 2),
     shin: part(white(cap(0.075, 0.3, -0.2)), 2),
-    shoe: part(paint([[boxAt(0.14, 0.1, 0.28, 0, -0.43, 0.05), 0x222226]]), 2),
+    shoe: part(paint([[ball(0.075, 1, 0.75, 1.9, 0, -0.43, 0.055), 0x222226], [boxAt(0.14, 0.035, 0.29, 0, -0.475, 0.05), 0xd8d4c8]]), 2),
     long: part(white(cap(0.11, 0.2, -0.13).scale(1.15, 1, 0.55).translate(0, 0, -0.08))),
     puff: part(white(new THREE.SphereGeometry(0.19, 10, 8).translate(0, 0.07, -0.04))),
     bag: part(white(boxAt(0.28, 0.34, 0.14, 0, 0.3, -0.21))),
@@ -158,6 +185,14 @@ export function createModels(scene, renderer) {
   const guns = {}
   for (const id of WEAPON_ORDER) if (gunGeo[id]) guns[id] = instanced(scene, gunGeo[id], skinMat, 24, false)
 
+  // soft dark patches that sit things on the ground, and the light cars throw ahead of them at night
+  const blobTex = glowTexture()
+  const flat = () => new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2)
+  const shade = instanced(scene, flat(), new THREE.MeshBasicMaterial({ map: blobTex, color: 0x000000, transparent: true, opacity: 0.6, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, fog: false }), 150, false)
+  const beams = instanced(scene, flat(), new THREE.MeshBasicMaterial({ map: blobTex, color: 0xffe2a8, transparent: true, opacity: 0.42, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -2 }), 26, false)
+  shade.renderOrder = 1; beams.renderOrder = 2
+  const ground = (mesh, x, z, h, w, l, y) => { m2.compose(v.set(x, y, z), q.setFromEuler(e.set(0, h, 0)), ONE); m2.scale(v.set(w, 1, l)); push(mesh, m2) }
+
   const counts = new Map()
   const push = (mesh, matrix, hex) => {
     const i = counts.get(mesh) || 0
@@ -174,7 +209,7 @@ export function createModels(scene, renderer) {
 
   const all = []
   for (const c of Object.values(cars)) all.push(c.body, c.glass, c.trim, c.lights)
-  all.push(wheels, ...Object.values(parts), ...Object.values(guns))
+  all.push(wheels, shade, beams, ...Object.values(parts), ...Object.values(guns))
 
   // Joint chain scratch matrices.
   const root = new THREE.Matrix4(), hips = new THREE.Matrix4(), torso = new THREE.Matrix4(), joint = new THREE.Matrix4(), low = new THREE.Matrix4()
@@ -186,6 +221,7 @@ export function createModels(scene, renderer) {
     car(c, x, z, h, night, time) {
       const set = cars[c.type], spec = VEHICLES[c.type], s = SHAPES[c.type]
       m.compose(v.set(x, c.y || 0, z), q.setFromEuler(e.set(c.pitch || 0, h, c.roll || 0, 'YXZ')), ONE)
+      ground(shade, x, z, h, spec.wid * 1.55, spec.len * 1.45, 0.045)
       const tint = c.dead ? 0x17140f : c.color
       push(set.body, m, tint); push(set.glass, m, c.dead ? 0x222222 : 0xffffff); push(set.trim, m, 0xffffff)
       push(set.lights, m, c.dead ? 0x222222 : 0xffffff)
@@ -194,8 +230,9 @@ export function createModels(scene, renderer) {
         joint.multiply(m2.makeRotationY(az > 0 ? -c.steer * 0.45 : 0)).multiply(low.makeRotationX(c.spin || 0))
         push(wheels, joint)
       }
-      if (c.dead || c.mode === 'parked') return
+      if (c.dead || (c.mode === 'parked' && !c.siren)) return
       const fx = Math.sin(h), fz = Math.cos(h), rx = -fz, rz = fx, half = spec.len / 2
+      if (night > 0.25 && c.driver && c.mode !== 'parked') ground(beams, x + fx * (half + 5.5), z + fz * (half + 5.5), h, s.bike ? 4 : 6.5, 13, 0.06)
       for (const side of s.bike ? [0] : [-1, 1]) {
         const ox = rx * side * (spec.wid / 2 - 0.35), oz = rz * side * (spec.wid / 2 - 0.35)
         if (night > 0.1) glow(x + ox + fx * (half + 0.1), 0.72, z + oz + fz * (half + 0.1), night, night * 0.9, night * 0.65)
@@ -210,6 +247,7 @@ export function createModels(scene, renderer) {
 
     person(p, x, z, h) {
       const fall = p.fall || 0
+      if (!p.seated) ground(shade, x, z, h, 0.95 + fall * 0.5, 0.95 + fall * 1.3, 0.04)
       root.compose(v.set(x, (p.y || 0) + fall * 0.16, z), q.setFromEuler(e.set(-fall * Math.PI / 2, h, 0, 'YXZ')), ONE)
       if (p.scale) root.scale(v.set(p.scale, p.scale, p.scale))
       if (p.rolling) { // a tumble around the middle of the body
@@ -226,6 +264,10 @@ export function createModels(scene, renderer) {
       if (p.kind === 'ped' && p.style === 2) push(parts.bag, torso, p.hair)
       local(joint, torso, 0, 0.71, 0.01)
       push(parts.head, joint, p.skin)
+      push(parts.face, joint); push(parts.brow, joint, p.hair); push(parts.brow2, joint, p.hair)
+      const open = p.talk ? 1 + Math.abs(Math.sin(p.talk * 9)) * 3.2 : 1
+      low.copy(joint).multiply(m2.makeTranslation(0, -0.07, 0.126)).scale(v.set(p.talk ? 0.8 : 1, open, 1))
+      push(parts.mouth, low)
       local(low, joint, 0, 0.012, -0.006)
       if (!(p.style === 3 && !p.female && !p.cap)) push(parts.hair, low, p.cap || p.hair)
       if (p.female && (p.style === 1 || p.style === 0)) push(parts.long, joint, p.hair)

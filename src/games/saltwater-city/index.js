@@ -1,7 +1,7 @@
 // Saltwater City: an open-world crime story in an original beach city.
 import * as THREE from 'three'
 import { createRenderer, applyView } from '../../core/gfx.js'
-import { buildMap, PLACES, PROPERTIES, BLOCK, NX, NZ, roadX, roadZ, SHORE, district } from './map.js'
+import { buildMap, PLACES, PROPERTIES, BLOCK, NX, NZ, ROAD, roadX, roadZ, SHORE, district } from './map.js'
 import { createScenery } from './scenery.js'
 import { createModels } from './models.js'
 import { createFx } from './fx.js'
@@ -12,6 +12,8 @@ import { createUI } from './ui.js'
 import { createSound } from './sound.js'
 import { createCine } from './cine.js'
 import { createLife } from './life.js'
+import { createStreet } from './street.js'
+import { createEvents } from './events.js'
 import { FIRST_EDITION, SECOND_EDITION, ENDINGS, NEWS, PEOPLE, CHAPTERS } from './story.js'
 import { VEHICLES, WEAPONS, WEAPON_ORDER, OUTFITS, STATIONS, CHASE_SONG, PAINTS } from './data.js'
 import { clamp, lerp, damp, wrap, dist, pick } from './util.js'
@@ -95,6 +97,7 @@ async function create(ctx) {
   const fx = createFx(scene)
   const sound = createSound(ctx.audio)
   const life = createLife(scene)
+  const street = createStreet(scene, map)
 
   const save = ctx.save.data
   const def = newSave()
@@ -156,7 +159,7 @@ async function create(ctx) {
 
   const start = save.at ? { x: save.at[0], z: save.at[1] } : map.place('bar', 'walk')
   if (!save.at) start.z += 0.8
-  const player = makePerson('player', start.x, start.z, { hp: 100, h: Math.PI, hair: 0x1b1411, skin: 0xb5784a, armor: save.armor, weapon: save.weapon, car: null, scale: 1.02 })
+  const player = makePerson('player', start.x, start.z, { hp: 100, h: Math.PI, hair: 0x1b1411, skin: 0xb5784a, female: false, style: 0, armor: save.armor, weapon: save.weapon, car: null, scale: 1.02 })
 
   const W = {
     ctx, map, fx, sites, diff: ctx.difficulty, player, cars: [], people: [], pickups: [], rockets: [],
@@ -164,6 +167,8 @@ async function create(ctx) {
     you: () => (player.car ? player.car : player),
   }
   W.heading = () => cam.yaw
+  W.light = axis => street.light(axis, W.time)
+  W.seenAt = null; W.wet = 0
   W.north = () => save.cam === 'north'
   W.toggleView = () => {
     save.cam = W.north() ? 'follow' : 'north'
@@ -175,11 +180,14 @@ async function create(ctx) {
   const missions = createMissions(W)
   W.missions = missions
   const cine = createCine(W, ctx.ui)
+  const events = createEvents(W, { say: lines => ui.say(lines), money: n => { save.money += n; ctx.audio.play('coin'); dirty = true }, drop: (x, z, n) => drop(x, z, 'cash', n) })
+  W.eventBlip = () => events.blip()
+  const fountains = []
   W.playScene = (lines, done, opts) => { ui.hush(); cine.play(lines, done, opts) }
   let wet = 0, weather = 0, weatherT = 150
 
   const cam = { yaw: player.h, pitch: 0.22, dist: 5, free: 0, shake: 0, x: 0, y: 3, z: 0 }
-  let hurt = 0, sinceHit = 9, bust = 0, down = null, promptText = '', radioStation = 0, radioT = 4, songKey = '', popT = 0, callT = 0, policeT = 0, sightT = 0, propT = 0, prompted = {}
+  let hurt = 0, sinceHit = 9, bust = 0, down = null, promptText = '', radioStation = 0, radioT = 4, songKey = '', popT = 0, callT = 0, policeT = 0, blockT = 12, sightT = 0, propT = 0, prompted = {}
   let quality = ctx.quality, view = ctx.view, dirty = true, aimTarget = null
 
   const hint = (key, text) => { if (!prompted[key]) { prompted[key] = true; ctx.toast(text) } }
@@ -210,8 +218,8 @@ async function create(ctx) {
 
   // ---- police ----
   function setWanted(n) {
-    if (n <= 0) { W.wanted = 0; W.heat = 0; W.unseen = 0; bust = 0; for (const c of W.cars) if (c.mode === 'police') { c.mode = 'parked'; c.driver = null; c.siren = false } return }
-    if (n > W.wanted) { W.wanted = Math.min(5, n); W.heat = Math.max(W.heat, HEAT[W.wanted]); W.unseen = 0; policeT = 0.6; ctx.audio.play('error') }
+    if (n <= 0) { W.wanted = 0; W.heat = 0; W.unseen = 0; bust = 0; for (const c of W.cars) if (c.mode === 'police' || c.block) { c.mode = 'parked'; c.driver = null; c.siren = false; c.block = false } return }
+    if (n > W.wanted) { W.seenAt = { x: W.you().x, z: W.you().z }; W.wanted = Math.min(5, n); W.heat = Math.max(W.heat, HEAT[W.wanted]); W.unseen = 0; policeT = 0.6; ctx.audio.play('error') }
   }
   /** Raises heat if anyone is there to see it. */
   function crime(amount, x, z, always = false) {
@@ -219,6 +227,7 @@ async function create(ctx) {
     if (!seen) return
     W.heat += amount * ctx.difficulty.mix([0.6, 1, 1.35])
     W.unseen = 0
+    W.seenAt = { x: W.you().x, z: W.you().z }
     let n = 0
     while (n < 5 && W.heat >= HEAT[n + 1]) n++
     if (n > W.wanted) { W.wanted = n; policeT = Math.min(policeT, 0.6); ctx.audio.play('error'); hint('wanted', 'Wanted! Get out of sight, or drive into a respray shop (S).') }
@@ -343,6 +352,7 @@ async function create(ctx) {
     if (inside) { exit(true); damagePlayer(level === 0 ? 60 : 110) }
     else if (car.driver === 'ai' && car.mode !== 'police') { car.driver = null }
     car.mode = 'phys'; car.driver = null
+    if (car.type === 'armored' && !car.mission && car.blame) { for (let k = 0; k < 6; k++) drop(car.x + Math.cos(k) * 3.5, car.z + Math.sin(k) * 3.5, 'cash', Math.round((350 + Math.random() * 500) * ctx.difficulty.reward)); crime(60, car.x, car.z, true); ctx.toast('The cash box burst open') }
     if (car.blame) { save.stats.wrecks++; if (car.type === 'police') crime(20, car.x, car.z, true) }
     explode(car.x, car.z, 8, 150, car.blame || inside)
   }
@@ -674,6 +684,8 @@ async function create(ctx) {
     objective() {
       if (missions.active) return missions.target() || W.waypoint
       if (fare) return fare
+      const ev = events.target()
+      if (ev) return ev
       return W.waypoint || missions.markers().find(m => m.kind === 'story') || null
     },
   })
@@ -727,9 +739,12 @@ async function create(ctx) {
         if (!cover) seen = true
       }
       W.unseen = seen ? 0 : W.unseen + 0.5
+      if (seen || !W.seenAt) W.seenAt = { x: me.x, z: me.z }
       const patience = ctx.difficulty.mix([10, 14, 20]) + stars * ctx.difficulty.mix([2, 3, 4])
       if (W.unseen >= patience) { setWanted(0); ctx.audio.play('confirm'); ctx.toast('You lost them'); if (!missions.active) checkpoint() }
     }
+    blockT -= dt
+    if (stars >= 3 && blockT <= 0 && player.car && Math.abs(player.car.speed) > 12 && !W.gunner) { blockT = ctx.difficulty.mix([42, 28, 19]); roadblock() }
     policeT -= dt
     if (policeT > 0 || !W.wanted) return
     policeT = ctx.difficulty.mix([4, 2.5, 1.8])
@@ -739,6 +754,47 @@ async function create(ctx) {
       const c = spawnTraffic(W, me, 65, 160)
       if (c) { Object.assign(c, { type: 'police', spec: VEHICLES.police, color: 0x1c2a4a, hp: 130, maxHp: 130, mode: 'police', ai: {}, siren: true, crew: 2 }) }
     }
+  }
+
+  /** Two cruisers nose to tail across the street ahead, with officers behind them. The pavements stay open. */
+  function roadblock() {
+    const car = player.car, alongX = Math.abs(car.vx) > Math.abs(car.vz), dir = Math.sign(alongX ? car.vx : car.vz) || 1
+    const lane = alongX ? clamp(Math.round(car.z / BLOCK + NZ / 2), 0, NZ) : clamp(Math.round(car.x / BLOCK + NX / 2), 0, NX)
+    const block = Math.floor((alongX ? car.x / BLOCK + NX / 2 : car.z / BLOCK + NZ / 2)) + dir * 2
+    if (block < 0 || block >= (alongX ? NX : NZ)) return false
+    if (Math.abs((alongX ? car.z - roadZ(lane) : car.x - roadX(lane))) > ROAD) return false
+    const x = alongX ? roadX(block) + BLOCK / 2 : roadX(lane), z = alongX ? roadZ(lane) : roadZ(block) + BLOCK / 2
+    W.cars = W.cars.filter(c => c.keep || c.mine || c === player.car || dist(c.x, c.z, x, z) > 12)
+    for (const k of [-1, 1]) {
+      const cx = alongX ? x + k * 0.5 : x + k * 2.55, cz = alongX ? z + k * 2.55 : z + k * 0.5
+      W.cars.push(makeCar('police', cx, cz, alongX ? 0 : Math.PI / 2, { siren: true, block: true }))
+      if (W.people.length < 50) W.people.push(makePerson('cop', (alongX ? x + dir * 3.2 : cx), (alongX ? cz : z + dir * 3.2), { weapon: W.wanted >= 4 ? 'smg' : 'pistol', hp: 60 + W.wanted * 6, shirt: 0x1c2a4a, pants: 0x14182a, cap: 0x10162a, h: alongX ? -dir * Math.PI / 2 : dir > 0 ? Math.PI : 0 }))
+    }
+    hint('block', 'Roadblock ahead! Squeeze past on the pavement, or turn off.')
+    return true
+  }
+
+  /** What a car does to the things on the pavement. */
+  function propHit(t, c, v) {
+    const mine = c === player.car, near = dist(t.x, t.z, W.you().x, W.you().z)
+    if (near < 60) ctx.audio.play('hit', { volume: clamp(1 - near / 60, 0.1, 0.8) * (t.kind === 'cone' ? 0.4 : 1) })
+    fx.spark(t.x, 0.6, t.z, t.kind === 'mast' ? 12 : 4)
+    if (t.kind === 'hydrant') { fountains.push({ x: t.hx, z: t.hz, t: 16 }); if (fountains.length > 4) fountains.shift() }
+    if (t.kind === 'mast' || t.kind === 'hydrant') { damageCar(c, t.kind === 'mast' ? 6 + v * 0.5 : 3, false); if (mine) crime(1, t.x, t.z) }
+    if (mine) { ctx.input.rumble(t.kind === 'mast' ? 0.7 : 0.3, 90); if (t.kind === 'mast' && !ctx.settings.reducedMotion) cam.shake = Math.min(0.5, cam.shake + 0.25) }
+  }
+
+  /** Rubber on the road behind the back wheels of anything sliding, braking hard or spinning its tyres. */
+  function skid(c, dt) {
+    const speed = Math.abs(c.speed), mine = c === player.car
+    const launch = mine && c.throttle > 0.9 && speed < 7 && speed > 0.4 && c.spec.accel >= 15
+    const on = c.spec.mass >= 1 && (c.drift > 5.5 || (c.braking && speed > 13 && mine) || (mine && ctx.input.down('hand') && speed > 7) || launch)
+    if (!on) { c.skid = null; return }
+    const fx_ = Math.sin(c.h), fz_ = Math.cos(c.h), back = c.spec.len * 0.31, half = c.spec.wid / 2 - 0.2
+    const now = [-1, 1].map(s => ({ x: c.x - fx_ * back - fz_ * half * s, z: c.z - fz_ * back + fx_ * half * s }))
+    if (c.skid) for (const k of [0, 1]) street.mark(c.skid[k].x, c.skid[k].z, now[k].x, now[k].z)
+    c.skid = now
+    if (mine && Math.random() < dt * (launch ? 30 : 14)) fx.smoke(now[Math.random() < 0.5 ? 0 : 1].x, 0.25, now[0].z)
   }
 
   function updateCars(dt) {
@@ -763,11 +819,21 @@ async function create(ctx) {
         if (c.drift > 6 && Math.random() < dt * 20) fx.dust(c.x - Math.sin(c.h) * 2, c.z - Math.cos(c.h) * 2)
       } else if (c.mode === 'traffic') updateTraffic(c, dt, W)
       else if (c.mode === 'police') {
-        const d = dist(c.x, c.z, me.x, me.z), onFoot = !player.car
-        driveTo(c, me.x, me.z, dt, W, { speed: c.spec.top * ctx.difficulty.mix([0.66, 0.82, 0.95]), stopAt: onFoot ? 9 : 0 })
+        const d = dist(c.x, c.z, me.x, me.z), onFoot = !player.car, hot = W.unseen < 1.5 || !W.seenAt
+        if (hot) { c.search = null; driveTo(c, me.x, me.z, dt, W, { speed: c.spec.top * ctx.difficulty.mix([0.66, 0.82, 0.95]), stopAt: onFoot ? 9 : 0 }) }
+        else {
+          // out of sight: sweep the streets around where you were last seen
+          if (!c.search || dist(c.x, c.z, c.search.x, c.search.z) < 14) {
+            const n = map.nodeAt(W.seenAt.x, W.seenAt.z)
+            c.search = { x: roadX(clamp(n.i + Math.floor(Math.random() * 3) - 1, 0, NX)), z: roadZ(clamp(n.j + Math.floor(Math.random() * 3) - 1, 0, NZ)) }
+          }
+          driveTo(c, c.search.x, c.search.z, dt, W, { speed: c.spec.top * 0.5 })
+        }
         hitWalls(c, W)
+        // from three stars they shoot from the car
+        if (W.wanted >= 3 && hot && d < 28 && !c.dead && (c.gunT = (c.gunT ?? 2) - dt) <= 0) { c.gunT = ctx.difficulty.mix([3.2, 2.1, 1.4]); if (map.sees(c.x, c.z, me.x, me.z)) shoot(c, 'pistol', Math.atan2(me.x - c.x, me.z - c.z), d) }
         const slow = !onFoot && Math.abs(player.car.speed) < 3
-        if (c.crew > 0 && d < 16 && (onFoot || slow) && Math.abs(c.speed) < 4 && W.people.length < 52) {
+        if (c.crew > 0 && hot && d < 16 && (onFoot || slow) && Math.abs(c.speed) < 4 && W.people.length < 52) {
           for (let k = 0; k < c.crew; k++) {
             const a = c.h + (k ? -1.57 : 1.57)
             W.people.push(makePerson('cop', c.x + Math.sin(a) * 1.8, c.z + Math.cos(a) * 1.8, { weapon: W.wanted >= 4 && k ? 'smg' : 'pistol', hp: 60 + W.wanted * 6, shirt: 0x1c2a4a, pants: 0x14182a, cap: 0x10162a }))
@@ -780,10 +846,13 @@ async function create(ctx) {
       } else if (c.mode === 'flee' || c.mode === 'race' || c.mode === 'ram' || c.mode === 'tail') hitWalls(c, W) // driven by the mission
       else if (c.mode === 'phys' || Math.abs(c.vx) + Math.abs(c.vz) > 0.05) { coast(c, dt, W); hitWalls(c, W); if (c.mode === 'phys' && Math.abs(c.vx) + Math.abs(c.vz) < 0.1) c.mode = 'parked' }
       c.spin += (c.speed / 0.39) * dt
+      skid(c, dt)
       if (c.burn) { c.burn -= dt; if (Math.random() < dt * 20) fx.fire(c.x + Math.sin(c.h) * 1.5, 1.1, c.z + Math.cos(c.h) * 1.5); if (c.burn <= 0) wreck(c) }
       else if (c.hp < c.maxHp * 0.45 && Math.random() < dt * 7) fx.smoke(c.x + Math.sin(c.h) * 1.7, 1.1, c.z + Math.cos(c.h) * 1.7, c.hp < c.maxHp * 0.25)
     }
     collideCars(W)
+    street.update(dt, W.time, W.cars, propHit)
+    for (let i = fountains.length - 1; i >= 0; i--) { const f = fountains[i]; if ((f.t -= dt) <= 0) fountains.splice(i, 1); else if (dist(f.x, f.z, me.x, me.z) < 90 && Math.random() < dt * 22 * quality.particles) fx.jet(f.x, f.z) }
     // cars against people
     for (const c of W.cars) {
       const v = Math.hypot(c.vx, c.vz)
@@ -831,6 +900,7 @@ async function create(ctx) {
       speed = sprint ? 8 : mag < 0.6 ? 2.6 : 5.2
     }
     walk(player, heading, speed, dt, W, player.aimT > 0 ? player.h : speed ? heading : player.h)
+    street.push(player, 0.35)
     if (player.z > SHORE - 3 && Math.random() < dt * 6) fx.splash(player.x, player.z, 0x9fd8ff)
     for (const c of W.cars) { // don't walk through parked cars
       const d = dist(player.x, player.z, c.x, c.z)
@@ -946,6 +1016,7 @@ async function create(ctx) {
     // the weather turns now and then
     if ((weatherT -= dt) <= 0) { weather = weather ? 0 : Math.random() < 0.45 ? 1 : 0; weatherT = weather ? 70 + Math.random() * 60 : 160 + Math.random() * 120 }
     wet = damp(wet, weather, 0.15, dt)
+    W.wet = wet
     sinceHit += dt
     hurt = Math.max(0, hurt - dt * 1.4)
     bust = Math.max(0, bust - dt)
@@ -995,13 +1066,14 @@ async function create(ctx) {
     }
 
     if (!down && !W.scope) { interactions(); pickups(dt); updateTaxi(dt) }
+    events.update(dt, !!down || !!fare)
     if (!ui.isOpen && !cine.active) missions.update(dt)
     if (input.pressed('map') && !ui.isOpen) ui.map()
     if (W.waypoint && dist(W.you().x, W.you().z, W.waypoint.x, W.waypoint.z) < 12) W.waypoint = null
     music(dt)
     life.update(dt, W.time, W.scope || W.you(), player.car ? 11 : player.moving > 1.2 ? 6 : 2.5, scenery.night || 0, quality.particles, W)
 
-    if ((popT -= dt) <= 0) { popT = 0.5; populate() }
+    if ((popT -= dt) <= 0) { popT = 0.5; populate(); street.tidy(W.you().x, W.you().z) }
     // whoever has the next job rings once things are quiet
     const nextJob = STORY[save.story]
     if (nextJob && nextJob.call && save.rang !== nextJob.id && !missions.active && !W.wanted && !down) {
@@ -1205,6 +1277,7 @@ async function create(ctx) {
         if (projected.z < 1 && Math.abs(projected.x) < 1) cross = { x: (projected.x * 0.5 + 0.5) * view.w, y: (-projected.y * 0.5 + 0.5) * view.h }
       }
       let objective = missions.text()
+      if (!objective && events.text()) objective = events.text()
       if (!objective && fare) objective = fare.stage === 'pickup' ? 'Pick up the fare' : `Take them there  ${Math.ceil(Math.max(0, fare.t))}s`
       const goal = W.objective()
       if (!objective && save.story === 0 && goal && dist(x, z, goal.x, goal.z) <= 14) objective = `Walk into the gold light and press ${keyName('use')}`
@@ -1258,7 +1331,7 @@ async function create(ctx) {
       ctx.ui.replaceChildren()
     },
     // for tests and screenshots
-    debug: { W, cam, missions, enter, exit, ui, cine, renderer },
+    debug: { W, cam, missions, enter, exit, ui, cine, renderer, events, street, roadblock, police },
   }
 }
 

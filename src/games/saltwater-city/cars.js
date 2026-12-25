@@ -39,7 +39,9 @@ export function drive(car, inp, dt, W) {
   fx = Math.sin(car.h); fz = Math.cos(car.h); rx = -fz; rz = fx
   vf = wx * fx + wz * fz; vl = wx * rx + wz * rz
   const beach = car.z > roadZ(NZ) + 16
-  const grip = inp.hand && spd > 6 ? 1.6 : beach ? 3.5 : s.grip
+  // tyres let go progressively: the more the car is already sliding, the less they hold
+  const slide = clamp((Math.abs(vl) - 2.5) / 9, 0, 1)
+  const grip = inp.hand && spd > 6 ? 1.6 : beach ? 3.5 : s.grip * (0.92 - 0.42 * slide) * (W.wet ? 1 - 0.22 * W.wet : 1)
   const nl = vl * Math.exp(-grip * dt)
   vf += (Math.abs(vl) - Math.abs(nl)) * 0.25 * Math.sign(vf)
   vl = nl
@@ -48,8 +50,8 @@ export function drive(car, inp, dt, W) {
   car.vx = fx * vf + rx * vl; car.vz = fz * vf + rz * vl
   car.speed = vf
   car.x += car.vx * dt; car.z += car.vz * dt
-  car.roll = damp(car.roll, car.steer * clamp(vf / (s.mass < 1 ? 16 : 30), -1, 1) * (s.mass < 1 ? 0.55 : 0.05), 8, dt)
-  car.pitch = damp(car.pitch, car.braking ? 0.025 : inp.throttle > 0 && vf < 20 ? -0.018 : 0, 6, dt)
+  car.roll = damp(car.roll, s.mass < 1 ? car.steer * clamp(vf / 16, -1, 1) * 0.55 : clamp(car.steer * clamp(vf / 26, -1, 1) * 0.075 + vl * 0.012, -0.14, 0.14), 7, dt)
+  car.pitch = damp(car.pitch, car.braking ? 0.045 : inp.throttle > 0 && vf < s.top * 0.6 ? -0.03 * inp.throttle : 0, 5, dt)
 }
 
 /** Keeps a car out of buildings, hurting it in proportion to the impact. */
@@ -117,7 +119,7 @@ function extend(ai) {
   const nd = options.length ? pick(options) : (ai.d + 2) % 4
   const a = laneEnd(ai.i, ai.j, ai.d), b = laneStart(ni, nj, nd)
   const corner = nd % 2 === ai.d % 2 ? { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 } : ai.d % 2 === 0 ? { x: b.x, z: a.z } : { x: a.x, z: b.z }
-  ai.path.push(a)
+  ai.path.push({ ...a, stop: ai.d % 2 })
   const turning = nd !== ai.d
   for (const t of [0.33, 0.66]) {
     const u = 1 - t
@@ -137,9 +139,9 @@ export function spawnTraffic(W, around, minR, maxR) {
     const away = dist(x, z, around.x, around.z)
     if (away < minR || away > maxR) continue
     if (W.cars.some(c => dist(c.x, c.z, x, z) < 12)) continue
-    const type = pick(['sedan', 'sedan', 'sedan', 'coupe', 'muscle', 'van', 'pickup', 'taxi', 'taxi', 'bike', 'bike'])
+    const type = Math.random() < 0.025 ? 'armored' : pick(['sedan', 'sedan', 'sedan', 'coupe', 'muscle', 'van', 'pickup', 'taxi', 'taxi', 'bike', 'bike'])
     const car = makeCar(type, x, z, Math.atan2(DIRS[d][0], DIRS[d][1]), { mode: 'traffic', driver: 'ai', ai: { i, j, d, path: [], wait: 0, ghost: 0, cruise: 9 + Math.random() * 4 } })
-    car.ai.path.push(b)
+    car.ai.path.push({ ...b, stop: d % 2 })
     W.cars.push(car)
     return car
   }
@@ -162,10 +164,14 @@ export function updateTraffic(car, dt, W) {
   while (ai.path.length < 3) extend(ai)
   let next = ai.path[0]
   if (dist(car.x, car.z, next.x, next.z) < 1.6) { ai.path.shift(); next = ai.path[0] }
-  const stop = ai.ghost <= 0 && blocked(W, car)
-  if (stop) { ai.wait += dt; if (ai.wait > 5) { ai.ghost = 2.5; ai.wait = 0 } if (ai.wait > 1.4 && Math.random() < dt * 0.5) car.horn = 0.3 } else ai.wait = 0
+  const jam = ai.ghost <= 0 && blocked(W, car)
+  // wait at the line on red; on amber only if there is room to stop
+  const gap = next.stop === undefined || !W.light ? 99 : dist(car.x, car.z, next.x, next.z), lamp = gap < 14 ? W.light(next.stop) : 'green'
+  const held = lamp === 'red' || (lamp === 'amber' && gap > 5)
+  const stop = jam || (held && gap < 3.5)
+  if (jam) { ai.wait += dt; if (ai.wait > 5) { ai.ghost = 2.5; ai.wait = 0 } if (ai.wait > 1.4 && Math.random() < dt * 0.5) car.horn = 0.3 } else ai.wait = 0
   ai.ghost -= dt
-  const target = stop ? 0 : next.slow ? 6 : ai.cruise
+  const target = stop ? 0 : held ? 4.5 : next.slow ? 6 : ai.cruise // roll up to the line
   car.braking = target < car.speed - 0.5 || stop
   car.speed = car.speed < target ? Math.min(target, car.speed + 6 * dt) : Math.max(target, car.speed - 22 * dt)
   const want = Math.atan2(next.x - car.x, next.z - car.z)

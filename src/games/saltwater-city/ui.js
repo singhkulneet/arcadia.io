@@ -81,6 +81,11 @@ export function createUI(W, root) {
     for (const m of W.missions.markers()) dot(m.x, m.z, '#' + m.color.toString(16).padStart(6, '0'), m.icon, big ? 19 : 10)
     for (const p of W.people) if (!p.dead && (p.kind === 'foe' || (p.kind === 'cop' && W.wanted))) dot(p.x, p.z, p.kind === 'cop' ? '#4f8bff' : '#ff4d4d', '', 5)
     for (const c of W.cars) if (c.mode === 'police' && W.wanted) dot(c.x, c.z, Math.floor(W.time * 4) % 2 ? '#ff4d4d' : '#4f8bff', '', 6)
+    for (const c of W.cars) if (c.block && W.wanted && !c.dead) dot(c.x, c.z, '#4f8bff', '', 6)
+    const ev = W.eventBlip && W.eventBlip()
+    if (ev) dot(ev.x, ev.z, ev.color, ev.icon, big ? 15 : 9)
+    // where the police are looking, once they've lost sight of you
+    if (W.wanted && W.unseen > 1.5 && W.seenAt) { g.strokeStyle = Math.floor(W.time * 3) % 2 ? 'rgba(255,90,90,.9)' : 'rgba(90,140,255,.9)'; g.lineWidth = big ? 6 : 5; g.beginPath(); g.arc(...P(W.seenAt.x, W.seenAt.z), 60 * (big ? 0.75 : W.player.car ? 0.95 : 1.3), 0, 7); g.stroke() }
     const t = W.objective()
     if (t) dot(t.x, t.z, '#ffe14d', '', big ? 16 : 9)
   }
