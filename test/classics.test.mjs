@@ -63,3 +63,31 @@ test('keystone: a piece can be held once, then swapped back', async () => {
   assert.notEqual(await shot(), before)
   assert.deepEqual(errors, []); await page.close()
 })
+
+test('shardfall: a clumsy player clears the first panel on Fun, and the ball stays in the frame and under its top speed', async () => {
+  const { page, errors } = await start('shardfall')
+  const out = await page.evaluate(() => {
+    const d = __shell.session.canvas.dev; d.bot(0.5)
+    let fastest = 0, outside = 0
+    for (let n = 0; n < 600 && d.get().level === 0 && d.get().playing; n++) {
+      __shell.step(60)
+      for (const b of d.get().balls) { fastest = Math.max(fastest, b.v); if (b.x < 0 || b.x > 640 || b.y < 0) outside++ }
+    }
+    return { ...d.get(), fastest, outside }
+  })
+  assert.equal(out.level, 1, 'panel 1 was not cleared'); assert.ok(out.lives >= 3, `only ${out.lives} lives left`)
+  assert.equal(out.outside, 0); assert.ok(out.fastest <= out.cap + 1, `ball reached ${out.fastest}`)
+  assert.deepEqual(errors, []); await page.close()
+})
+
+test('shardfall: the warden on panel 6 can be struck and shattered', async () => {
+  const { page, errors } = await start('shardfall')
+  const out = await page.evaluate(() => {
+    const d = __shell.session.canvas.dev; d.begin(5); d.bot(0.3)
+    const first = d.get().warden
+    for (let n = 0; n < 900 && d.get().warden && d.get().playing; n++) __shell.step(60)
+    return { first, ...d.get() }
+  })
+  assert.ok(out.first && out.first.hp >= 5); assert.equal(out.warden, null); assert.equal(out.wardens, 1)
+  assert.deepEqual(errors, []); await page.close()
+})

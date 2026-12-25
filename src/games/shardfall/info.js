@@ -6,7 +6,7 @@ export default {
   id: 'shardfall',
   title: 'Shardfall',
   kind: 'Brick breaker',
-  text: 'Smash a glass mosaic with a ball of light, and time your tap to burn straight through it.',
+  text: 'Relight a dark cathedral, window by window, with a ball of light. Time your tap to burn straight through the glass.',
   category: 'classic',
   players: { max: 1 },
   orientation: 'landscape',

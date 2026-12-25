@@ -1,5 +1,7 @@
 // Shardfall: break a glass mosaic with a ball of light. Twist: tap just as the ball meets the paddle
 // to "surge", and it burns straight through the glass for a moment.
+// The eighteen panels are the windows of a dark cathedral, six to a wing. The last window of each wing
+// is kept by a warden, a glass eye that drifts under the panes and drops shards on the paddle.
 import { clamp, rng, roundRect, createStage, createFx, createHud, createMenus, gestures, bestWatch, glow, offscreen, bestLine, record, topScore } from '../arcade-kit/kit.js'
 
 const W = 640, H = 380, COLS = 12, BW = 52, BH = 20, BX = 8, BY = 34, PY = 352, R = 6
@@ -36,11 +38,19 @@ function layout(n) {
 
 const GLASS = { 1: '#4fd8ff', 2: '#a57bff', 3: '#ff6fae', s: '#8d9bb0', p: '#ffffff', b: '#ffa63d' }
 const POWERS = { wide: ['#63e6a2', 'W', 'Wide paddle'], multi: ['#ffd34d', '×3', 'Three balls'], slow: ['#7fb8ff', '≈', 'Slow ball'], catch: ['#d58bff', 'C', 'Catch'], net: ['#4ff0e0', '‾', 'Safety net'], life: ['#ff6b7d', '♥', 'Extra life'], blast: ['#ff9a4d', '↑', 'Blaster'] }
+// rally: how many paddle hits keep quickening the ball. eye: the warden's strength. shard: seconds between its shots.
 const MODE = [
-  { lives: 5, speed: 235, paddle: 104, drop: 0.2, window: 0.2, net: true },
-  { lives: 3, speed: 300, paddle: 84, drop: 0.13, window: 0.14, net: false },
-  { lives: 2, speed: 365, paddle: 68, drop: 0.09, window: 0.1, net: false },
+  { lives: 5, speed: 235, paddle: 104, drop: 0.2, window: 0.2, net: true, rally: 6, eye: 5, shard: 3.4 },
+  { lives: 3, speed: 300, paddle: 84, drop: 0.13, window: 0.14, net: false, rally: 10, eye: 8, shard: 2.4 },
+  { lives: 2, speed: 365, paddle: 68, drop: 0.09, window: 0.1, net: false, rally: 14, eye: 11, shard: 1.7 },
 ]
+const WINGS = [
+  { name: 'The Nave', sky: ['#0b0f24', '#2a1240'], hue: 265, line: 'The great windows went dark long ago. Wake them, pane by pane.' },
+  { name: 'The Cloister', sky: ['#06171c', '#0f3a3c'], hue: 165, line: 'Moss on the sills, and something watching from the glass.' },
+  { name: 'The Spire', sky: ['#1c0d0a', '#47211c'], hue: 22, line: 'The last windows, nearest the bell. The wardens will not give them up.' },
+]
+const wingOf = n => WINGS[Math.floor(n / 6) % 3]
+const guarded = n => n % 6 === 5
 const SONG = { bpm: 104, bars: 4, tracks: [
   { wave: 'triangle', volume: 0.11, decay: 0.4, notes: 'A2 - - A3 - - E3 - F2 - - F3 - - C3 - C3 - - C4 - - G3 - G2 - - G3 - - B2 -' },
   { wave: 'sine', volume: 0.07, decay: 0.5, notes: '- - E5 - - - C5 - - - A4 - - - C5 - - - G5 - - - E5 - - - D5 - B4 - - -' },
@@ -67,20 +77,39 @@ export default {
     let bricks = [], balls = [], drops = [], paddle = { x: W / 2, px: W / 2, w: mode.paddle, v: 0 }
     let level = 0, score = 0, lives = mode.lives, combo = 0, playing = false, left = 0
     let bolts = [], reload = 0, lost_ = 0, beaten = () => false
-    let timers = { wide: 0, slow: 0, catch: 0, blast: 0 }, net = false, surge = -1, flash = 0, clock = 0
+    let timers = { wide: 0, slow: 0, catch: 0, blast: 0, crack: 0 }, net = false, surge = -1, flash = 0, clock = 0
+    let rally = 0, warden = null, shots = [], rings = [], squash = 0, painted = WINGS[0], bot = 0
 
     const stage = createStage(ctx, W, H, { paint: (g, view, st) => {
-      const bg = g.createLinearGradient(0, 0, 0, view.h); bg.addColorStop(0, '#0b0f24'); bg.addColorStop(1, '#2a1240')
+      const wing = painted
+      const bg = g.createLinearGradient(0, 0, 0, view.h); bg.addColorStop(0, wing.sky[0]); bg.addColorStop(1, wing.sky[1])
       g.fillStyle = bg; g.fillRect(0, 0, view.w, view.h)
       const r = rng(5)
       for (let i = 0; i < 26; i++) { // great dim shards of a broken window
         const x = r() * view.w, y = r() * view.h, s = 30 + r() * 130
-        g.fillStyle = `hsla(${200 + r() * 130},70%,60%,${0.025 + r() * 0.04})`
+        g.fillStyle = `hsla(${wing.hue - 60 + r() * 120},70%,60%,${0.025 + r() * 0.04})`
         g.beginPath(); g.moveTo(x, y - s); g.lineTo(x + s * (0.2 + r() * 0.6), y + s * r()); g.lineTo(x - s * (0.2 + r() * 0.6), y + s * (0.2 + r() * 0.5)); g.fill()
       }
       g.translate(st.ox, st.oy); g.scale(st.s, st.s)
       g.fillStyle = 'rgba(4,6,16,.55)'; roundRect(g, -4, -4, W + 8, H + 8, 14); g.fill()
       g.strokeStyle = 'rgba(160,190,255,.28)'; g.lineWidth = 2; g.stroke()
+      // the dark rose window this wing is named for, behind the panes
+      g.save(); roundRect(g, 0, 0, W, H, 10); g.clip()
+      const cx = W / 2, cy = 150
+      for (let ring = 0; ring < 3; ring++) {
+        const n = 8 + ring * 8, r0 = 34 + ring * 52, r1 = r0 + 46
+        for (let i = 0; i < n; i++) {
+          const a0 = i / n * 6.2832, a1 = (i + 1) / n * 6.2832, mid = (a0 + a1) / 2
+          g.beginPath(); g.moveTo(cx + Math.cos(a0) * r0, cy + Math.sin(a0) * r0)
+          g.quadraticCurveTo(cx + Math.cos(mid) * (r1 + 14), cy + Math.sin(mid) * (r1 + 14), cx + Math.cos(a1) * r0, cy + Math.sin(a1) * r0); g.closePath()
+          g.fillStyle = `hsla(${wing.hue + (i % 4) * 18 - ring * 14},65%,${42 + (i % 3) * 8}%,${0.05 + r() * 0.05})`; g.fill()
+          g.strokeStyle = 'rgba(0,0,0,.35)'; g.lineWidth = 1.5; g.stroke()
+        }
+      }
+      g.fillStyle = `hsla(${wing.hue},70%,70%,.1)`; g.beginPath(); g.arc(cx, cy, 30, 0, 7); g.fill()
+      const fall = g.createLinearGradient(0, 0, 0, H); fall.addColorStop(0, `hsla(${wing.hue},80%,70%,.07)`); fall.addColorStop(1, 'rgba(0,0,0,0)')
+      g.fillStyle = fall; g.beginPath(); g.moveTo(cx - 60, 0); g.lineTo(cx + 60, 0); g.lineTo(cx + 250, H); g.lineTo(cx - 250, H); g.fill()
+      g.restore()
     } })
     const fx = createFx(ctx), hud = createHud(ctx), menus = createMenus(ctx)
 
@@ -106,15 +135,23 @@ export default {
       layout(level).forEach((row, y) => [...row].forEach((c, x) => {
         if (c === '.') return
         const type = c >= '1' && c <= '3' ? 'n' : c
-        bricks.push({ cx: x, cy: y, x: BX + x * BW, y: BY + y * BH, type, hp: type === 'n' ? +c : 1, max: type === 'n' ? +c : 1, glint: 0 })
+        bricks.push({ cx: x, cy: y, x: BX + x * BW, y: BY + y * BH, type, hp: type === 'n' ? +c : 1, max: type === 'n' ? +c : 1, glint: 0, in: -(x + y) * 0.03 })
         if (type !== 's') left++
       }))
-      fx.banner(W / 2, H * 0.62, `Panel ${level + 1}`, level === 0 ? 'Tap as the ball lands to surge' : '')
-      drops = []; balls = []; timers = { wide: 0, slow: 0, catch: 0, blast: 0 }; net = mode.net; combo = 0; bolts = []; lost_ = 0
+      const wing = wingOf(level), rows = layout(level).length
+      if (wing !== painted) { painted = wing; stage.repaint() }
+      // The last window of each wing has a keeper, drifting in the open air under the panes.
+      warden = guarded(level) ? { x: W / 2, y: BY + rows * BH + 44, home: BY + rows * BH + 44, hp: mode.eye, max: mode.eye, t: 0, cool: mode.shard, hurt: 0, r: 21 } : null
+      if (warden) left++
+      fx.banner(W / 2, H * 0.62, warden ? 'The warden wakes' : level % 6 === 0 && level < 18 ? wing.name : `Panel ${level + 1}`,
+        level === 0 ? 'Tap as the ball lands to surge' : warden ? 'Strike the eye. Shards crack the paddle' : level % 6 === 0 && level < 18 ? `Window ${level + 1} of 18` : '', warden ? '#ff9a8a' : '#ffe08a')
+      drops = []; balls = []; timers = { wide: 0, slow: 0, catch: 0, blast: 0, crack: 0 }; net = mode.net; combo = 0; bolts = []; lost_ = 0; shots = []; rings = []
       serve()
     }
-    function serve() { balls.push({ x: paddle.x, y: PY - R - 1, px: paddle.x, py: PY - R - 1, vx: 0, vy: 0, held: true, off: 0, fire: 0, trail: [] }) }
-    const speed = () => mode.speed * (1 + Math.min(level, 20) * 0.015) * (timers.slow > 0 ? 0.72 : 1)
+    function serve() { rally = 0; balls.push({ x: paddle.x, y: PY - R - 1, px: paddle.x, py: PY - R - 1, vx: 0, vy: 0, held: true, off: 0, fire: 0, trail: [], sore: 0 }) }
+    // A long rally quickens the ball a little with every return, as far as the difficulty allows.
+    const speed = () => mode.speed * (1 + Math.min(level, 20) * 0.015) * (1 + Math.min(rally, mode.rally) * 0.022) * (timers.slow > 0 ? 0.72 : 1)
+    const ring = (x, y, color, size = 26) => { if (rings.length < 24) rings.push({ x, y, color, size, t: 0 }) }
 
     function launch(b) {
       const a = b.off / (paddle.w / 2) * 0.9 + (Math.random() - 0.5) * 0.25
@@ -137,7 +174,7 @@ export default {
       combo++
       const pts = 10 * Math.min(10, 1 + Math.floor(combo / 4))
       score += pts
-      fx.burst(mx, my, col, 14); fx.word(mx, my, '+' + pts, col, 11)
+      fx.burst(mx, my, col, 14); fx.word(mx, my, '+' + pts, col, 11); ring(mx, my, col)
       ctx.audio.synth({ type: 'sine', from: 620 * 2 ** (Math.min(combo, 24) / 12), time: 0.14, volume: 0.18 })
       ctx.audio.synth({ noise: 1, time: 0.07, volume: 0.14, filter: 6000, filterType: 'highpass' })
       if (k.type === 'p') { split(mx, my, 2); fx.word(mx, my - 14, 'Split!', '#ffffff', 14) }
@@ -153,7 +190,7 @@ export default {
     function split(x, y, n) {
       for (let i = 0; i < n && balls.length < 8; i++) {
         const a = (Math.random() - 0.5) * 1.8
-        balls.push({ x, y, px: x, py: y, vx: Math.sin(a) * speed(), vy: -Math.cos(a) * speed() * (i % 2 ? -1 : 1), held: false, off: 0, fire: 0, trail: [] })
+        balls.push({ x, y, px: x, py: y, vx: Math.sin(a) * speed(), vy: -Math.cos(a) * speed() * (i % 2 ? -1 : 1), held: false, off: 0, fire: 0, trail: [], sore: 0 })
       }
     }
     function take(kind) {
@@ -166,6 +203,32 @@ export default {
       else if (kind === 'net') net = true
       else if (kind === 'life') lives++
       else { const b = balls[0]; if (b) { if (b.held) launch(b); split(b.x, b.y, 2) } }
+    }
+
+    function strike(n) { // the warden takes n blows
+      const w = warden
+      w.hp -= n; w.hurt = 0.22
+      fx.burst(w.x, w.y, '#ffd0c8', 10, { speed: 130 }); ring(w.x, w.y, '#ff9a8a', 40)
+      ctx.audio.synth({ type: 'triangle', from: 300 + (w.max - w.hp) * 40, to: 140, time: 0.16, volume: 0.3 })
+      if (w.hp > 0) return
+      warden = null; left--
+      const pts = 500 * (Math.floor(level / 6) % 3 + 1)
+      score += pts; data.wardens = (data.wardens || 0) + 1
+      fx.word(w.x, w.y - 26, `Warden shattered +${pts}`, '#ffe27a', 18)
+      fx.burst(w.x, w.y, '#ff9a8a', 40, { speed: 260 }); fx.burst(w.x, w.y, '#ffffff', 24, { speed: 170 }); fx.shake(0.8); flash = 0.3
+      ctx.audio.play('explode', { volume: 0.6 }); ctx.input.rumble(0.9, 220)
+      shots = []
+      drops.push({ x: w.x - 30, y: w.y, kind: 'wide' }, { x: w.x + 30, y: w.y, kind: 'multi' })
+    }
+    function wardenStep(dt) {
+      const w = warden
+      w.t += dt; w.hurt -= dt
+      w.x = W / 2 + Math.sin(w.t * 0.7) * (W / 2 - 70); w.y = w.home + Math.sin(w.t * 1.9) * 9
+      if ((w.cool -= dt) <= 0 && balls.some(b => !b.held)) {
+        w.cool = mode.shard * (0.8 + Math.random() * 0.4)
+        shots.push({ x: w.x, y: w.y + w.r, vy: 150 + ctx.difficulty.t * 35 })
+        ctx.audio.synth({ type: 'sawtooth', from: 520, to: 180, time: 0.14, volume: 0.1, filter: 1600 })
+      }
     }
 
     function moveBall(b, dt) {
@@ -194,14 +257,23 @@ export default {
           damage(k, b.fire > 0 && k.type !== 's')
           break
         }
+        if (warden && b.sore <= 0) {
+          const dx = b.x - warden.x, dy = b.y - warden.y, d = Math.hypot(dx, dy), reach = R + warden.r
+          if (d < reach) {
+            const nx = d ? dx / d : 0, ny = d ? dy / d : 1, vn = b.vx * nx + b.vy * ny
+            if (vn < 0) { b.vx -= 2 * vn * nx; b.vy -= 2 * vn * ny }
+            b.x = warden.x + nx * reach; b.y = warden.y + ny * reach; b.sore = 0.12
+            strike(b.fire > 0 ? 2 : 1)
+          }
+        }
         if (b.vy > 0 && b.y + R >= PY && b.y + R <= PY + 12 && Math.abs(b.x - paddle.x) <= paddle.w / 2 + R) {
-          b.y = PY - R; combo = 0
-          const off = clamp((b.x - paddle.x) / (paddle.w / 2), -1, 1), a = off * 1.05 + paddle.v * 0.00035
+          b.y = PY - R; combo = 0; rally++; squash = 0.14
+          const off = clamp((b.x - paddle.x) / (paddle.w / 2), -1, 1), a = clamp(off * 1.05 + paddle.v * 0.00035, -1.25, 1.25)
           b.vx = Math.sin(a) * v; b.vy = -Math.cos(a) * v
-          fx.burst(b.x, PY, '#bfe4ff', 5, { speed: 70 })
+          fx.burst(b.x, PY, '#bfe4ff', 5, { speed: 70 }); ring(b.x, PY, '#bfe4ff', 18)
           if (surge > 0) { b.fire = 1.3; surge = -1; fx.word(b.x, PY - 22, 'Surge!', '#ffd34d', 18); fx.shake(0.3); ctx.audio.play('whoosh') }
           if (timers.catch > 0) { b.held = true; b.off = b.x - paddle.x }
-          ctx.audio.synth({ type: 'triangle', from: 330, to: 440, time: 0.08, volume: 0.25 })
+          ctx.audio.synth({ type: 'triangle', from: 330 * 2 ** (Math.min(rally, mode.rally) / 24), to: 440 * 2 ** (Math.min(rally, mode.rally) / 24), time: 0.08, volume: 0.25 })
           return
         }
         if (net && b.vy > 0 && b.y > H - 8) { b.y = H - 8; b.vy = -Math.abs(b.vy); net = false; fx.burst(b.x, H - 6, '#4ff0e0', 18); ctx.audio.play('land') }
@@ -222,7 +294,8 @@ export default {
       playing = false
       const resume = data.diff === ctx.difficulty.id && data.lives > 0 && (data.level > 0 || data.score > 0)
       menus.show({
-        title: 'Shardfall', text: 'Break the glass. Drag or use the arrows to move. Tap, or press Space, just as the ball lands to surge through panes.', stats: bestLine(data, ctx),
+        title: 'Shardfall', text: 'Relight the eighteen windows of a dark cathedral. Drag or use the arrows to move. Tap, or press Space, just as the ball lands to surge through panes.',
+        stats: `${bestLine(data, ctx)}${data.reached ? ` · ${Math.min(18, data.reached)} of 18 windows lit` : ''}`,
         buttons: [
           resume && { label: `Continue: panel ${data.level + 1}`, sub: `${data.score} points, ${data.lives} lives`, primary: true, run: () => begin(data.level, true) },
           { label: 'New run', primary: !resume, run: () => begin(0, false) },
@@ -235,7 +308,11 @@ export default {
       const bonus = lives * 100
       score += bonus; level++; checkpoint(); ctx.audio.play('win')
       fx.confetti(W)
-      menus.show({ title: 'Panel cleared', stars: Math.max(1, 3 - lost_), stats: `${score} points, including ${bonus} for lives`, buttons: [{ label: `Panel ${level + 1}`, primary: true, run: () => { build(); playing = true } }] })
+      const wing = wingOf(level), done = level === 18, opens = level % 6 === 0 && level < 18
+      menus.show({
+        title: done ? 'The cathedral shines' : opens ? `${wingOf(level - 1).name} is lit` : 'Panel cleared',
+        text: done ? 'All eighteen windows burn with colour again. Beyond them the echo panels go on for as long as you can.' : opens ? `Next, ${wing.name.toLowerCase()}. ${wing.line}` : '',
+        stars: Math.max(1, 3 - lost_), stats: `${score} points, including ${bonus} for lives`, buttons: [{ label: `Panel ${level + 1}`, primary: true, run: () => { build(); playing = true } }] })
     }
     function lost() {
       playing = false; data.lives = 0; const best = record(data, ctx, score); ctx.save.commit(); ctx.audio.play('lose')
@@ -262,9 +339,24 @@ export default {
       paddle.x += ctx.input.axis('move') * 520 * dt
       if (ctx.input.pressed('launch')) action()
       fingers()
-      surge -= dt; flash -= dt
+      if (__DEV__ && bot) { // a clumsy player for the tests: late, slow and never quite under the ball
+        const b = balls.filter(b => !b.held).sort((p, q) => q.y - p.y)[0]
+        if (b) paddle.x += clamp(b.x + Math.sin(clock * 1.3) * paddle.w * bot - paddle.x, -300 * dt, 300 * dt)
+        else if (clock % 1 < dt) balls.forEach(launch)
+      }
+      surge -= dt; flash -= dt; squash -= dt
       for (const k in timers) timers[k] -= dt
-      paddle.w += (mode.paddle * (timers.wide > 0 ? 1.55 : 1) - paddle.w) * 0.2
+      for (const r of rings) r.t += dt
+      rings = rings.filter(r => r.t < 0.35)
+      if (warden) wardenStep(dt)
+      for (const s of shots) {
+        s.y += s.vy * dt
+        if (s.y > PY && s.y < PY + 14 && Math.abs(s.x - paddle.x) < paddle.w / 2 + 4) { // a shard cracks the paddle for a while; it never costs a life
+          s.y = 999; timers.crack = 5; fx.burst(s.x, PY, '#ff9a8a', 12); fx.word(paddle.x, PY - 24, 'Cracked!', '#ff9a8a', 14); fx.shake(0.3); ctx.audio.play('hit', { volume: 0.6 }); ctx.input.rumble(0.5, 90)
+        }
+      }
+      shots = shots.filter(s => s.y < H + 10)
+      paddle.w += (mode.paddle * (timers.wide > 0 ? 1.55 : 1) * (timers.crack > 0 ? 0.72 : 1) - paddle.w) * 0.2
       paddle.x = clamp(paddle.x, paddle.w / 2, W - paddle.w / 2)
       paddle.v = (paddle.x - before) / dt
       if (timers.blast > 0 && (reload -= dt) <= 0 && !balls.some(b => b.held)) {
@@ -276,11 +368,12 @@ export default {
         s.y -= 430 * dt
         const k = bricks.find(k => s.x >= k.x && s.x < k.x + BW && s.y >= k.y && s.y < k.y + BH)
         if (k) { s.y = -99; damage(k, false) }
+        else if (warden && Math.hypot(s.x - warden.x, s.y - warden.y) < warden.r + 3) { s.y = -99; strike(1) }
       }
       bolts = bolts.filter(s => s.y > 0)
       if (beaten(score)) { fx.word(W / 2, H * 0.55, 'New best!', '#ffe27a', 24); ctx.audio.play('power', { volume: 0.5 }) }
       for (const b of balls) {
-        b.fire -= dt; moveBall(b, dt)
+        b.fire -= dt; b.sore -= dt; moveBall(b, dt)
         b.trail.push(b.x, b.y); if (b.trail.length > 18) b.trail.splice(0, 2)
       }
       balls = balls.filter(b => b.y < H + 20)
@@ -289,20 +382,31 @@ export default {
         if (d.y > PY - 8 && d.y < PY + 16 && Math.abs(d.x - paddle.x) < paddle.w / 2 + 10) { d.y = 999; take(d.kind) }
       }
       drops = drops.filter(d => d.y < H + 20)
-      for (const k of bricks) k.glint -= dt
+      for (const k of bricks) { k.glint -= dt; if (k.in < 1) k.in = Math.min(1, k.in + dt * 3.2) }
       if (left <= 0) return cleared()
       if (!balls.length) {
         lives--; lost_++; combo = 0; fx.shake(0.6); ctx.audio.play('hit'); ctx.input.rumble(0.6, 120)
         if (lives <= 0) return lost()
-        timers = { wide: 0, slow: 0, catch: 0, blast: 0 }; net = mode.net; bolts = []; serve()
+        timers = { wide: 0, slow: 0, catch: 0, blast: 0, crack: 0 }; net = mode.net; bolts = []; shots = []; serve()
       }
     }
 
     function render(a) {
       const g = stage.g
       stage.begin(...fx.offset())
+      const lit = ctx.quality.level > 1 ? balls.filter(b => !b.held) : []
       for (const k of bricks) {
+        if (k.in < 1) { // panes drop into the frame at the start of a panel
+          if (k.in <= 0) continue
+          const e = 1 - (1 - k.in) ** 3
+          g.globalAlpha = e; g.drawImage(tile(k.type, k.type === 'n' ? k.hp : 1), k.x, k.y - (1 - e) * 60, BW, BH); g.globalAlpha = 1
+          continue
+        }
         g.drawImage(tile(k.type, k.type === 'n' ? k.hp : 1), k.x, k.y, BW, BH)
+        for (const b of lit) { // the ball lights the glass it passes
+          const d = Math.hypot(b.x - k.x - BW / 2, b.y - k.y - BH / 2)
+          if (d < 80) { g.globalAlpha = (1 - d / 80) * 0.3; g.fillStyle = b.fire > 0 ? '#ffd9a0' : '#e6f6ff'; g.fillRect(k.x + 1, k.y + 1, BW - 2, BH - 2); g.globalAlpha = 1 }
+        }
         if (k.type === 'p' && ctx.quality.bloom) glow(g, k.x + BW / 2, k.y + BH / 2, 30, '#aac8ff', 0.25 + Math.sin(clock * 3 + k.cx) * 0.1)
         if (k.type === 'n' && k.hp < k.max) { // cracks in glass that has been struck
           g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 0.9; g.beginPath()
@@ -314,6 +418,30 @@ export default {
         if (k.glint > 0) { g.globalAlpha = k.glint * 2.4; g.fillStyle = '#fff'; g.fillRect(k.x + 2, k.y + 2, BW - 4, BH - 4); g.globalAlpha = 1 }
       }
       for (const s of bolts) { glow(g, s.x, s.y, 9, '#ff9a4d', 0.9); g.fillStyle = '#ffe6c8'; g.fillRect(s.x - 1.5, s.y - 7, 3, 12) }
+      for (const r of rings) { g.globalAlpha = 1 - r.t / 0.35; g.strokeStyle = r.color; g.lineWidth = 2; g.beginPath(); g.arc(r.x, r.y, 4 + r.size * r.t / 0.35, 0, 7); g.stroke() }
+      g.globalAlpha = 1
+      if (warden) {
+        const w = warden, near = balls.find(b => !b.held) || { x: paddle.x, y: PY }, a = Math.atan2(near.y - w.y, near.x - w.x)
+        glow(g, w.x, w.y, 52, '#ff6b7d', 0.4 + 0.15 * Math.sin(clock * 4))
+        g.save(); g.translate(w.x, w.y)
+        for (let i = 0; i < 8; i++) { // a crown of slow shards
+          const t = clock * 0.8 + i * 0.785
+          g.fillStyle = i % 2 ? '#ffb3a6' : '#c9d6ff'; g.beginPath()
+          g.moveTo(Math.cos(t) * (w.r + 3), Math.sin(t) * (w.r + 3)); g.lineTo(Math.cos(t + 0.16) * (w.r + 13), Math.sin(t + 0.16) * (w.r + 13)); g.lineTo(Math.cos(t + 0.32) * (w.r + 3), Math.sin(t + 0.32) * (w.r + 3)); g.fill()
+        }
+        const body = g.createRadialGradient(-6, -7, 2, 0, 0, w.r); body.addColorStop(0, '#ffffff'); body.addColorStop(0.5, '#c8d4f4'); body.addColorStop(1, '#5a6590')
+        g.fillStyle = w.hurt > 0 ? '#ffffff' : body; g.beginPath(); g.arc(0, 0, w.r, 0, 7); g.fill()
+        g.fillStyle = '#b3243c'; g.beginPath(); g.arc(Math.cos(a) * 6, Math.sin(a) * 6, 10, 0, 7); g.fill()
+        g.fillStyle = '#12060a'; g.beginPath(); g.arc(Math.cos(a) * 8, Math.sin(a) * 8, 4.5, 0, 7); g.fill()
+        g.fillStyle = 'rgba(255,255,255,.8)'; g.beginPath(); g.arc(-7, -8, 3.5, 0, 7); g.fill()
+        g.restore()
+        g.fillStyle = 'rgba(0,0,0,.5)'; roundRect(g, w.x - 24, w.y - w.r - 17, 48, 5, 2.5); g.fill()
+        g.fillStyle = '#ff6b7d'; roundRect(g, w.x - 24, w.y - w.r - 17, 48 * Math.max(0, w.hp) / w.max, 5, 2.5); g.fill()
+      }
+      for (const s of shots) {
+        glow(g, s.x, s.y, 14, '#ff6b7d', 0.8)
+        g.fillStyle = '#ffd0c8'; g.beginPath(); g.moveTo(s.x, s.y + 9); g.lineTo(s.x + 4, s.y - 5); g.lineTo(s.x - 4, s.y - 5); g.fill()
+      }
       for (const d of drops) {
         const [col, mark] = POWERS[d.kind]
         glow(g, d.x, d.y, 20, col, 0.8)
@@ -321,10 +449,11 @@ export default {
         g.fillStyle = '#10151e'; g.font = '700 12px B612, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(mark, d.x, d.y + 1)
       }
       if (net) { g.fillStyle = '#4ff0e0'; g.globalAlpha = 0.6 + Math.sin(clock * 6) * 0.2; g.fillRect(4, H - 3, W - 8, 2); g.globalAlpha = 1 }
-      const x = paddle.px + (paddle.x - paddle.px) * a, pw = paddle.w
-      glow(g, x, PY + 6, pw * 0.7, timers.catch > 0 ? '#d58bff' : '#4fb4ff', 0.35)
-      const pg = g.createLinearGradient(0, PY, 0, PY + 11); pg.addColorStop(0, '#f4fbff'); pg.addColorStop(0.5, timers.catch > 0 ? '#c58bff' : '#6fc3ff'); pg.addColorStop(1, '#2a4a8a')
-      roundRect(g, x - pw / 2, PY, pw, 11, 5.5); g.fillStyle = pg; g.fill()
+      const x = paddle.px + (paddle.x - paddle.px) * a, pw = paddle.w + Math.max(0, squash) * 40, dip = Math.max(0, squash) * 14
+      glow(g, x, PY + 6, pw * 0.7, timers.crack > 0 ? '#ff6b7d' : timers.catch > 0 ? '#d58bff' : '#4fb4ff', 0.35)
+      const pg = g.createLinearGradient(0, PY, 0, PY + 11); pg.addColorStop(0, '#f4fbff'); pg.addColorStop(0.5, timers.crack > 0 ? '#ff8f9c' : timers.catch > 0 ? '#c58bff' : '#6fc3ff'); pg.addColorStop(1, '#2a4a8a')
+      roundRect(g, x - pw / 2, PY + dip, pw, 11 - dip, 5.5); g.fillStyle = pg; g.fill()
+      if (timers.crack > 0) { g.strokeStyle = 'rgba(60,10,20,.8)'; g.lineWidth = 1.2; g.beginPath(); g.moveTo(x - 6, PY); g.lineTo(x - 1, PY + 5); g.lineTo(x - 5, PY + 8); g.lineTo(x + 2, PY + 11); g.moveTo(x + pw * 0.25, PY); g.lineTo(x + pw * 0.25 - 4, PY + 6); g.stroke() }
       g.fillStyle = '#ffc05c'; g.fillRect(x - pw / 2 + 6, PY + 3, 6, 4); g.fillRect(x + pw / 2 - 12, PY + 3, 6, 4)
       if (timers.blast > 0) { g.fillStyle = '#ff9a4d'; g.fillRect(x - pw / 2 + 6, PY - 6, 6, 8); g.fillRect(x + pw / 2 - 12, PY - 6, 6, 8) }
       for (const b of balls) {
@@ -339,10 +468,17 @@ export default {
         g.fillStyle = 'rgba(255,255,255,.75)'; g.font = '14px B612, sans-serif'; g.textAlign = 'center'
         g.fillText(ctx.input.device === 'touch' ? 'Drag to move, tap to launch' : 'Space to launch', W / 2, PY - 60)
       }
-      hud.set([['Panel', level + 1], ['Score', score], ['Lives', '♥'.repeat(clamp(lives, 0, 6)) || '0']])
+      const mult = Math.min(10, 1 + Math.floor(combo / 4))
+      hud.set([['Panel', level + 1], ['Score', score], ['Lives', '♥'.repeat(clamp(lives, 0, 6)) || '0'], ...(mult > 1 ? [['Combo', '×' + mult]] : [])])
     }
 
     level = data.level; build(); home()
+    // for the tests: a clumsy player, and a look at what is on the board
+    if (__DEV__) ctx.canvas.dev = {
+      bot(n) { bot = n }, begin(n) { menus.close(); ctx.setControls('play'); begin(n, false) },
+      get: () => ({ level, score, lives, playing, left, bricks: bricks.length, warden: warden && { hp: warden.hp, x: warden.x, y: warden.y }, wardens: data.wardens || 0, rally,
+        balls: balls.map(b => ({ x: b.x, y: b.y, v: Math.hypot(b.vx, b.vy), held: b.held })), cap: mode.speed * 1.3 * (1 + mode.rally * 0.022) }),
+    }
     return {
       update, render,
       resize: v => stage.resize(v), setQuality() {}, destroy() { menus.close() },
