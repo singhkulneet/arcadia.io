@@ -24,6 +24,11 @@ export const SONGS = {
     { wave: 'triangle', volume: 0.17, decay: 0.2, notes: 'D2 - - D2 A2 - D2 - D2 - - D2 A2 - C3 - G2 - - G2 D3 - G2 - A2 - - A2 E3 - C#3 -' },
     { wave: 'square', volume: 0.045, decay: 0.2, filter: 3000, notes: 'D5 - E5 F#5 - A5 - - F#5 - E5 - D5 - - - A4 - B4 D5 - E5 - - F#5 - - - - - - - G5 - F#5 E5 - D5 - - B4 - D5 - E5 - - - A5 - G5 F#5 - E5 - - C#5 - E5 - D5 - - -' },
   ], drums: { kick: 'x..x..x.x..x..x.', snare: '....x.......x...', hat: 'x.x.x.x.x.x.x.x.' } },
+  pier: { bpm: 122, bars: 4, tracks: [
+    { wave: 'triangle', volume: 0.16, decay: 0.22, notes: 'F2 - - F2 C3 - F2 - A#1 - - A#1 F2 - A#2 - D2 - - D2 A2 - D2 - C2 - - C2 G2 - E2 -' },
+    { wave: 'square', volume: 0.045, decay: 0.26, filter: 2800, notes: 'A4 - C5 - F5 - - E5 - C5 - - A4 - - - D5 - F5 - A#5 - - A5 - F5 - - D5 - - - F5 - - A5 - - G5 F5 - D5 - - A4 - - - E5 - G5 - C6 - - A#5 - G5 - E5 - C5 - -' },
+    { wave: 'sine', volume: 0.07, decay: 0.14, notes: R('- - F4+A4 - - F4+A4 - -', 8) },
+  ], drums: { kick: 'x..x..x...x.x...', snare: '....x.......x...', hat: 'x.xxx.x.x.xxx.x.' } },
   foundry: { bpm: 140, bars: 4, tracks: [
     { wave: 'sawtooth', volume: 0.1, decay: 0.12, filter: 700, notes: `${R('C2 C2 C3 C2 - C2 D#2 -', 4)} ${R('G#1 G#1 G#2 G#1 - G#1 C2 -', 2)} ${R('A#1 A#1 A#2 A#1 - A#1 D2 -', 2)}` },
     { wave: 'square', volume: 0.045, decay: 0.3, filter: 2000, notes: 'C4+G4 - - C4+G4 - - D#4+A#4 - - - - - - - - - C4+G4 - - C4+G4 - - F4+C5 - - - D#4+A#4 - - - - - G#3+D#4 - - G#3+D#4 - - C4+G4 - - - - - - - - - A#3+F4 - - A#3+F4 - - D4+A4 - D#4+A#4 - F4+C5 - G4+D5 -' },

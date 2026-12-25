@@ -105,7 +105,7 @@ export const FIGHTERS = [
   {
     id: 'dara', name: 'Dara Quill', tag: 'Tide breaker', blurb: 'Harbour lifeguard. Her undertow drags you in, and the wave does the rest.',
     colour: '#2fd0c8', element: 'tide', hp: 1010, power: 1.01, walk: 2.85, jump: 9.6, scale: 1.0, stance: 'guardLight', idle: 'sway',
-    stats: { power: 3, speed: 3, reach: 4 }, stage: 'harbor',
+    stats: { power: 3, speed: 3, reach: 4 }, stage: 'pier',
     look: { skin: '#a8683f', hair: '#f2ead8', hairStyle: 'bun', top: '#e8452c', topStyle: 'tank', pants: '#0f4f6b', pantStyle: 'shorts', boots: '#a8683f', sole: '#f6e7c8', gloves: '#f4f4f4', wraps: '#f4f4f4', cuffs: '#2fd0c8', belt: '#ffd23f', accent: '#2fd0c8', knees: '#0f4f6b', stripe: true, eyes: '#1b8f9a', build: build({ shoulder: 1.04, chest: 1.02, waist: 0.92, arm: 1.06, muscle: 1.06, leg: 1.05, glove: 1.1 }) },
     specials: {
       n: sp({ name: 'Riptide', kind: 'burst', st: 13, ac: 8, rc: 16, dmg: 55, hs: 30, pull: 17, box: [0.5, 3.0, 0.2, 1.7], anim: ['castW', 'grabW'], limb: 'bH' }),

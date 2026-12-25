@@ -380,6 +380,7 @@ async function create(ctx) {
           if (m.quake) { view.fx.dust(e.x + 0.6, 30); view.fx.dust(e.x - 0.5, 18); view.kick(0.13); ctx.audio.play('explode', { volume: 0.5 }) }
           view.fx.flash('ring', e.x + f.face * 0.7, m.quake ? 0.3 : 1.3, 0.3, f.def.colour, 0.8, 0.4, 4.5)
           view.fx.burst(e.x + f.face * 1.1, m.quake ? 0.2 : 1.35, f.def.colour, 34, 6, { dir: m.quake ? 0 : f.face, g: m.quake ? 9 : 0, up: m.quake ? 2 : 0 })
+          if (m.pull) for (let k = 0; k < 4; k++) { view.fx.burst(e.x + f.face * (1 + k * 0.6), 0.5 + k * 0.25, '#e4fdff', 9, 5, { dir: -f.face, g: 0, life: 0.4 }); view.fx.flash('glow', e.x + f.face * (1 + k * 0.6), 1, 0.2, f.def.colour, 0.9, 0.22, 0.6) } // water rushing back toward her
           sfx.element(el)
           break
         }

@@ -1,4 +1,4 @@
-// Four arenas. Each is a painted sky, one lit and one glowing batch of props, a textured floor and a few moving parts.
+// The arenas. Each is a painted sky, one lit and one glowing batch of props, a textured floor and a few moving parts.
 import * as THREE from 'three'
 
 export const STAGES = [
@@ -6,6 +6,7 @@ export const STAGES = [
   { id: 'harbor', name: 'Frozen Harbor', note: 'Under the aurora' },
   { id: 'garden', name: 'Blossom Court', note: 'Sunrise in the hills' },
   { id: 'foundry', name: 'Molten Foundry', note: 'Heat and hammers' },
+  { id: 'pier', name: 'Tideway Pier', note: 'Sunset on the boards' },
   { id: 'summit', name: 'Owner’s Box', note: 'Above the whole city' },
 ]
 
@@ -166,6 +167,82 @@ const DEF = {
         m.position.set(x, y, -6); root.add(m)
         lit.cyl(0.04, 0.04, y - 0.3, '#201833', [x - 1.2, (y - 0.3) / 2, -6.05]); lit.cyl(0.04, 0.04, y - 0.3, '#201833', [x + 1.2, (y - 0.3) / 2, -6.05])
       }
+    },
+  },
+  pier: {
+    crowd: ['#3a2440', '#4d2c48', '#2a1a34'],
+    fog: ['#c8705a', 18, 50], hemi: ['#ffd9b0', '#3a2a4a', 1.3], key: ['#ffe2b8', 1.7, [-4, 6, 5]], back: ['#ff7a4a', 1.4], rim: '#ffb070',
+    motes: { color: '#ffe6b0', n: 60, vy: 0.12, vx: 0.5, size: 0.04 },
+    sky(g, w, h, r) {
+      sky(g, w, h, [[0, '#1c2350'], [0.3, '#5a3f7c'], [0.52, '#d8617a'], [0.68, '#ff9a5a'], [0.76, '#ffd08a']])
+      stars(g, w, h * 0.3, 120, r)
+      const sx = w * 0.6, sy = h * 0.74
+      glow(g, sx, sy, 520, 'rgba(255,220,150,.55)'); glow(g, sx, sy, 190, 'rgba(255,245,210,.9)')
+      g.fillStyle = '#fff6d8'; g.beginPath(); g.arc(sx, sy, 78, 0, 7); g.fill()
+      // long evening clouds, lit from below
+      for (let i = 0; i < 16; i++) {
+        const x = r() * w, y = h * (0.2 + r() * 0.42), cw = 180 + r() * 380, ch = 10 + r() * 20
+        const gr = g.createLinearGradient(0, y - ch, 0, y + ch); gr.addColorStop(0, 'rgba(90,60,120,.55)'); gr.addColorStop(1, 'rgba(255,170,120,.75)')
+        g.fillStyle = gr; g.beginPath(); g.ellipse(x, y, cw, ch, 0, 0, 7); g.fill()
+      }
+      // the sea, with the sun's road across it
+      const sea = g.createLinearGradient(0, h * 0.76, 0, h); sea.addColorStop(0, '#f6a66a'); sea.addColorStop(0.25, '#a8597a'); sea.addColorStop(1, '#2a2a5e')
+      g.fillStyle = sea; g.fillRect(0, h * 0.76, w, h * 0.24)
+      for (let i = 0; i < 260; i++) { const y = h * 0.765 + r() * h * 0.2, k = (y - h * 0.76) / (h * 0.24), x = sx + (r() - 0.5) * (60 + k * 900); g.fillStyle = `rgba(255,240,200,${0.5 - k * 0.3})`; g.fillRect(x, y, 14 + r() * 50 * (0.3 + k), 2 + k * 2) }
+      for (let i = 0; i < 180; i++) { g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(r() * w, h * 0.77 + r() * h * 0.22, 20 + r() * 60, 1.5) }
+      // a headland and its lighthouse
+      g.fillStyle = '#3a2748'; g.beginPath(); g.moveTo(0, h * 0.77); g.quadraticCurveTo(w * 0.1, h * 0.66, w * 0.22, h * 0.735); g.lineTo(w * 0.3, h * 0.77); g.fill()
+      g.fillStyle = '#f2e6da'; g.fillRect(w * 0.115, h * 0.615, 14, 78); g.fillStyle = '#c8452c'; g.fillRect(w * 0.115, h * 0.64, 14, 14); g.fillRect(w * 0.113, h * 0.607, 18, 9)
+      glow(g, w * 0.118, h * 0.612, 70, 'rgba(255,250,200,.8)')
+      for (let i = 0; i < 5; i++) { const x = w * (0.72 + r() * 0.26), y = h * (0.765 + r() * 0.03); g.fillStyle = '#2a1c3c'; g.beginPath(); g.moveTo(x, y); g.lineTo(x + 26, y); g.lineTo(x + 20, y + 6); g.lineTo(x + 4, y + 6); g.fill(); g.beginPath(); g.moveTo(x + 12, y); g.lineTo(x + 12, y - 30); g.lineTo(x + 28, y - 4); g.fill() }
+    },
+    floor(g, w, h, r) {
+      g.fillStyle = '#6a4a38'; g.fillRect(0, 0, w, h)
+      for (let y = 0; y < h; y += 48) {
+        let x = -r() * 200
+        while (x < w) {
+          const len = 220 + r() * 260
+          g.fillStyle = `hsl(${20 + r() * 12},${28 + r() * 10}%,${30 + r() * 10}%)`; g.fillRect(x, y, len - 3, 45)
+          g.strokeStyle = 'rgba(40,20,14,.22)'; g.lineWidth = 1
+          for (let i = 0; i < 4; i++) { const yy = y + 6 + r() * 34; g.beginPath(); g.moveTo(x + 4, yy); g.bezierCurveTo(x + len * 0.3, yy + (r() - 0.5) * 8, x + len * 0.6, yy + (r() - 0.5) * 8, x + len - 8, yy); g.stroke() }
+          g.fillStyle = 'rgba(30,16,12,.55)'; g.beginPath(); g.arc(x + 12, y + 12, 2.6, 0, 7); g.arc(x + 12, y + 34, 2.6, 0, 7); g.arc(x + len - 14, y + 12, 2.6, 0, 7); g.arc(x + len - 14, y + 34, 2.6, 0, 7); g.fill()
+          x += len
+        }
+        g.fillStyle = 'rgba(20,10,10,.6)'; g.fillRect(0, y + 45, w, 3)
+      }
+      for (let i = 0; i < 26; i++) glow(g, r() * w, r() * h, 30 + r() * 80, 'rgba(255,190,130,.16)') // wet patches catching the sun
+      g.strokeStyle = 'rgba(255,255,255,.75)'; g.lineWidth = 7; g.beginPath(); g.ellipse(w / 2, h * 0.6, w * 0.25, h * 0.25, 0, 0, 7); g.stroke()
+      g.strokeStyle = 'rgba(47,208,200,.8)'; g.lineWidth = 3; g.beginPath(); g.ellipse(w / 2, h * 0.6, w * 0.22, h * 0.22, 0, 0, 7); g.stroke()
+    },
+    build(lit, bright, r, root, moving) {
+      // rail, posts and a string of lights along the back of the pier
+      for (let x = -9; x <= 9; x += 1.5) { lit.cyl(0.07, 0.09, 1.0, '#f2e6da', [x, 0.5, -5.2]); lit.ball(0.11, '#2fd0c8', [x, 1.04, -5.2]) }
+      for (const y of [0.45, 0.85]) lit.box(18, 0.06, 0.06, '#f2e6da', [0, y, -5.2])
+      for (const x of [-7.5, -2.5, 2.5, 7.5]) lit.cyl(0.05, 0.06, 3.4, '#4a3040', [x, 1.7, -5.5])
+      const bulbs = ['#ffe08a', '#ff7a6a', '#7ff0e0', '#ffe08a', '#ffb0e0']
+      for (let x = -7.5, i = 0; x <= 7.5; x += 0.42, i++) { const sag = Math.abs(Math.sin((x + 7.5) / 5 * Math.PI)) * 0.45; bright.ball(0.055, bulbs[i % bulbs.length], [x, 3.38 - sag, -5.5]) }
+      // the lifeguard's white chair, a ring buoy, and beach huts in a row
+      for (const [dx, dz] of [[-0.35, -0.3], [0.35, -0.3], [-0.35, 0.3], [0.35, 0.3]]) lit.cyl(0.04, 0.05, 2.2, '#f6f1e6', [-6.2 + dx, 1.1, -6.6 + dz], [dz * 0.25, 0, -dx * 0.25])
+      lit.box(0.95, 0.08, 0.85, '#f6f1e6', [-6.2, 2.1, -6.6]); lit.box(0.95, 0.8, 0.08, '#f6f1e6', [-6.2, 2.5, -6.98]); lit.box(1.2, 0.06, 1.1, '#e8452c', [-6.2, 3.1, -6.6], [0.12, 0, 0])
+      lit.add(new THREE.TorusGeometry(0.2, 0.07, 6, 16), '#e8452c', [-6.2, 1.35, -6.25]); bright.box(0.3, 0.3, 0.02, '#ffffff', [-6.2, 2.5, -6.93])
+      const huts = ['#e8452c', '#2fd0c8', '#ffd23f', '#f2a0c0', '#6aa8ff']
+      for (let i = 0; i < 5; i++) {
+        const x = 2.2 + i * 1.75, c = huts[i]
+        lit.box(1.5, 1.9, 1.3, '#f6f1e6', [x, 0.95, -8.2]); for (const s of [-0.5, 0, 0.5]) lit.box(0.22, 1.9, 0.02, c, [x + s, 0.95, -7.54])
+        lit.add(new THREE.CylinderGeometry(0.02, 1.1, 0.8, 4), c, [x, 2.3, -8.2], [0, Math.PI / 4, 0]); lit.box(0.5, 1.1, 0.03, '#3a2a40', [x, 0.56, -7.53])
+      }
+      // piles going down into the water behind
+      for (let x = -9; x <= 9; x += 3) lit.cyl(0.16, 0.18, 3, '#3a2a30', [x, -1.1, -9.6])
+      // the big wheel, turning slowly, with a lamp in every car
+      const wheel = new Batch(), lamps = new Batch(), R = 3.6
+      wheel.add(new THREE.TorusGeometry(R, 0.07, 6, 48), '#f2e6da', [0, 0, 0]); wheel.add(new THREE.TorusGeometry(R * 0.55, 0.04, 6, 36), '#f2e6da', [0, 0, 0])
+      for (let i = 0; i < 6; i++) wheel.box(R * 2, 0.05, 0.05, '#e8dccc', [0, 0, 0], [0, 0, i * Math.PI / 6])
+      for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; wheel.box(0.42, 0.34, 0.3, huts[i % 5], [Math.cos(a) * R, Math.sin(a) * R - 0.22, 0]); lamps.ball(0.07, '#fff2c0', [Math.cos(a) * R, Math.sin(a) * R, 0.2]) }
+      const group = new THREE.Group()
+      group.add(wheel.mesh(new THREE.MeshLambertMaterial({ vertexColors: true })), lamps.mesh(new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false })))
+      group.position.set(-2.6, 4.6, -13); root.add(group)
+      moving.push(dt => { group.rotation.z += 0.12 * dt })
+      for (const s of [-1, 1]) lit.box(0.16, 5.2, 0.16, '#d8ccbc', [-2.6 + s * 1.3, 2.2, -13], [0, 0, s * 0.27])
     },
   },
   harbor: {
@@ -360,7 +437,7 @@ export function buildStage(id, scene, quality) {
 
   return {
     rim: def.rim, motes: def.motes, key, cheer: people.cheer,
-    gloss: { rooftop: 0.2, harbor: 0.26, summit: 0.24, foundry: 0.12 }[id] || 0.08, // how mirror-like the floor is
+    gloss: { rooftop: 0.2, harbor: 0.26, summit: 0.24, foundry: 0.12, pier: 0.14 }[id] || 0.08, // how mirror-like the floor is
     /** Keeps the shadow map over the fighters. */
     follow(x) { key.position.set(def.key[2][0] + x, def.key[2][1], def.key[2][2]); key.target.position.set(x, 0, 0) },
     update(dt) { for (const m of moving) m(dt) },

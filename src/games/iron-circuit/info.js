@@ -18,7 +18,7 @@ export default {
   id: 'iron-circuit',
   title: 'Iron Circuit',
   kind: 'One-on-one fighter',
-  text: 'A story ladder, survival and versus. Parry, break guards and pin rivals to the wall.',
+  text: 'Eight fighters, each with a story to climb. Roll the stick for specials, parry, counter and break guards.',
   category: 'fighting',
   players: { max: 2, on: 'computer' },
   order: 20,

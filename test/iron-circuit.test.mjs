@@ -338,3 +338,41 @@ test('the drummer builds a beat by changing specials and loses it by repeating o
   run(tide, 2, { ...IDLE_PAD, special: true }); run(tide, 40)
   assert.ok(tide.f[1].hp < tide.f[1].maxHp && tide.f[1].x - tide.f[0].x < 1.6, 'dragged in close: ' + (tide.f[1].x - tide.f[0].x).toFixed(2))
 })
+
+test('the whole ladder can be climbed by touch: every scene, the bonus round, the boss, the ending and the unlocks', { timeout: 180000 }, async () => {
+  const { browser, page, errors, step } = await phone()
+  try {
+    await page.evaluate(() => __shell.session.stopLoop())
+    const state = () => page.evaluate(() => {
+      const d = __shell.session.instance.debug, m = d.match, box = document.querySelector('.ic-screen, .ic-talk, .ic-vs')
+      const buttons = box ? [...box.querySelectorAll('button')].filter(b => !b.disabled).map(b => { const r = b.getBoundingClientRect(); return { text: b.innerText.split('\n')[0].trim(), x: r.x + r.width / 2, y: r.y + r.height / 2 } }) : []
+      return { mode: d.mode, phase: m && m.sim.phase, bonus: !!(m && m.bonus), heading: box && box.querySelector('h1, h2, h3') ? box.querySelector('h1, h2, h3').textContent : '', text: box && box.querySelector('p') ? box.querySelector('p').textContent : '', buttons, rung: d.save.arcade ? d.save.arcade.rung : -1, cleared: d.save.cleared, score: d.save.bestScore }
+    })
+    const tap = async (s, ...names) => { const b = names.map(n => s.buttons.find(b => b.text === n)).find(Boolean); assert.ok(b, `no ${names.join(' or ')} among: ${s.buttons.map(b => b.text).join(' | ')} (${s.heading})`); await page.touchscreen.tap(b.x, b.y); await step(2) }
+    let s = await state()
+    await tap(s, 'Arcade ladder'); s = await state()
+    await tap(s, 'Dara'); s = await state(); await tap(s, 'Start the ladder')
+    const seen = { talk: new Set(), versus: 0, bonus: 0, fights: 0, rungs: new Set() }
+    for (let i = 0; i < 4000; i++) {
+      s = await state()
+      if (s.heading === 'Champion!') break
+      if (s.mode === 'fight') {
+        if (s.phase === 'fight') { seen.fights++; if (s.bonus) seen.bonus++; await page.evaluate(() => { const f = __shell.session.instance.debug.match.sim.f; f[1].hp = 0 }) }
+        await step(40)
+      } else if (s.mode === 'talk') { seen.talk.add(s.heading + ': ' + s.text); await tap(s, 'Next', 'Fight') }
+      else if (s.mode === 'versus') { seen.versus++; await tap(s, 'Fight') }
+      else { if (s.rung >= 0) seen.rungs.add(s.rung); await tap(s, 'Fight', 'Next fight') }
+    }
+    assert.equal(s.heading, 'Champion!')
+    assert.deepEqual([...seen.rungs].sort(), [0, 1, 2, 3, 4, 5, 6, 7])
+    assert.equal(seen.versus, 8)
+    assert.ok(seen.bonus >= 1 && seen.fights >= 15, 'eight stages: seven two-round fights and a bonus round')
+    const said = [...seen.talk].join('\n')
+    for (const bit of ['white chair', 'solid gold', 'moored ship', 'Go up. I will hold the quay', 'my stance', 'own a tide', 'Forty-two']) assert.ok(said.includes(bit), `the story reached "${bit}"`)
+    assert.ok(s.cleared.dara >= 1 && s.score > 0 && s.rung === -1)
+    await tap(s, 'Main menu'); s = await state()
+    await tap(s, 'Versus'); s = await state()
+    assert.ok(s.buttons.some(b => b.text === 'Marshal'), 'the owner is unlocked')
+    assert.deepEqual(errors, [])
+  } finally { await browser.close() }
+})
