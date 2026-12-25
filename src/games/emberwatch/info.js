@@ -21,7 +21,7 @@ export default {
   id: 'emberwatch',
   title: 'Emberwatch',
   kind: 'Tower defense',
-  text: 'Hold a mountain pass against drifting frost with braziers, kilns, bells and storm coils.',
+  text: 'Keep nine hearths alight through the Long Night with braziers, bells, ballistas and a fox.',
   category: 'strategy',
   players: { max: 1 },
   order: 70,

@@ -4,6 +4,7 @@ import { Watch, TARGETS } from './sim.js'
 import { createRenderer } from './render.js'
 import { createSound } from './sound.js'
 import { CSS } from './style.js'
+import { STORY, CAST } from './story.js'
 
 const starsIn = d => Object.values(d.stars).reduce((n, a) => n + a.reduce((x, y) => x + (y || 0), 0), 0)
 const starsSpent = d => PERKS.reduce((n, p) => { for (let i = 0; i < (d.perks[p.id] || 0); i++) n += perkCost(i); return n }, 0)
@@ -13,7 +14,7 @@ const key = (keys, pad) => ({ keys, pad: pad ? [pad] : undefined })
 export default {
   id: 'emberwatch',
   saveVersion: 1,
-  newSave: () => ({ run: null, stars: {}, best: {}, perks: {}, fox: 1, speed: 1 }),
+  newSave: () => ({ run: null, stars: {}, best: {}, perks: {}, fox: 1, speed: 1, told: {}, met: [] }),
   describe(d) {
     const map = d.run && MAPS.find(m => m.id === d.run.map)
     return `${starsIn(d)} stars` + (map ? `, ${map.name} wave ${d.run.wave}` : '')
@@ -26,7 +27,7 @@ export default {
           select: { ...key(['Space', 'Enter'], 'A'), label: 'Build or choose' }, back: { ...key(['Backspace', 'KeyB'], 'B'), label: 'Close' },
           upgrade: { ...key(['KeyU'], 'X'), label: 'Upgrade' }, sell: { ...key(['KeyX'], 'LB'), label: 'Sell' }, target: { ...key(['KeyT'], 'R3'), label: 'Change aim' },
           flare: { ...key(['KeyF'], 'RB'), label: 'Flare' }, fox: { ...key(['KeyG'], 'L3'), label: 'Send Cinder' }, next: { ...key(['KeyN'], 'Y'), label: 'Next wave' }, speed: { ...key(['KeyQ'], 'BACK'), label: 'Speed' },
-          b1: key(['Digit1']), b2: key(['Digit2']), b3: key(['Digit3']), b4: key(['Digit4']), b5: key(['Digit5']), b6: key(['Digit6']),
+          b1: key(['Digit1']), b2: key(['Digit2']), b3: key(['Digit3']), b4: key(['Digit4']), b5: key(['Digit5']), b6: key(['Digit6']), b7: key(['Digit7']), b8: key(['Digit8']),
         },
       },
       menu: { ui: true },
@@ -46,6 +47,10 @@ export default {
     for (const t of ORDER) icons[t] = view3.icon(t)
     const foeIcons = {}
     for (const t in FOES) foeIcons[t] = view3.foeIcon(t, FOES[t])
+    const faces = {}
+    for (const who in CAST) faces[who] = view3.portrait(who)
+    data.told = data.told || {}; data.met = data.met || [] // saves from before the story
+    const heldMap = m => (data.stars[m.id] || []).some(Boolean)
 
     let nextKey = '', watch = null, screen = null, hud = null, panel = null, panelKey = null, ui = { sel: null, range: 0, flaring: false, browsing: false, fox: false }
     let cursor = { x: 1, y: 2 }, choice = null, speed = 1, time = 0, hudKey = '', endIn = 0, held = 0
@@ -82,27 +87,63 @@ export default {
       sound.calm()
       const run = data.run && MAPS.find(m => m.id === data.run.map)
       preview(run || MAPS[0])
+      const lit = MAPS.filter(heldMap).length
       show(s => {
         el('h1', '', s, 'EMBERWATCH')
-        el('p', '', s, `The Rime is drifting down the mountain. Keep the hearth alight. Playing on <b>${ctx.difficulty.label}</b>.`)
-        if (run) menuBtn(el('div', 'row', s), `Continue: ${run.name}<small>${RULES[data.run.d].label}, ${data.run.wave} waves held</small>`, () => start(data.run), 'go')
-        const grid = el('div', 'ew-maps', s)
+        el('p', '', s, lit >= MAPS.length ? `All nine hearths are burning and the sun is back. Playing on <b>${ctx.difficulty.label}</b>.` : `The Long Night: <b>${lit} of ${MAPS.length}</b> hearths alight. Playing on <b>${ctx.difficulty.label}</b>.`)
+        const grid = el('div', 'ew-maps ew-nine', s)
         MAPS.forEach((m, i) => {
-          const open = i === 0 || (data.stars[MAPS[i - 1].id] || []).some(Boolean), got = (data.stars[m.id] || [])[ctx.difficulty.level] || 0
+          const open = i === 0 || heldMap(MAPS[i - 1]) || heldMap(m), got = (data.stars[m.id] || [])[ctx.difficulty.level] || 0
           const best = (data.best[m.id] || [])[ctx.difficulty.level]
-          const b = menuBtn(grid, `${m.name}<small>${open ? m.blurb : 'Hold ' + MAPS[i - 1].name + ' to open'}</small><b>${starText(got)}</b>${best ? `<small>Best: wave ${best}</small>` : ''}`, () => begin(m), !run && open && !got && !grid.querySelector('.go') ? 'go' : '')
+          const b = menuBtn(grid, `<i>${i + 1}</i>${m.name}<b>${starText(got)}</b><small>${!open ? 'Hold ' + MAPS[i - 1].name + ' first' : best ? 'Best: wave ' + best : m.blurb}</small>`, () => begin(m), !run && open && !heldMap(m) && !grid.querySelector('.go') ? 'go' : '')
           b.disabled = !open
         })
         const row = el('div', 'row', s)
-        menuBtn(row, `Keepsakes<small>${starsIn(data) - starsSpent(data)} stars to spend</small>`, keepsakes)
+        if (run) menuBtn(row, `Continue<small>${run.name}, wave ${data.run.wave}</small>`, () => start(data.run), 'go')
+        menuBtn(row, `Keepsakes<small>${starsIn(data) - starsSpent(data)} stars</small>`, keepsakes)
+        menuBtn(row, `Field notes<small>${data.met.length} of ${Object.keys(FOES).length}</small>`, notes)
         menuBtn(row, 'How to play', help)
         menuBtn(row, 'Arcade menu', () => ctx.exit())
       })
       screen.isHome = true
     }
 
+    // One line of the story at a time, with the speaker's face. Skip jumps to the end.
+    function talk(title, lines, done) {
+      let i = 0
+      const page = () => show(s => {
+        const [who, text] = lines[i], c = CAST[who], last = i === lines.length - 1
+        el('div', 'ew-chapter', s, title)
+        const box = el('div', 'ew-say', s)
+        const img = el('img', '', box); img.src = faces[who]; img.alt = ''
+        const words = el('div', '', box)
+        el('b', '', words, c.name + (c.role ? `<small>${c.role}</small>` : ''))
+        el('p', '', words, text)
+        const row = el('div', 'row', s)
+        menuBtn(row, last ? 'Go on' : 'Next', () => { if (++i < lines.length) page(); else done() }, 'go')
+        if (!last) menuBtn(row, 'Skip', done)
+      })
+      page()
+    }
+    const chapter = map => `Chapter ${MAPS.indexOf(map) + 1} · ${STORY[map.id].title}`
+
+    function notes() {
+      show(s => {
+        s.classList.add('ew-fill')
+        el('h1', '', s, 'FIELD NOTES')
+        const list = el('div', 'ew-notes', s)
+        for (const t in FOES) {
+          const f = FOES[t], met = data.met.includes(t), card = el('div', 'ew-note' + (met ? '' : ' unmet'), list)
+          const img = el('img', '', card); img.src = foeIcons[t]; img.alt = ''
+          el('div', '', card, met ? `<b>${f.name}</b>${f.boss ? ' · boss' : ''}<small>${f.tip || (t === 'mote' ? 'The Rime in its smallest shape. Weak alone, many together.' : 'Small and very quick. Slow them or they slip by.')}</small>` : '<b>Not met yet</b><small>Somewhere higher up the mountain.</small>')
+        }
+        menuBtn(el('div', 'row', s), 'Back', home, 'go')
+      })
+    }
+
     function begin(map) {
-      const fresh = () => start({ map: map.id, d: ctx.difficulty.level })
+      const go = () => start({ map: map.id, d: ctx.difficulty.level })
+      const fresh = () => { if (data.told[map.id]) return go(); data.told[map.id] = 1; commit(); talk(chapter(map), STORY[map.id].intro, go) }
       if (!data.run) return fresh()
       show(s => {
         el('h1', '', s, map.name.toUpperCase())
@@ -117,9 +158,9 @@ export default {
       show(s => {
         el('h1', '', s, 'HOW TO PLAY')
         el('p', '', s, 'Tap an empty patch to build. Tap a tower to upgrade or sell it. Everything that reaches the hearth costs warmth, and at zero the fire goes out.')
-        el('p', '', s, 'Upgrade a tower twice and it can take one of two final forms. Flare, then a tap, burns a whole group. Fox, then a tap, sends Cinder to fight there; it grows as things fall nearby. Calling a wave early pays extra embers.')
-        el('p', '', s, 'Keyboard: arrows move, Space builds, 1 to 6 pick a tower, U upgrades, X sells, T changes aim, F flare, G send Cinder, N next wave, Q speed, Esc pause.')
-        el('p', '', s, 'Kilns cannot hit moths. A Frost Bell reveals Veiled Wisps. Kilns and Sun Lenses ignore armour.')
+        el('p', '', s, 'Upgrade a tower twice and it takes one of two final forms, and after that it can be Kindled once more. Flare, then a tap, burns and throws back a whole group. Fox, then a tap, sends Cinder to fight there. Calling a wave early pays extra embers.')
+        el('p', '', s, 'Things that are both burning and slowed take extra damage. A Lantern Post speeds up the towers in its light and stops them freezing. Bells, Flares and Cinder bring up what tunnels and show what hides. Kilns cannot hit flyers; Ballistas hit them double.')
+        el('p', '', s, 'Keyboard: arrows move, Space builds, 1 to 8 pick a tower, U upgrades, X sells, T changes aim, F flare, G send Cinder, N next wave, Q speed, Esc pause.')
         menuBtn(el('div', 'row', s), 'Back', home, 'go')
       })
     }
@@ -129,10 +170,11 @@ export default {
         const free = starsIn(data) - starsSpent(data)
         el('h1', '', s, 'KEEPSAKES')
         el('p', '', s, `Stars won on the maps buy lasting help. You have <b>${free}</b> to spend.`)
-        const grid = el('div', 'ew-maps ew-perks', s)
+        s.classList.add('ew-fill')
+        const grid = el('div', 'ew-maps ew-perks', el('div', 'ew-scroll', s))
         for (const p of PERKS) {
           const l = perkLevel(p.id), cost = perkCost(l)
-          menuBtn(grid, `${p.name}<small>${p.blurb}</small><b>${'●'.repeat(l)}${'○'.repeat(p.max - l)}</b><small>${l >= p.max ? 'Complete' : cost + (cost > 1 ? ' stars' : ' star')}</small>`, () => { data.perks[p.id] = l + 1; commit(); keepsakes() }).disabled = l >= p.max || free < cost
+          menuBtn(grid, `${p.name}<small>${p.blurb}</small><b>${'●'.repeat(l)}${'○'.repeat(p.max - l)} <em>${l >= p.max ? 'Complete' : cost + (cost > 1 ? ' stars' : ' star')}</em></b>`, () => { data.perks[p.id] = l + 1; commit(); keepsakes() }).disabled = l >= p.max || free < cost
         }
         const row = el('div', 'row', s)
         menuBtn(row, 'Take all back', () => { data.perks = {}; commit(); keepsakes() })
@@ -152,11 +194,13 @@ export default {
         mine[d] = Math.max(mine[d] || 0, stars)
         data.run = { ...watch.checkpoint(), endless: true }
       } else data.run = null
+      const firstWin = won && !data.told[map.id + '+']
+      if (firstWin) data.told[map.id + '+'] = 1
       commit()
       sound.calm()
-      const final = watch
-      show(s => {
-        el('h1', '', s, won ? 'THE HEARTH HOLDS' : 'THE FIRE IS OUT')
+      const final = watch, ended = won && map === MAPS[MAPS.length - 1]
+      const result = () => show(s => {
+        el('h1', '', s, ended ? 'SUNRISE' : won ? 'THE HEARTH HOLDS' : 'THE FIRE IS OUT')
         el('p', '', s, won ? `${map.name} held through ${final.cleared} waves with ${final.warmth} of ${final.maxWarmth} warmth left.` : `The Rime broke through on wave ${final.wave} of ${final.endless ? 'the endless night' : final.total}. ${tipFor(final)}`)
         if (won) el('p', '', s, `<b style="font-size:30px;color:#ffd27a">${starText(stars)}</b>`)
         const top = [...final.towers].sort((a, b) => b.kills - a.kills)[0]
@@ -168,6 +212,7 @@ export default {
         } else menuBtn(row, 'Try again', () => start({ map: map.id, d }), 'go')
         menuBtn(row, 'Maps', () => { if (won) { data.run = null; commit() } home() })
       })
+      if (firstWin) talk(chapter(map), STORY[map.id].outro, result); else result()
     }
     const tipFor = w => ['Bells slow a whole stretch of trail; put one where the path bends.', 'Build beside bends, where a tower can reach the trail twice.', 'Save the Flare for the thickest knot of the wave.', 'A few upgraded towers beat many small ones late on.'][w.wave % 4]
 
@@ -254,7 +299,7 @@ export default {
       if (watch.build(type, ui.sel.cx, ui.sel.cy)) { checkpoint(); select(null) } else { ctx.audio.play('error'); tip('Not enough embers yet') }
     }
     function doUpgrade(t, which) {
-      if (watch.upgrade(t, which)) { checkpoint(); panelKey = null; renderPanel() } else { ctx.audio.play('error'); tip('Not enough embers yet') }
+      if (watch.upgrade(t, which)) { if (t.level === 5) data.kindles = (data.kindles || 0) + 1; checkpoint(); panelKey = null; renderPanel() } else { ctx.audio.play('error'); tip('Not enough embers yet') }
     }
     function doSell(t) { watch.sell(t); checkpoint(); select(null) }
     function aimNext(t) { t.mode = (t.mode + 1) % TARGETS.length; keep(); panelKey = null; renderPanel() }
@@ -275,7 +320,7 @@ export default {
         const row = el('div', 'ew-row', panel)
         ORDER.forEach((k, i) => {
           const T = TOWERS[k]
-          btn(row, `<img src="${icons[k]}" alt=""><span>${T.name}</span><small>${T.cost}${ctx.input.device === 'keys' ? ' · ' + (i + 1) : ''}</small>`, () => pickCard(k), 'ew-card' + (choice === k ? ' on' : '') + (watch.embers < T.cost ? ' poor' : ''))
+          btn(row, `<img src="${icons[k]}" alt=""><span>${T.short || T.name}</span><small>${T.cost}${ctx.input.device === 'keys' ? ' · ' + (i + 1) : ''}</small>`, () => pickCard(k), 'ew-card' + (choice === k ? ' on' : '') + (watch.embers < T.cost ? ' poor' : ''))
         })
         if (choice) {
           const line = el('div', 'ew-row', panel)
@@ -285,18 +330,18 @@ export default {
         return
       }
       const T = TOWERS[t.type], spec = t.spec && T.specs.find(p => p.id === t.spec)
-      const stat = t.s.income ? `Pays ${Math.round(t.s.income * (1 + 0.12 * perkLevel('honey')))} a wave` : ''
-      el('div', 'ew-text', panel, `<b>${spec ? spec.name : T.name}</b> · ${spec ? 'final form' : 'level ' + t.level}${stat ? ' · ' + stat : ''}${t.kills ? ' · ' + t.kills + ' felled' : ''}<br>${next?.specs ? 'Choose its final form.' : spec ? spec.blurb : T.blurb}`)
+      const stat = t.s.income ? `Pays ${Math.round(t.s.income * (1 + 0.12 * perkLevel('honey')))} a wave` : t.type === 'lantern' ? `Lights ${watch.towers.filter(o => o !== t && Math.hypot(o.cx - t.cx, o.cy - t.cy) <= t.s.range + 0.01).length} towers` : t.lit ? 'in lantern light' : ''
+      el('div', 'ew-text', panel, `<b>${spec ? spec.name : T.name}</b> · ${t.level >= 5 ? 'kindled' : spec ? 'final form' : 'level ' + t.level}${stat ? ' · ' + stat : ''}${t.kills ? ' · ' + t.kills + ' felled' : ''}<br>${next?.specs ? 'Choose its final form.' : spec ? spec.blurb : T.blurb}`)
       const row = el('div', 'ew-row', panel)
       if (next?.specs) next.specs.forEach((p, i) => btn(row, `${p.name}<small>${p.blurb}</small><small>${p.cost} embers</small>`, () => doUpgrade(t, i), 'go' + (watch.embers < p.cost ? ' poor' : '')).style.maxWidth = '190px')
-      else if (next) btn(row, `Upgrade<small>${next.cost} embers</small>`, () => doUpgrade(t), 'go' + (watch.embers < next.cost ? ' poor' : ''))
-      if (t.s.cd && t.type !== 'bell') btn(row, `Aim<small>${TARGETS[t.mode]}</small>`, () => aimNext(t))
+      else if (next) btn(row, `${next.kindle ? 'Kindle' : 'Upgrade'}<small>${next.cost} embers</small>`, () => doUpgrade(t), 'go' + (watch.embers < next.cost ? ' poor' : ''))
+      if (t.s.cd && t.type !== 'bell' && t.type !== 'lantern') btn(row, `Aim<small>${TARGETS[t.mode]}</small>`, () => aimNext(t))
       btn(row, `Sell<small>+${watch.value(t)}</small>`, () => doSell(t))
       btn(row, '✕', () => select(null))
     }
 
     function refreshHud() {
-      const w = watch, early = w.countdown > 0 ? Math.round(w.countdown * 2) : 0
+      const w = watch, early = w.earlyPay()
       const last = !w.endless && w.wave >= w.total
       const k = `${w.warmth},${Math.floor(w.embers)},${w.wave},${speed},${Math.ceil(w.flareWait)},${ui.flaring},${ui.fox},${w.foxLevel},${w.queue.length > 0},${early},${last}`
       if (k === hudKey) return
@@ -381,7 +426,13 @@ export default {
         for (let n = 0; n < speed && !watch.over; n++) watch.step(dt)
         for (const e of watch.events.splice(0)) {
           view3.react(e); sound.event(e)
-          if (e.k === 'wave') banner(e.boss ? 'RIME TITAN' : `WAVE ${e.n}`, e.boss)
+          if (e.k === 'wave') {
+            banner(e.boss ? e.name.toUpperCase() : `WAVE ${e.n}`, e.boss)
+            const mid = STORY[watch.map.id].mid, line = !watch.endless && (e.boss && e.n === watch.total && mid.boss || mid[e.n])
+            if (line) tips.push(line[1])
+            for (const q of watch.queue) if (!data.met.includes(q.type)) data.met.push(q.type)
+          } else if (e.k === 'rekindle') banner('THE COALS CATCH')
+          else if (e.k === 'hush') tips.push('The Hush falters, and calls a guard out of the snow.')
           else if (e.k === 'level') data.fox = Math.max(data.fox || 1, e.n)
           if (e.k === 'tip') tips.push(e.text)
           else if (e.k === 'wave') { sound.fight(e.boss); }
@@ -402,6 +453,7 @@ export default {
       resize(v) { view3.resize(v); panelKey = null },
       setQuality(q) { view3.setQuality(q) },
       beforeSave: keep,
+      gate: { phase: () => !hud ? 'menu' : watch && watch.over ? 'over' : 'play', watch: () => watch, box: () => view3.box },
       pauseItems: () => hud ? [
         { label: 'Restart this map', run() { start({ map: watch.map.id, d: watch.d }) } },
         { label: 'Choose a map', run() { keep(); commit(); home() } },
