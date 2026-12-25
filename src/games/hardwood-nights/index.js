@@ -5,12 +5,13 @@ import { View } from './view.js'
 import { createHud } from './hud.js'
 import { createScreens, TRAIN_STEP, TRAIN_MAX } from './screens.js'
 import { createSound } from './sound.js'
-import { newSeason, nextGame, finishGame, simulate } from './season.js'
+import { newSeason, nextGame, finishGame, simulate, seasonBoosts } from './season.js'
+import { pending, resolve, briefing, checkGoals, headlines, awards, rivalOf } from './story.js'
 import { el } from './dom.js'
 import { CSS } from './style.js'
 
 const newCareer = () => ({ games: 0, wins: 0, points: 0, threes: 0, dunks: 0, assists: 0, steals: 0, blocks: 0, perfect: 0, bestPoints: 0, bestMargin: 0, streak: 0, bestStreak: 0, titles: 0, seasons: 0, hardWins: 0 })
-const newSave = () => ({ career: newCareer(), season: null, resume: null, quick: { home: 'beacons', away: 'forge', quarter: 2 } })
+const newSave = () => ({ career: newCareer(), season: null, resume: null, legacy: [], quick: { home: 'beacons', away: 'forge', quarter: 2 } })
 
 const controls = {
   sets: {
@@ -114,20 +115,35 @@ async function create(ctx) {
         }, () => go('title'))
       }
       const s = save.season
+      upgrade(s)
       lineUp(s.team)
+      // The story comes first: anything said in the locker room since the last visit.
+      const scene = pending(s)
+      if (scene) {
+        return screens.scene(scene, choice => {
+          resolve(s, scene, choice)
+          ctx.save.commit()
+          if (choice) { ctx.audio.play('coin'); fiveTeam = ''; screens.reply(scene, choice, () => go('season')) } else go('season')
+        })
+      }
       return screens.season(s, save.quick.quarter, {
+        rival: rivalOf(s.team),
+        honours: save.legacy.length ? () => screens.honours(save.legacy, () => go('season')) : null,
         play: () => guard(() => {
-          const [home, away] = nextGame(s)
-          // You always attack left to right; "home" decides whose building it is.
-          startMatch({ mode: 'season', home: s.team, away: home === s.team ? away : home, quarter: save.quick.quarter, away_game: home !== s.team })
+          const [home, away] = nextGame(s), b = briefing(s, save.quick.quarter)
+          screens.briefing(b, {
+            // You always attack left to right; "home" decides whose building it is.
+            play: () => startMatch({ mode: 'season', home: s.team, away: home === s.team ? away : home, quarter: save.quick.quarter, away_game: home !== s.team, goals: b.goals, title: b.rival ? 'RIVALRY NIGHT' : s.phase === 'final' ? 'THE FINAL' : s.phase === 'semi' ? 'SEMI-FINAL' : '' }),
+            back: () => go('season'),
+          })
         }),
         length: m => { save.quick.quarter = m; go('season') },
         sim: () => guard(() => {
           const [a, b] = nextGame(s)
-          let [x, y] = simulate(a, b, seeded(Date.now() % 100000), s.boosts)
+          let [x, y] = simulate(a, b, seeded(Date.now() % 100000), seasonBoosts(s))
           if (a !== s.team) [x, y] = [y, x]
           finishGame(s, [x, y])
-          award(s)
+          after(s)
           ctx.toast(`Final score ${x} to ${y}`)
           ctx.save.commit()
           go('season')
@@ -136,7 +152,9 @@ async function create(ctx) {
         leaders: () => screens.leaders(s, () => go('season')),
         another: () => {
           const next = newSeason(s.team, s.rounds)
-          next.boosts = s.boosts; next.points = s.points; next.year = s.year + 1
+          next.boosts = s.boosts; next.points = s.points; next.year = (s.year || 1) + 1
+          next.titles = (s.titles || 0) + (s.champion === s.team ? 1 : 0)
+          next.before = s.champion === s.team ? 'champion' : s.made || 'league'
           save.season = next
           ctx.save.commit()
           go('season')
@@ -184,7 +202,7 @@ async function create(ctx) {
   }
 
   function makeSim({ home, away, quarter, mode: kind }) {
-    const boosts = kind === 'season' && save.season ? save.season.boosts : null
+    const boosts = kind === 'season' && save.season ? seasonBoosts(save.season) : null
     const teams = [home, away].map(id => ({ ...teamById(id), roster: roster(id, boosts) }))
     return new Sim({ teams, quarterSec: quarter * 60, tune: tune(), human: 0 })
   }
@@ -202,7 +220,7 @@ async function create(ctx) {
     if (snap) sim.restore(snap)
     play()
     if (sim.phase === 'break') rest()
-    else hud.big(snap ? 'PLAY ON' : 'TIP OFF', arenaTeam.arena)
+    else hud.big(snap ? 'PLAY ON' : setup.title || 'TIP OFF', arenaTeam.arena)
   }
 
   function play() {
@@ -220,7 +238,8 @@ async function create(ctx) {
     startMatch(r, r.snap)
   }
 
-  const keep = () => { if (sim && sim.phase !== 'over' && sim.phase !== 'tip') save.resume = { mode: match.mode, home: match.home, away: match.away, quarter: match.quarter, away_game: !!match.away_game, snap: sim.snapshot() } }
+  const keep = () => { if (sim && sim.phase !== 'over' && sim.phase !== 'tip') save.resume = { mode: match.mode, home: match.home, away: match.away, quarter: match.quarter, away_game: !!match.away_game, goals: match.goals || null, title: match.title || '', snap: sim.snapshot() } }
+  const goalsNow = () => match && match.mode === 'season' && match.goals && save.season ? checkGoals(match.goals, sim, save.season) : []
 
   function rest() {
     mode = 'menu'
@@ -228,6 +247,7 @@ async function create(ctx) {
     hud.show(false)
     keep(); ctx.save.commit()
     screens.rest(sim, sim.teams, {
+      goals: goalsNow(),
       next: () => { sim.nextQuarter(); play() },
       subs: () => subs(rest),
       quit: () => { keep(); ctx.save.commit(); toMenu(); go('title') },
@@ -253,12 +273,27 @@ async function create(ctx) {
     draw()
   }
 
-  /** Titles are counted once, when the season is decided. */
-  function award(s) {
+  /** A season saved before the story existed: fill in what the story reads, without replaying its opening. */
+  function upgrade(s) {
+    if (s.beats) return
+    s.beats = { 'y1:open': 1, [`y${s.year || 1}:open`]: 1 }
+    s.year = s.year || 1
+    s.played = s.phase === 'league' ? s.week : s.week + (s.phase === 'final' ? 1 : 0)
+    s.news = []
+    if (!s.champion && s.playoffs && s.playoffs.games.some(g => g.includes(s.team))) s.made = s.phase
+  }
+
+  /** After every season game, played or skipped: the papers, and at the end the honours. Titles are counted once. */
+  function after(s, box) {
+    upgrade(s)
+    s.news = headlines(s, s.results || [], box).concat(s.news || []).slice(0, 8)
     if (s.champion && !s.counted) {
       s.counted = true
       save.career.seasons++
       if (s.champion === s.team) save.career.titles++
+      s.awards = awards(s)
+      save.legacy.push({ year: s.year || 1, team: s.team, record: s.awards.record, finish: s.awards.finish, mvp: s.awards.teamMvp ? s.awards.teamMvp.name : '' })
+      if (save.legacy.length > 40) save.legacy.shift()
     }
   }
 
@@ -274,13 +309,15 @@ async function create(ctx) {
       c.bestStreak = Math.max(c.bestStreak, c.streak)
       if (ctx.difficulty.level > 0) c.hardWins++
     } else c.streak = 0
-    let note = ''
+    let note = '', goals = []
     const s = save.season
     if (match.mode === 'season' && s) {
-      const before = s.points
-      finishGame(s, [mine, theirs], sim.all[0].filter(p => p.stats.sec > 0).map(p => ({ id: p.def.id, ...p.stats })))
-      award(s)
-      note = s.champion === s.team ? 'You are the Northline champions!' : `You earned ${s.points - before} training point${s.points - before > 1 ? 's' : ''}.`
+      const before = s.points, box = sim.all[0].filter(p => p.stats.sec > 0).map(p => ({ id: p.def.id, ...p.stats }))
+      goals = goalsNow()
+      finishGame(s, [mine, theirs], box)
+      s.points += goals.filter(g => g.done).length
+      after(s, box)
+      note = s.champion === s.team ? 'You are the Northline champions!' : `You earned ${s.points - before} training point${s.points - before > 1 ? 's' : ''}${s.last && s.last.rival && won ? ', one of them for beating your rivals' : ''}.`
     }
     save.resume = null
     ctx.save.commit()
@@ -288,8 +325,8 @@ async function create(ctx) {
     ctx.setControls('menu')
     hud.show(false)
     ctx.audio.play(won ? 'win' : 'lose')
-    const after = match.mode
-    screens.result(sim, sim.teams, note, () => { toMenu(); go(after === 'season' && save.season ? 'season' : 'title') })
+    const next = match.mode
+    screens.result(sim, sim.teams, note, () => { toMenu(); go(next === 'season' && save.season ? 'season' : 'title') }, goals)
   }
 
   // ---- what the game sounds and reads like
@@ -435,7 +472,7 @@ async function create(ctx) {
       return [
         { label: 'Substitutions', run: () => subs(play) },
         { label: 'Finish later', run: () => { keep(); ctx.save.commit(); toMenu(); go('title') } },
-        { label: 'Give up this game', run: () => { save.resume = null; save.career.streak = 0; if (match.mode === 'season' && save.season) { finishGame(save.season, [0, 20]); award(save.season) } ctx.save.commit(); const m = match.mode; toMenu(); go(m === 'season' && save.season ? 'season' : 'title') } },
+        { label: 'Give up this game', run: () => { save.resume = null; save.career.streak = 0; if (match.mode === 'season' && save.season) { finishGame(save.season, [0, 20]); after(save.season) } ctx.save.commit(); const m = match.mode; toMenu(); go(m === 'season' && save.season ? 'season' : 'title') } },
       ]
     },
     destroy() { sound.destroy(); view.dispose(); root.remove(); style.remove() },

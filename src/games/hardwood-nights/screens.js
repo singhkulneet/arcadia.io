@@ -2,7 +2,8 @@
 import { el, button } from './dom.js'
 import { TEAMS, teamById, roster, overall, teamRating, RATING_NAMES } from './data.js'
 import { emblem } from './arena.js'
-import { standings, nextGame, schedule } from './season.js'
+import { standings, nextGame, schedule, seasonBoosts } from './season.js'
+import { FINISH } from './story.js'
 import { quarterName } from './hud.js'
 
 export const TRAIN_STEP = 2, TRAIN_MAX = 12
@@ -85,17 +86,27 @@ export function createScreens(root, app) {
       const me = teamById(s.team), game = nextGame(s)
       const rows = standings(s).map(t => ({ me: t.id === s.team, cells: [`${teamById(t.id).city} ${teamById(t.id).name}`, String(t.w), String(t.l), String(t.pf - t.pa > 0 ? '+' + (t.pf - t.pa) : t.pf - t.pa)] }))
       let next
-      if (s.champion) next = [el('h3', s.champion === s.team ? 'CHAMPIONS!' : 'Season over'), el('p', s.champion === s.team ? `The ${me.name} are Northline champions.` : `The ${teamById(s.champion).name} took the title.`), first(press('go', act.another, 'Next season', el('small', 'Keep your training, start a fresh table')))]
+      if (s.champion) {
+        const a = s.awards
+        next = [el('h3', s.champion === s.team ? 'CHAMPIONS!' : 'Season over'), el('p', s.champion === s.team ? `The ${me.name} are Northline champions.` : `The ${teamById(s.champion).name} took the title.`),
+          a && el('div.hn-card', el('h3', `Year ${s.year} honours`),
+            el('p', `Most valuable player: ${a.mvp.name}, ${a.mvp.team}.`),
+            a.teamMvp && el('p', `${me.name} player of the year: ${a.teamMvp.name}, ${a.teamMvp.line}.`),
+            el('p', `All-Northline five: ${a.five.map(p => `${p.name} (${p.team})`).join(', ')}.`)),
+          first(press('go', act.another, `Start year ${s.year + 1}`, el('small', 'Keep your training. The rest of the league improves too.')))]
+      }
       else {
         const home = game[0] === s.team, other = teamById(home ? game[1] : game[0])
         const label = s.phase === 'league' ? `Week ${s.week + 1} of ${schedule(s.rounds, s.seed).length}` : s.phase === 'semi' ? 'Semi-final' : 'THE FINAL'
-        next = [el('h3', label), el('p', `${home ? 'Home against' : 'Away at'} the ${other.city} ${other.name} (rating ${teamRating(other.id, s.boosts)}). Yours: ${teamRating(s.team, s.boosts)}.`),
-          first(press('go', act.play, 'Play this game')), lengthPicker(quarter, act.length), press('', act.sim, 'Skip it', el('small', 'Let the computer settle it'))]
+        const rival = act.rival === other.id && s.phase === 'league'
+        next = [el('h3', rival ? `${label}: rivalry night` : label), el('p', `${home ? 'Home against' : 'Away at'} the ${other.city} ${other.name} (rating ${teamRating(other.id, seasonBoosts(s))}). Yours: ${teamRating(s.team, s.boosts)}.`),
+          first(press('go', act.play, 'Play this game', el('small', 'Hear the game plan first'))), lengthPicker(quarter, act.length), press('', act.sim, 'Skip it', el('small', 'Let the computer settle it'))]
       }
       show('season', '', el('h2', `${me.city} ${me.name}`),
         el('div.hn-two',
-          el('div.hn-col', next, el('div.hn-row', press('', act.train, 'Training', el('small', `${s.points} point${s.points === 1 ? '' : 's'} to spend`)), press('', act.leaders, 'Player stats')), el('div.hn-row', back(act.back), press('', act.quit, 'End season'))),
-          el('div', el('h3', 'Standings'), table(['Team', 'W', 'L', '+/-'], rows), s.phase !== 'league' && !s.champion && el('p', `${s.phase === 'semi' ? 'Semi-finals' : 'Final'}: ${s.playoffs.games.map(g => g.map(id => teamById(id).name).join(' v ')).join(', ')}`))))
+          el('div.hn-col', next, el('div.hn-row', press('', act.train, 'Training', el('small', `${s.points} point${s.points === 1 ? '' : 's'} to spend`)), press('', act.leaders, 'Player stats'), act.honours && press('', act.honours, 'Honours')), el('div.hn-row', back(act.back), press('', act.quit, 'End season'))),
+          el('div', el('h3', `Standings, year ${s.year || 1}`), table(['Team', 'W', 'L', '+/-'], rows), s.phase !== 'league' && !s.champion && el('p', `${s.phase === 'semi' ? 'Semi-finals' : 'Final'}: ${s.playoffs.games.map(g => g.map(id => teamById(id).name).join(' v ')).join(', ')}`),
+            s.news && s.news.length > 0 && el('div.hn-card', el('h3', 'The Northline Wire'), s.news.slice(0, 5).map(t => el('p', t))))))
     },
 
     training(s, selected, pick, spend, goBack) {
@@ -122,12 +133,42 @@ export function createScreens(root, app) {
       show('leaders', '', el('h2', 'Per game'), table(['Player', 'G', 'PTS', 'REB', 'AST', 'STL', 'BLK'], rows), el('div.hn-row', first(back(goBack))))
     },
 
+    /** A conversation: who says what, then Continue or the coach's decision. */
+    scene(sc, act) {
+      const say = l => el('p.hn-say' + (l.press ? '.press' : ''), el('b', l.who), l.text)
+      const buttons = sc.choices.length
+        ? sc.choices.map((c, i) => (i ? b => b : first)(press(i ? '' : 'go', () => act(c), c.label, el('small', c.note))))
+        : [first(press('go', () => act(null), 'Continue'))]
+      show('scene' + sc.id, 'fixed', el('h2', sc.title), el('div.hn-talk', sc.lines.map(say)), el('div.hn-row', buttons))
+    },
+
+    reply(sc, choice, goOn) {
+      show('reply' + sc.id, 'fixed', el('h2', sc.title), el('div.hn-talk', el('p.hn-say', el('b', choice.reply.who), choice.reply.text), el('p', choice.note)), el('div.hn-row', first(press('go', goOn, 'Continue'))))
+    },
+
+    /** Before a game: the stakes, the scouting report and what the coach wants tonight. */
+    briefing(b, act) {
+      show('briefing', 'fixed', el('h2', `${b.label}: ${b.opp.city} ${b.opp.name}`),
+        el('div.hn-talk',
+          el('p', el('b', b.rival ? 'RIVALRY NIGHT. ' : ''), `${b.where}. ${b.stake}`),
+          el('div.hn-two',
+            el('div.hn-card', el('h3', `Scouting report, by ${b.by}`), el('p', b.scout), el('p', `Their star: ${b.star.name}, ${b.star.pos}, overall ${b.star.overall}. ${b.star.best.join(', ')}.`)),
+            el('div.hn-card', el('h3', 'Tonight\'s goals: a training point each'), b.goals.map(g => el('p.hn-goal', g.text))))),
+        el('div.hn-row', first(press('go', act.play, 'Tip off')), back(act.back)))
+    },
+
+    honours(list, goBack) {
+      const rows = list.slice().reverse().map(h => ({ me: h.finish === 'champion', cells: [`Year ${h.year}`, teamById(h.team).name, h.record, FINISH[h.finish] || '', h.mvp || ''] }))
+      show('honours', '', el('h2', 'Honours'), el('p', 'Every season you have finished.'), table(['', 'Team', 'W-L', 'Finish', 'Your best player'], rows), el('div.hn-row', first(back(goBack))))
+    },
+
     rest(sim, teams, act) {
       const heading = sim.quarter === 2 ? 'Half time' : sim.quarter >= 4 ? 'Tied: overtime next' : `End of the ${quarterName(sim.quarter)}`
       const line = i => ({ me: i === 0, cells: [teams[i].name, ...sim.byQuarter[i].map(String), String(sim.score[i])] })
       show('rest', '', el('h2', heading),
         table(['', ...sim.byQuarter[0].map((x, i) => quarterName(i + 1)), 'Total'], [line(0), line(1)]),
         el('div.hn-row', first(press('go', act.next, `Start the ${quarterName(sim.quarter + 1)}`)), press('', act.subs, 'Substitutions'), press('', act.quit, 'Finish later')),
+        act.goals && act.goals.length > 0 && el('div.hn-card', el('h3', 'Coach\'s goals so far'), act.goals.map(goalLine)),
         el('h3', teams[0].name), boxScore(sim, 0))
     },
 
@@ -146,7 +187,7 @@ export function createScreens(root, app) {
         el('div.hn-row', first(press('go', act.done, 'Done')), press(sim.autoSub ? 'on' : '', act.auto, sim.autoSub ? 'Auto substitutions: on' : 'Auto substitutions: off')))
     },
 
-    result(sim, teams, note, goOn) {
+    result(sim, teams, note, goOn, goals) {
       const won = sim.score[0] > sim.score[1]
       const all = sim.all[0].concat(sim.all[1])
       const rate = p => p.stats.pts + p.stats.reb * 0.8 + p.stats.ast + p.stats.stl * 1.5 + p.stats.blk * 1.5 - p.stats.tov
@@ -156,6 +197,7 @@ export function createScreens(root, app) {
         el('p', `Player of the game: ${star.def.first} ${star.def.last}, ${star.stats.pts} points, ${star.stats.reb} rebounds, ${star.stats.ast} assists.`),
         note && el('p', note),
         el('div.hn-row', first(press('go', goOn, 'Continue'))),
+        goals && goals.length > 0 && el('div.hn-card', el('h3', 'Coach\'s goals'), goals.map(goalLine)),
         el('h3', teams[0].name), boxScore(sim, 0), el('h3', teams[1].name), boxScore(sim, 1))
     },
 
@@ -179,6 +221,8 @@ export function createScreens(root, app) {
   }
   return screens
 }
+
+const goalLine = g => el('p.hn-goal' + (g.done ? '.done' : ''), `${g.text} (${g.value})`)
 
 function boxScore(sim, t) {
   const rows = sim.all[t].map(p => ({ me: sim.court[t].includes(p), cells: [`${p.def.num} ${p.def.last}`, String(p.stats.pts), String(p.stats.reb), String(p.stats.ast), String(p.stats.stl), String(p.stats.blk), `${p.stats.fgm}-${p.stats.fga}`, `${p.stats.tpm}-${p.stats.tpa}`] }))

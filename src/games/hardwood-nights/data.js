@@ -15,6 +15,8 @@ export const TEAMS = [
   { id: 'badgers', city: 'Ashcombe', name: 'Badgers', abbr: 'ASH', main: '#2d6a3b', alt: '#efe8d4', trim: '#1b1b1b', emblem: 'claw', arena: 'Old Mill Court', style: 'mid', power: 0 },
 ]
 export const teamById = id => TEAMS.find(t => t.id === id) || TEAMS[0]
+// Old grudges: each club has one opponent it would rather beat than any other.
+export const RIVALS = { beacons: 'forge', forge: 'beacons', otters: 'mantas', mantas: 'otters', owls: 'badgers', badgers: 'owls', scorpions: 'yetis', yetis: 'scorpions' }
 
 const FIRST = ['Dax', 'Teo', 'Rafi', 'Jory', 'Cato', 'Emmet', 'Kasim', 'Lio', 'Bram', 'Niko', 'Osei', 'Pax', 'Silas', 'Tavi', 'Wren', 'Arlo', 'Cruz', 'Ilan', 'Mako', 'Zeke', 'Rune', 'Corin', 'Juno', 'Ansel', 'Keo', 'Lucan', 'Orrin', 'Vito', 'Yusef', 'Zane', 'Hollis', 'Idris']
 const LAST = ['Vantrell', 'Okonta', 'Marrow', 'Quillby', 'Dessaro', 'Hale', 'Brightman', 'Sorrel', 'Kettering', 'Mbeki', 'Lindqvist', 'Ferro', 'Daventry', 'Oduya', 'Pellam', 'Rookwood', 'Santero', 'Tidwell', 'Ulverston', 'Varga', 'Whitlock', 'Yarrow', 'Castell', 'Ambler', 'Novak-Reyes', 'Ibarra', 'Fenwick', 'Galloway', 'Harrowgate', 'Jessup', 'Kovari', 'Larkspur', 'Menon', 'Nakamura', 'Ostrander', 'Pryce', 'Quintero', 'Ravel', 'Stroud', 'Thorne', 'Umeh', 'Vasko', 'Winslade', 'Zielinski', 'Abara', 'Belrose', 'Corvane', 'Delacourt']

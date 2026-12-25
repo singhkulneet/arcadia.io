@@ -3,7 +3,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Sim, tuning, rimDist } from '../src/games/hardwood-nights/sim.js'
 import { TEAMS, roster, seeded } from '../src/games/hardwood-nights/data.js'
-import { newSeason, nextGame, finishGame, schedule, standings } from '../src/games/hardwood-nights/season.js'
+import { newSeason, nextGame, finishGame, schedule, standings, seasonBoosts } from '../src/games/hardwood-nights/season.js'
+import { pending, resolve, briefing, goalsFor, checkGoals, headlines, awards, cast } from '../src/games/hardwood-nights/story.js'
 
 const team = i => ({ ...TEAMS[i], roster: roster(TEAMS[i].id) })
 function play(sim) {
@@ -329,4 +330,88 @@ test('easy start: a clumsy newcomer wins more often than not on Fun, and Brutal 
   assert.ok(fun >= games * 0.55, `won ${fun} of ${games} on Fun`)
   assert.ok(margin > 0, `average margin ${(margin / games).toFixed(1)}`)
   assert.ok(brutal <= 2, `won ${brutal} of 8 on Brutal`)
+})
+
+// ---- the story of a season
+
+const clean = (text, where) => { assert.ok(typeof text === 'string' && text.length > 3, `${where}: empty`); assert.ok(!/[{}]|undefined|NaN|null/.test(text), `${where}: "${text}"`) }
+
+/** Plays a season out with fixed scores, having every conversation on the way. Returns what was seen. */
+function story(teamId, mine, theirs, { rounds = 1, year = 1, before = null, pick = 0 } = {}) {
+  const s = newSeason(teamId, rounds, 23)
+  Object.assign(s, { year, before })
+  const seen = []
+  const talk = () => {
+    for (let i = 0; i < 12; i++) {
+      const sc = pending(s)
+      if (!sc) return
+      assert.ok(!seen.includes(sc.id), `${sc.id} came up twice`)
+      seen.push(sc.id)
+      clean(sc.title, sc.id)
+      assert.ok(sc.lines.length >= 2, `${sc.id} has something to say`)
+      for (const l of sc.lines) { clean(l.who, sc.id); clean(l.text, sc.id) }
+      for (const c of sc.choices) { clean(c.label, sc.id); clean(c.note, sc.id); clean(c.reply.text, sc.id) }
+      resolve(s, sc, sc.choices[pick % (sc.choices.length || 1)] || null)
+    }
+    assert.fail('the conversations never end')
+  }
+  talk()
+  for (let i = 0; i < 30 && nextGame(s); i++) {
+    const b = briefing(s, 2)
+    for (const t of [b.label, b.where, b.stake, b.scout, b.star.name, b.by]) clean(t, 'briefing')
+    assert.equal(b.goals.length, 3)
+    assert.equal(new Set(b.goals.map(g => g.key)).size, 3, 'three different goals')
+    for (const g of b.goals) clean(g.text, 'goal')
+    assert.deepEqual(goalsFor(s, 2), b.goals, 'the same game always asks for the same things')
+    finishGame(s, [mine, theirs], [{ id: `${teamId}-0`, pts: 12, reb: 3, ast: 4, stl: 1, blk: 0 }])
+    for (const h of headlines(s, s.results, [{ id: `${teamId}-0`, pts: 12 }])) clean(h, 'headline')
+    talk()
+  }
+  return { s, seen }
+}
+
+test('a winning season tells its story from day one to the title, with the coach\'s decisions taking effect', () => {
+  const { s, seen } = story('owls', 40, 20)
+  assert.equal(s.champion, 'owls')
+  for (const id of ['y1:open', 'y1:first', 'rookie', 'y1:streak', 'y1:mid', 'y1:clinch', 'y1:final', 'y1:end']) assert.ok(seen.includes(id), `${id} was told (${seen.join(' ')})`)
+  assert.ok(seen.some(id => id.startsWith('y1:rival')), 'the rival came up')
+  assert.equal(seen[0], 'y1:open')
+  assert.equal(seen.at(-1), 'y1:end')
+  // The first choice of each decision trains a player.
+  const c = cast(s)
+  assert.ok(s.boosts[c.rook.id].thr >= 3 && s.boosts[c.cap.id].spd >= 3)
+  const a = awards(s)
+  assert.equal(a.finish, 'champion')
+  assert.equal(a.five.length, 5)
+  clean(a.mvp.name, 'mvp'); clean(a.teamMvp.line, 'team mvp')
+  // Beating the rival is worth a point on top of the three for a win.
+  assert.equal(s.points, 9 * 3 + 1)
+})
+
+test('a losing season has its own story, and so do the years after', () => {
+  const lost = story('beacons', 20, 40, { pick: 2 })
+  assert.notEqual(lost.s.champion, 'beacons')
+  for (const id of ['y1:open', 'y1:first', 'y1:skid', 'y1:end']) assert.ok(lost.seen.includes(id), `${id} was told (${lost.seen.join(' ')})`)
+  assert.ok(!lost.seen.includes('y1:clinch'))
+  assert.equal(awards(lost.s).finish, 'league')
+  assert.equal(lost.s.points, 7 + 2, 'a point a loss, and two from telling the rookie to wait')
+  for (const before of ['champion', 'final', 'league']) {
+    const next = story('mantas', 40, 20, { year: 2, before, rounds: 2 })
+    assert.ok(next.seen.includes('y2:open') && !next.seen.includes('rookie'))
+  }
+})
+
+test('the rest of the league improves each year, and the goals can be judged from a box score', () => {
+  const s = newSeason('yetis', 1, 5)
+  assert.equal(seasonBoosts(s), s.boosts)
+  s.year = 3
+  const b = seasonBoosts(s)
+  assert.equal(b['forge-0'].def, 2)
+  assert.equal(b['yetis-0'], undefined)
+  assert.ok(roster('forge', b)[0].def > roster('forge')[0].def)
+  const sim = new Sim({ teams: [team(5), team(1)], quarterSec: 60, human: null, random: seeded(77) })
+  play(sim)
+  const marks = checkGoals(goalsFor(s, 1), sim, s)
+  assert.equal(marks.length, 3)
+  for (const m of marks) { assert.equal(typeof m.done, 'boolean'); assert.ok(Number.isFinite(m.value)); clean(m.text, 'goal') }
 })

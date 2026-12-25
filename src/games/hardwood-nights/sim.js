@@ -36,7 +36,7 @@ export const IDLE = { x: 0, z: 0, turbo: false, shootDown: false, shootPressed: 
 const makePlayer = (def, team) => ({
   def, team, x: 0, z: 0, y: 0, vx: 0, vz: 0, vy: 0, face: dirOf(team) > 0 ? 0 : Math.PI,
   act: null, t: 0, dur: 0, cool: 0, hand: 1, style: '', stamina: 1, fouls: 0, out: false, ai: {},
-  streak: 0, stats: { pts: 0, reb: 0, ast: 0, stl: 0, blk: 0, tov: 0, fgm: 0, fga: 0, tpm: 0, tpa: 0, ftm: 0, fta: 0, sec: 0 },
+  streak: 0, stats: { pts: 0, reb: 0, ast: 0, stl: 0, blk: 0, tov: 0, fgm: 0, fga: 0, tpm: 0, tpa: 0, ftm: 0, fta: 0, dnk: 0, sec: 0 },
 })
 
 // Three makes in a row and a shooter is hot: a wider green window and a little more on every shot, until a miss.
@@ -1010,6 +1010,7 @@ export class Sim {
       p.streak++
       if (p.streak === HOT_AT) this.emit('hot', { p })
       if (b.points === 3) p.stats.tpm++
+      if (b.kind === 'dunk') p.stats.dnk++
       if (b.assist) b.assist.stats.ast++
       Object.assign(b, { x: b.tx, z: b.tz, y: COURT.rimY - 0.1, state: 'dead', vx: 0, vy: 0, vz: 0 })
       this.emit('score', { p, points: b.points, kind: b.kind, perfect: b.perfect, buzzer: b.buzzer, andOne: !!b.fouled, rattle: b.rattled, hot: p.streak >= HOT_AT })
