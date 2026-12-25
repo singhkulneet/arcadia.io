@@ -2,14 +2,14 @@
 import { clamp, damp, wrap } from './util.js'
 import { HALF } from './city.js'
 
-export const R = 0.45, HEIGHT = 1.75, GRAVITY = 29
+export const R = 0.45, HEIGHT = 1.75, GRAVITY = 29, TOP = 58
 const LIMIT = HALF + 40
 
 export function createHero(x, y, z) {
   return {
     x, y, z, vx: 0, vy: 0, vz: 0, px: x, py: y, pz: z, yaw: 0, pyaw: 0,
     mode: 'ground', t: 0, anchor: null, rope: 0, side: 1, wallN: null, zip: null, charge: 0, airDash: 0,
-    wallLock: 0, swingWait: 0, stride: 0, landT: 0, flipT: 0, iframes: 0, safe: { x, y, z }, events: [], fallFrom: y,
+    wallLock: 0, wallRun: 0, dashT: 0, swingWait: 0, stride: 0, landT: 0, flipT: 0, iframes: 0, safe: { x, y, z }, events: [], fallFrom: y,
   }
 }
 
@@ -119,11 +119,43 @@ function startSwing(h, c, city) {
   return true
 }
 
+/** A tether fired at nothing in particular: a short, flat pull along the line of sight. One for each time in the air. */
+export function lineDash(h, ux, uy, uz) {
+  if (h.dashT > 0 || h.airDash >= 9 || (h.mode !== 'air' && h.mode !== 'swing')) return false
+  const sp = clamp(Math.hypot(h.vx, h.vy, h.vz) * 0.85 + 8, 30, TOP * 0.8)
+  h.vx = ux * sp; h.vz = uz * sp; h.vy = Math.max(uy * sp, h.vy * 0.5) + 4
+  h.anchor = null; h.dashT = 0.6; h.airDash += 9; h.swingWait = 0.18; h.fallFrom = h.y
+  setMode(h, 'air'); ev(h, 'dash')
+  return true
+}
+
+/** With help on, a fast line that would clip a building bends past it. A wall met head on is still a wall to run up. */
+function bendPast(h, city, assist, dt) {
+  const sp = Math.hypot(h.vx, h.vz)
+  if (assist <= 0 || sp < 16) return
+  const dx = h.vx / sp, dz = h.vz / sp, look = sp * 0.55, y = h.y + 1
+  const mid = city.ray(h.x, y, h.z, dx, 0, dz, look)
+  if (mid >= look) return
+  const ca = 0.8776, sa = 0.4794 // half a radian to each side
+  const left = city.ray(h.x, y, h.z, dx * ca + dz * sa, 0, dz * ca - dx * sa, look)
+  const right = city.ray(h.x, y, h.z, dx * ca - dz * sa, 0, dz * ca + dx * sa, look)
+  if (Math.abs(left - right) < 0.75) return
+  const turn = (left > right ? 1 : -1) * assist * 1.7 * dt * (1 - mid / look), c = Math.cos(turn), s = Math.sin(turn)
+  const vx = h.vx * c + h.vz * s, vz = h.vz * c - h.vx * s
+  h.vx = vx; h.vz = vz
+}
+
+/** Nothing the hero does adds speed past this; what is over bleeds away. */
+function topOut(h, top, dt) {
+  const sp = Math.hypot(h.vx, h.vz)
+  if (sp > top) { const k = Math.max(top / sp, Math.exp(-2.5 * dt)); h.vx *= k; h.vz *= k }
+}
+
 /** Timers and last position, shared with the fighting moves. */
 export function tick(h, dt) {
   h.t += dt; h.pyaw = h.yaw
   h.px = h.x; h.py = h.y; h.pz = h.z
-  h.wallLock -= dt; h.swingWait -= dt; h.landT -= dt; h.flipT -= dt; h.iframes -= dt
+  h.wallLock -= dt; h.dashT -= dt; h.swingWait -= dt; h.landT -= dt; h.flipT -= dt; h.iframes -= dt
 }
 
 /**
@@ -156,8 +188,16 @@ export function stepHero(h, c, city, dt) {
 
   if (h.mode === 'ground') {
     const tx = c.moving ? c.dx * run * c.mag : 0, tz = c.moving ? c.dz * run * c.mag : 0
-    const k = damp(c.moving ? 9 : 14, dt)
-    h.vx += (tx - h.vx) * k; h.vz += (tz - h.vz) * k; h.vy = 0
+    // a fast landing runs out its speed instead of stopping dead, as long as the stick agrees with it
+    const sp0 = Math.hypot(h.vx, h.vz), carried = c.moving && sp0 > run * 1.12 && h.vx * c.dx + h.vz * c.dz > sp0 * 0.6
+    if (carried) {
+      const keep = Math.exp(-1.5 * dt), turn = damp(5, dt)
+      h.vx = (h.vx + (c.dx * sp0 - h.vx) * turn) * keep; h.vz = (h.vz + (c.dz * sp0 - h.vz) * turn) * keep
+    } else {
+      const k = damp(c.moving ? 9 : 14, dt)
+      h.vx += (tx - h.vx) * k; h.vz += (tz - h.vz) * k
+    }
+    h.vy = 0
     if (c.moving) h.yaw += wrap(Math.atan2(c.dx, c.dz) - h.yaw) * damp(14, dt)
     h.airDash = 0
     // hold jump to wind up a tether slingshot
@@ -179,7 +219,8 @@ export function stepHero(h, c, city, dt) {
     }
     const drag = Math.exp(-0.12 * dt); h.vx *= drag; h.vz *= drag
     if (h.vy < -(diving ? 62 : 40)) h.vy = -(diving ? 62 : 40)
-    if (c.jump && h.airDash < c.mods.gust) { // Gust: a burst of air from the gauntlets
+    bendPast(h, city, c.assist, dt); topOut(h, TOP * c.mods.speed, dt)
+    if (c.jump && h.airDash % 9 < c.mods.gust) { // Gust: a burst of air from the gauntlets
       h.airDash++; h.vy = 13; const gx = c.moving ? c.dx : c.fx, gz = c.moving ? c.dz : c.fz
       h.vx += gx * 9; h.vz += gz * 9; h.flipT = 0.5; ev(h, 'gust')
     }
@@ -192,6 +233,7 @@ export function stepHero(h, c, city, dt) {
     const pump = sp < 34 * c.mods.speed ? 9 : 0
     h.vx += h.vx / sp * pump * dt; h.vy += h.vy / sp * pump * dt * 0.4; h.vz += h.vz / sp * pump * dt
     if (c.moving) { h.vx += c.dx * 17 * dt; h.vz += c.dz * 17 * dt }
+    bendPast(h, city, c.assist, dt); topOut(h, TOP * c.mods.speed, dt)
     // Keep the bottom of the arc off the street and roofs by reeling in.
     const low = a.y - h.rope - 1.4, want = floor + 3.5
     if (low < want) h.rope = Math.max(7, h.rope - Math.min(26, (want - low) * 6) * dt)
@@ -211,15 +253,24 @@ export function stepHero(h, c, city, dt) {
     else if (!c.swingHeld && h.t > 0.12) release(h, c, true)
     else if (spent || h.t > 3.2) release(h, c, true)
   } else if (h.mode === 'wall') {
-    const n = h.wallN
-    const into = c.moving ? -(c.dx * n.nx + c.dz * n.nz) : 0, along = c.moving ? c.dx * -n.nz + c.dz * n.nx : 0
-    const climb = c.moving ? (into > -0.3 ? 15 * Math.max(into, 0.35) * c.mods.speed : -12) : (h.t < 0.5 ? 9 : -3)
-    h.vy += (climb - h.vy) * damp(9, dt)
-    h.vx = -n.nz * along * 12 - n.nx * 2; h.vz = n.nx * along * 12 - n.nz * 2
-    h.yaw = Math.atan2(-n.nx, -n.nz)
+    const n = h.wallN, tx = -n.nz, tz = n.nx
+    const into = c.moving ? -(c.dx * n.nx + c.dz * n.nz) : 0, along = c.moving ? c.dx * tx + c.dz * tz : 0
+    // Speed brought along the wall carries on as a wall run; the stick steers it, and the extra bleeds off slowly.
+    const pace = 13 * c.mods.speed
+    let runSp = h.wallRun
+    if (Math.abs(along) > 0.3) {
+      const s = Math.sign(along)
+      if (s * runSp < pace) runSp += (s * pace - runSp) * damp(8, dt)
+      else runSp -= s * Math.min(s * runSp - pace, 5 * dt)
+    } else runSp *= Math.exp(-(h.t < 0.5 && !c.moving ? 0.6 : 5) * dt)
+    h.wallRun = runSp
+    const climb = c.moving ? (into > -0.3 ? 18 * Math.max(into, 0.35) * c.mods.speed : -12) : (h.t < 0.5 ? 9 : -3)
+    h.vy += (climb - h.vy) * damp(h.vy > climb && h.vy > 0 ? 2.2 : 9, dt)
+    h.vx = tx * runSp - n.nx * 2; h.vz = tz * runSp - n.nz * 2
+    h.yaw = Math.abs(runSp) > 7 ? Math.atan2(tx * runSp - n.nx * 4, tz * runSp - n.nz * 4) : Math.atan2(-n.nx, -n.nz)
     h.airDash = 0
-    if (c.jump) { jumpOff(h, 13, 0, 0, 0); h.vx = n.nx * 13; h.vz = n.nz * 13; h.wallLock = 0.35; h.flipT = 0.55; ev(h, 'jump') }
-    else if (c.swing) { h.x += n.nx * 0.6; h.z += n.nz * 0.6; h.vx = n.nx * 8; h.vz = n.nz * 8; h.wallLock = 0.4; h.side = -h.side; startSwing(h, { ...c, moving: true, dx: n.nx, dz: n.nz }, city) }
+    if (c.jump) { jumpOff(h, 13, 0, 0, 0); h.vx = n.nx * 12 + tx * runSp * 0.9; h.vz = n.nz * 12 + tz * runSp * 0.9; h.wallLock = 0.35; h.flipT = 0.55; ev(h, 'jump') }
+    else if (c.swing) { h.x += n.nx * 0.6; h.z += n.nz * 0.6; h.vx = n.nx * 8 + tx * runSp * 0.8; h.vz = n.nz * 8 + tz * runSp * 0.8; h.wallLock = 0.4; h.side = -h.side; const l = Math.hypot(h.vx, h.vz); startSwing(h, { ...c, moving: true, dx: h.vx / l, dz: h.vz / l }, city) }
     else if (c.dodge) { setMode(h, 'air'); h.vx = n.nx * 6; h.vz = n.nz * 6; h.wallLock = 0.4 }
   }
 
@@ -242,7 +293,7 @@ export function stepHero(h, c, city, dt) {
       } else if (h.y <= under + 0.05 && h.vy < 0) setMode(h, 'ground')
       else {
         const along = n.nx ? h.z : h.x, lo = n.nx ? s.z0 : s.x0, hi = n.nx ? s.z1 : s.x1
-        if (along < lo - R || along > hi + R) { setMode(h, 'air'); h.wallLock = 0.2 }
+        if (along < lo - R || along > hi + R) { setMode(h, 'air'); h.wallLock = 0.2; h.fallFrom = h.y; if (Math.abs(h.wallRun) > 9) { h.vy = Math.max(h.vy, 5); ev(h, 'corner') } }
       }
     } else if (h.y <= under && h.vy <= 0 && under > -2) {
       h.y = under
@@ -257,11 +308,13 @@ export function stepHero(h, c, city, dt) {
     // grabbing a wall
     if (hit && !busy && h.wallLock <= 0 && h.y > under + 0.8) {
       const toward = c.moving ? -(c.dx * hit.nx + c.dz * hit.nz) : 0
-      if ((h.mode === 'air' || h.mode === 'swing') && (toward > 0.3 || hit.into > 7)) {
-        h.wallN = hit; h.anchor = null; setMode(h, 'wall'); h.vy = Math.max(h.vy, 6 + Math.min(12, hit.into * 0.4)); ev(h, 'wall')
+      // a glancing touch at speed is a wall run too, unless the stick says to peel away
+      const glance = Math.abs(hit.nx * h.vz - hit.nz * h.vx) > 12 && toward > -0.25
+      if ((h.mode === 'air' || h.mode === 'swing') && (toward > 0.3 || hit.into > 7 || glance)) {
+        h.wallN = hit; h.anchor = null; h.wallRun = -hit.nz * h.vx + hit.nx * h.vz; setMode(h, 'wall'); h.vy = Math.max(h.vy, 6 + Math.min(12, hit.into * 0.4)); ev(h, 'wall')
       }
     } else if (hit && h.mode === 'ground' && c.moving && h.charge === 0 && -(c.dx * hit.nx + c.dz * hit.nz) > 0.75 && hit.solid.y1 - h.y > 2.2) {
-      h.wallN = hit; h.y += 0.9; setMode(h, 'wall'); h.vy = 12; ev(h, 'wall')
+      h.wallN = hit; h.wallRun = 0; h.y += 0.9; setMode(h, 'wall'); h.vy = 12; ev(h, 'wall')
     }
   }
 

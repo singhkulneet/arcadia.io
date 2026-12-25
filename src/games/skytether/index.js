@@ -2,7 +2,7 @@
 import { buildCity, HALF, PITCH, STREET } from './city.js'
 import { createView, Ribbon } from './render.js'
 import { Crowd, HeroModel, Rig, pose, POSE_KEYS } from './rig.js'
-import { createHero, stepHero, tick, setMode, findPerch, jumpOff } from './move.js'
+import { createHero, stepHero, tick, setMode, findPerch, jumpOff, lineDash } from './move.js'
 import { createCamera, updateCamera, placeCamera } from './camera.js'
 import { createCombat } from './combat.js'
 import { createDirector } from './missions.js'
@@ -184,6 +184,8 @@ async function create(ctx) {
       else if (e.type === 'release') { sound.release(e.perfect); if (e.perfect) { combat.hero.flow = Math.min(100, combat.hero.flow + 6 * mods.flow); burst(hero.x, hero.y + 1, hero.z, [1, 0.75, 0.3], 12, 5) } }
       else if (e.type === 'jump' || e.type === 'vault') ctx.audio.play('jump', { volume: 0.5 })
       else if (e.type === 'sling' || e.type === 'launch') { sound.release(true); ctx.audio.play('jump'); dust(hero.x, hero.y, hero.z, 14); cam.shake = 0.35 }
+      else if (e.type === 'dash') { sound.tether(); ctx.audio.play('whoosh', { rate: 1.3 }); burst(hero.x, hero.y + 1, hero.z, [0.4, 1, 0.9], 14, 8); ctx.input.rumble(0.3, 40) }
+      else if (e.type === 'corner') { ctx.audio.play('whoosh', { volume: 0.5 }); combat.hero.flow = Math.min(100, combat.hero.flow + 4 * mods.flow) }
       else if (e.type === 'gust') { ctx.audio.play('whoosh'); burst(hero.x, hero.y, hero.z, [0.6, 0.9, 1], 16, 7) }
       else if (e.type === 'wall' || e.type === 'perch') { sound.step(); dust(hero.x, hero.y + 0.6, hero.z, 5) }
       else if (e.type === 'splash') { ctx.audio.play('land'); ctx.toast('Fished out of the harbor.') }
@@ -272,6 +274,7 @@ async function create(ctx) {
       const n = Math.hypot(ux, uy, uz); ux /= n; uy /= n; uz /= n
       const spot = findPerch(hero, city, ux, uy, uz)
       if (spot) { hero.zip = spot; hero.anchor = null; setMode(hero, 'zip'); sound.tether(); sound.release(false) }
+      else { const fl = Math.hypot(ux, uz) || 1; lineDash(hero, c.moving ? c.dx * fl : ux, Math.max(uy, 0), c.moving ? c.dz * fl : uz) }
     }
 
     if (!riding) {
@@ -333,7 +336,12 @@ async function create(ctx) {
       p = pose('swing', time, clamp(h.vy / 25, -1, 1))
       if (h.side < 0) p = mirrorKeys(p)
       rate = 11
-    } else if (h.mode === 'wall') { p = pose('wall', h.y * 1.5 + h.stride * 2); rate = 20 }
+    } else if (h.mode === 'wall') {
+      // along the wall it is a run, tipped away from the glass; up the wall it is a scramble
+      if (Math.abs(h.wallRun) > 7) { p = { ...pose('run', h.stride * 1.2, 1), roll: Math.sign(h.wallRun) * 0.6 } }
+      else p = pose('wall', h.y * 1.5 + h.stride * 2)
+      rate = 20
+    }
     else if (h.mode === 'zip') p = pose('zip')
     else if (h.mode === 'perch') { p = pose('perch', time); rate = 22 }
     else if (h.mode === 'dodge') { p = pose('flip', 0, clamp(h.t / 0.4, 0, 1)); rate = 45 }

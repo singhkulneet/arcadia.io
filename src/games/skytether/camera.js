@@ -17,8 +17,11 @@ export function updateCamera(cam, h, city, look, focus, dt, reduced) {
     if (cam.manual <= 0) cam.yaw += wrap(Math.atan2(focus.x - h.x, focus.z - h.z) - cam.yaw) * damp(1.6, dt)
     if (cam.manual <= 0) cam.pitch += (0.3 - cam.pitch) * damp(1.5, dt)
   } else if (cam.manual <= 0) {
-    if (speed > 4) cam.yaw += wrap(Math.atan2(h.vx, h.vz) - cam.yaw) * damp(clamp(speed / 14, 0.4, 2.2), dt)
-    const want = h.mode === 'wall' ? -0.55 : h.mode === 'perch' ? 0.4 : h.mode === 'ground' ? 0.2 : clamp(0.18 - h.vy * 0.012, -0.15, 0.75)
+    const running = h.mode === 'wall' && Math.abs(h.wallRun) > 7
+    // on a wall run the camera swings out over the street, so the wall does not fill the view
+    if (running) cam.yaw += wrap(Math.atan2(h.vx - h.wallN.nx * 11, h.vz - h.wallN.nz * 11) - cam.yaw) * damp(3.5, dt)
+    else if (speed > 4) cam.yaw += wrap(Math.atan2(h.vx, h.vz) - cam.yaw) * damp(clamp(speed / 14, 0.4, 2.2), dt)
+    const want = running ? 0.14 : h.mode === 'wall' ? -0.55 : h.mode === 'perch' ? 0.4 : h.mode === 'ground' ? 0.2 : clamp(0.18 - h.vy * 0.012, -0.15, 0.75)
     cam.pitch += (want - cam.pitch) * damp(h.mode === 'wall' ? 3 : 1.6, dt)
   }
   const fast = Math.hypot(speed, h.vy)

@@ -71,7 +71,7 @@ export function createScreens(ctx, app) {
     show([h('h2', 'How to move'), back(),
       h('p', `Move with ${k.move}. Look with ${k.look}.`),
       h('p', `Swing: ${k.swing}. Let go while rising for a speed boost. Keep holding to chain swings.`),
-      h('p', `Walls: push into one to run up it. ${k.tether}: zip to a ledge you are looking at, then ${k.jump} to fling off.`),
+      h('p', `Walls: push into one to run up it, or brush one at speed to run along it and fling off the corner. ${k.tether}: zip to a ledge you are looking at, then ${k.jump} to fling off. With no ledge in sight, ${k.tether} in the air is a quick dash.`),
       h('p', `Slingshot: hold ${k.jump} on the ground, then release. Dive: hold ${k.dodge} in the air.`),
       h('p', `Fights: ${k.strike} lunges and hits. ${k.dodge} when the warning ring closes. ${k.tether} yanks an enemy, and ties up a dazed one.`),
       h('p', `From high up, ${k.strike} slams down. ${k.tether} a glowing canister to hurl it.`),

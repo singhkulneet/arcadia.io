@@ -123,7 +123,7 @@ export const HINTS = {
   barrel: { touch: 'Tether a glowing canister to hurl it.', keys: 'E on a glowing canister hurls it.', pad: 'Y on a glowing canister hurls it.' },
   trick: { touch: 'Tap Dodge in open air for a trick.', keys: 'Press K in open air for a trick.', pad: 'Press B in open air for a trick.' },
   swing: { touch: 'Drag left to steer. HOLD Swing to fire a tether, let go to fly.', keys: 'WASD to move. HOLD Shift to fire a tether, let go to fly. Mouse looks around.', pad: 'Hold RT to fire a tether, let go to fly.' },
-  wall: { touch: 'Push into a wall to run up it. Tether zips you to a ledge.', keys: 'Push into a wall to run up it. E zips you to a ledge you look at.', pad: 'Push into a wall to run up it. Y zips you to a ledge.' },
+  wall: { touch: 'Push into a wall to run up it. Brush one at speed to run along it. Tether zips to a ledge.', keys: 'Push into a wall to run up it. Brush one at speed to run along it. E zips to a ledge you look at.', pad: 'Push into a wall to run up it. Brush one at speed to run along it. Y zips to a ledge.' },
   fight: { touch: 'Tap Strike to lunge and hit. Tap Dodge when a ring closes.', keys: 'J or click to strike. K to dodge when a ring closes.', pad: 'X to strike. B to dodge when a ring closes.' },
   yank: { touch: 'Tether yanks an enemy. Tether a dazed one to tie it up.', keys: 'E yanks an enemy. E on a dazed one ties it up.', pad: 'Y yanks an enemy. Y on a dazed one ties it up.' },
   dodge: { touch: 'Dodge at the last moment to slow time.', keys: 'Dodge (K) at the last moment to slow time.', pad: 'Dodge (B) at the last moment to slow time.' },
