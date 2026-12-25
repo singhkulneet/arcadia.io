@@ -23,7 +23,7 @@ export default {
   id: 'neon-apex',
   title: 'Neon Apex',
   kind: 'Street racing',
-  text: 'Drift a rain-soaked city at night, outrun rival crews and the police, and spend your winnings on the car.',
+  text: 'Race, drift and outrun the police across eight courses, take on four crews and ten rivals who each drive their own way, and spend your winnings on five cars.',
   category: 'racing',
   players: { max: 1 },
   order: 10,
