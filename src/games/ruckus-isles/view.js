@@ -35,6 +35,7 @@ function propGeometry(kind) {
   else if (kind === 'cymbal') { b.add(cyl(0.5, 0.52, 0.04, 18), '#ffd45a', { r: [PI / 2, 0, 0], glow: 0.35 }); b.add(sphere(0.15), '#fff2b0', { s: [1, 1, 0.5], glow: 0.5 }); b.add(torus(0.34, 0.015, 5, 18), '#b8861a', { p: [0, 0, 0.03] }) }
   else if (kind === 'snow') { b.add(new THREE.IcosahedronGeometry(0.4, 1), '#f4fbff', { glow: 0.3, flat: true }) }
   else if (kind === 'dust') { b.add(new THREE.OctahedronGeometry(0.34), '#fff2ff', { glow: 1, flat: true }); for (let i = 0; i < 6; i++) b.add(sphere(0.09, 6, 4), '#c9b6ff', { p: [Math.cos(i) * 0.42, Math.sin(i) * 0.42, 0], glow: 0.9 }) }
+  else if (kind === 'chime') { b.add(cyl(0.02, 0.02, 0.5, 5), '#6a5a48', { p: [0, 0.6, 0] }); b.add(sphere(0.42, 14, 10), '#ffcf4d', { p: [0, 0.12, 0], s: [1, 1.05, 1], glow: 0.45 }); b.add(cyl(0.5, 0.56, 0.16, 16), '#ffe58a', { p: [0, -0.22, 0], glow: 0.6 }); b.add(sphere(0.13), '#fff6c0', { p: [0, -0.38, 0], glow: 1 }); b.add(torus(0.3, 0.035, 6, 16), '#b8861a', { p: [0, 0.2, 0], r: [PI / 2, 0, 0] }) }
   else if (kind === 'spark') { b.add(new THREE.OctahedronGeometry(0.3), '#dff6ff', { s: [1.8, 0.6, 0.6], glow: 1, flat: true }) }
   else b.add(sphere(0.4), '#bfe8ff', { glow: 0.75 }) // bubble
   return b.build()
@@ -188,6 +189,7 @@ export function createView(ctx) {
       else if (e.type === 'cleave') { fx.ring(e.x, e.y, f.def.color, 2.6, 0.22); fx.glow.spawn({ x: e.x, y: e.y, life: 0.2, size: 2.2, aspect: 0.12, rot: 0.6 * f.facing, color: '#ffffff' }); fx.sparkle(e.x, e.y, f.def.color, 8, 0.8) }
       else if (e.type === 'finisher') { spot = 0.6; spotOn = e.f; punch = 2; fx.ring(e.x, e.y, '#ffffff', 9, 0.5); for (let i = 0; i < 12; i++) fx.glow.spawn({ x: e.x, y: e.y, life: 0.4, size: 6, aspect: 0.025, rot: i * 0.52, color: '#ffffff' }) }
       else if (e.type === 'ledge') fx.sparkle(e.x, e.y, '#ffffff', 5, 0.3)
+      else if (e.type === 'target') { fx.ring(e.x, e.y, '#ffe58a', 3.2, 0.4); fx.ring(e.x, e.y, '#ffffff', 1.8, 0.25); fx.flare(e.x, e.y, '#fff2a8', 1.6, 0.25); fx.sparkle(e.x, e.y, '#ffd45a', 18, 1); shake = Math.max(shake, 0.12) }
     }
   }
 
@@ -218,6 +220,15 @@ export function createView(ctx) {
         if (it.kind === 'ingot') fx.glow.spawn({ x: it.x, y: it.y, life: 0.18, size: 0.6, color: '#ff9a3d' })
         if (it.kind === 'kite') fx.glow.spawn({ x: it.x, y: it.y, life: 0.16, size: 0.45, color: '#ffb08a' })
       }
+    }
+    // Chimes hang in the air, swaying, until something rings them.
+    for (const t of match.targets) {
+      if (!t.alive) continue
+      seen.add(t)
+      let m = meshes.get(t)
+      if (!m) { m = new THREE.Mesh(geoOf('chime'), propMat); meshes.set(t, m); scene.add(m) }
+      m.position.set(t.x, t.y, 0); m.rotation.z = Math.sin(time * 2.2 + t.bx) * 0.16; m.scale.setScalar(1.25)
+      if (Math.random() < 0.04) fx.sparkle(t.x, t.y, '#fff2a8', 1, 0.6)
     }
     for (const [k, m] of meshes) if (!seen.has(k)) { scene.remove(m); meshes.delete(k) }
   }
@@ -297,6 +308,8 @@ export function createView(ctx) {
       const x = Math.max(b.left + 4, Math.min(b.right - 4, f.x)), y = Math.max(b.bottom + 4, Math.min(b.top - 4, f.y))
       x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); n++
     }
+    // On a chime run, keep the chimes still to ring in the picture.
+    for (const t of match.targets) if (t.alive && !focus) { x0 = Math.min(x0, t.x + 1.5); x1 = Math.max(x1, t.x - 1.5); y0 = Math.min(y0, t.y + 1); y1 = Math.max(y1, t.y - 2.5); n++ }
     if (!n) { x0 = -6; x1 = 6; y0 = 0; y1 = 4 }
     // Always keep a good piece of the main stage in view.
     x0 = Math.min(x0 - 3.2, -3); x1 = Math.max(x1 + 3.2, 3); y0 = Math.min(y0 - 2, -1.2); y1 = Math.max(y1 + 3.6, 5)

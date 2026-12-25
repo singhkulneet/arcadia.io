@@ -1,5 +1,5 @@
 // Ruckus Isles: the game module the arcade shell loads.
-import { FIGHTERS, STAGES, TOUR, stageById, unlocked, tourFoe, fighterById } from './data.js'
+import { FIGHTERS, STAGES, TOUR, CLASSES, stageById, unlocked, tourFoe, fighterById, courseById, runPoints } from './data.js'
 import { STORY, VOICE, actOf } from './story.js'
 import { makeMatch, step, noInput } from './sim.js'
 import { makeBrain } from './ai.js'
@@ -46,7 +46,7 @@ const controls = {
   start: 'menu',
 }
 
-const newSave = () => ({ tour: 0, best: [], wins: 0, fights: 0, kos: 0, fighter: 'tamsin', fighter2: 'gruff', stage: 'meadow', foes: 1, extra: 0, stocks: 3, items: true, hazards: true, picks: [], track: 'stage', music: 3 })
+const newSave = () => ({ tour: 0, best: [], wins: 0, fights: 0, kos: 0, fighter: 'tamsin', fighter2: 'gruff', stage: 'meadow', foes: 1, extra: 0, stocks: 3, items: true, hazards: true, picks: [], track: 'stage', music: 3, chimes: {}, rush: 0 })
 
 async function create(ctx) {
   const save = ctx.save.data
@@ -64,6 +64,7 @@ async function create(ctx) {
   root.prepend(veil)
   const any = list => list[Math.random() * list.length | 0]
 
+  let scattered = 0
   let match = null, brains = [], mode = 'demo', config = null, phase = 'menu', clock = 0, slow = 0, skipped = false, held = 0, veiled = null
 
   const level = () => ctx.difficulty.level
@@ -92,7 +93,8 @@ async function create(ctx) {
     // Doubles of a fighter get the second colours.
     const seen = {}
     for (const p of cfg.players) { p.palette = seen[p.id] || 0; seen[p.id] = 1 }
-    match = makeMatch({ stage: cfg.stage, players: cfg.players, stocks: cfg.stocks, items: cfg.items, hazards: cfg.hazards, assist: mode === 'online' ? 0 : ctx.difficulty.assist, endless: mode === 'training', seed: cfg.seed })
+    match = makeMatch({ stage: cfg.stage, players: cfg.players, stocks: cfg.stocks, items: cfg.items, hazards: cfg.hazards, assist: mode === 'online' ? 0 : ctx.difficulty.assist, endless: mode === 'training' || mode === 'chimes', seed: cfg.seed, targets: cfg.targets, horde: mode === 'rush' })
+    scattered = 0
     brains = match.fighters.map(f => f.human ? null : mode === 'training' ? null : makeBrain(f.cpu, Math.random, cfg.players[f.i].style))
     view.load(match)
     const names = match.fighters.map((f, i) => mode === 'online' ? (i === net.mine ? 'You' : 'Friend') : mode === 'versus' && f.human ? `P${i + 1} ${f.def.name}` : cfg.players[i].name || (f.giant ? 'Giant ' : '') + (f.shade ? 'Echo of ' : '') + f.def.name)
@@ -101,7 +103,9 @@ async function create(ctx) {
     ctx.audio.intensity(1)
     music.play(save.track === 'stage' ? cfg.round >= 9 ? 'royale' : { moon: 'duel', works: 'clock', flat: 'sunrise', triad: 'frost', wings: 'duel' }[cfg.stage] || cfg.stage : save.track === 'shuffle' ? any(TRACKS.filter(t => t.id !== music.current)).id : save.track)
     hud.announce(cfg.title || stageById(cfg.stage).name, 'Ready', 1.2)
-    if (mode !== 'versus' && mode !== 'online' && (save.fights < 3 || mode === 'training')) {
+    if (mode === 'chimes') hud.help('Ring all ten chimes with any attack. Falling only costs time.')
+    else if (mode === 'rush') hud.help('Echoes fly far from a good hit. They never stop coming: count how many you scatter.')
+    else if (mode !== 'versus' && mode !== 'online' && (save.fights < 3 || mode === 'training')) {
       const d = ctx.input.device
       hud.help(d === 'touch' ? 'Tap Attack for combos. Flick the stick while tapping for other moves. Up + Special saves you.' : d === 'pad' ? 'A attack, B special, X jump, triggers shield. Up + B gets you back.' : 'J attack, K special, Space jump, L shield. Up + K gets you back.')
     }
@@ -132,6 +136,20 @@ async function create(ctx) {
     screens.scene({ small: `${act.name}: ${act.title}`, big: `${i + 1}. ${t.name}`, fight: true }, spoken(STORY[i].before, t, me), () => start(cfg))
   }
 
+  /** How good the echoes in a rush are: better with every one you scatter, and with the difficulty. */
+  const rushSkill = n => Math.min(3, 0.15 + n * 0.06 + ctx.difficulty.mix([0, 0.5, 1]))
+  function startChallenge(kind, id) {
+    const me = chosen(save.fighter)
+    if (kind === 'chimes') {
+      const c = courseById(id)
+      return start({ mode: 'chimes', course: c.id, title: c.name, stage: c.stage, stocks: 1, items: false, hazards: true, targets: c.targets, players: [{ id: me, human: true, team: 0 }], again: () => startChallenge(kind, id) })
+    }
+    // Three echoes from three different classes, none of them you.
+    const kinds = Object.values(CLASSES).sort(() => Math.random() - 0.5).slice(0, 3)
+    const echoes = kinds.map(k => ({ id: any(k.ids.filter(x => x !== me)), cpu: rushSkill(0), team: 1, shade: true, frail: 2.4, start: 35, stocks: 999, style: any(['rush', 'wild', undefined]) }))
+    start({ mode: 'rush', title: 'Echo rush', stage: any(['triad', 'flat', 'wings', 'meadow']), stocks: 2, items: true, hazards: false, players: [{ id: me, human: true, team: 0 }, ...echoes], again: () => startChallenge(kind) })
+  }
+
   const openFighters = () => FIGHTERS.filter(f => unlocked(f, save))
   /** A saved choice, or a surprise. */
   const chosen = (id, avoid = []) => id && id !== 'random' ? id : any(openFighters().filter(f => !avoid.includes(f.id))).id
@@ -155,8 +173,18 @@ async function create(ctx) {
     let title = won ? 'You win!' : 'Knocked out', note = '', next = null, quote = null, ending = null
     if (mode === 'online' && !winner) title = 'Draw'
     if (mode === 'versus') title = winner ? `${winner.human ? 'Player ' + (winner.i + 1) : 'The computer'} wins` : 'Draw'
-    save.fights++; save.kos += me.kos
-    if (won && mode !== 'versus') save.wins++
+    const solo = mode === 'chimes' || mode === 'rush'
+    save.kos += me.kos
+    if (!solo) { save.fights++; if (won && mode !== 'versus') save.wins++ }
+    if (mode === 'chimes') {
+      const points = runPoints(match.frame), old = save.chimes[config.course] || 0
+      title = `All ten in ${(match.frame / 60).toFixed(1)} seconds`; note = `${points} points. ` + (points > old ? (old ? `New best! It was ${old}.` : 'That is your first time on the board.') : `Your best is ${old}.`)
+      if (points > old) save.chimes[config.course] = points
+    }
+    if (mode === 'rush') {
+      title = `${scattered} ${scattered === 1 ? 'echo' : 'echoes'} scattered`; note = scattered > save.rush ? (save.rush ? `New best! It was ${save.rush}.` : 'That is your first time on the board.') : `Your best is ${save.rush}.`
+      save.rush = Math.max(save.rush, scattered)
+    }
     if (mode === 'tour') {
       const i = config.round, t = TOUR[i]
       if (won) {
@@ -172,7 +200,7 @@ async function create(ctx) {
     ctx.save.commit()
     phase = 'results'
     ctx.setControls('menu')
-    const rows = match.fighters.map(f => ({ name: (mode === 'online' ? (f.i === net.mine ? 'You, ' : 'Friend, ') : mode === 'versus' && f.human ? `P${f.i + 1} ` : f.human ? 'You, ' : '') + f.def.name, kos: f.kos, falls: f.falls, dealt: f.dealt }))
+    const rows = match.fighters.filter(f => !solo || f.human).map(f => ({ name: (mode === 'online' ? (f.i === net.mine ? 'You, ' : 'Friend, ') : mode === 'versus' && f.human ? `P${f.i + 1} ` : f.human ? 'You, ' : '') + f.def.name, kos: f.kos, falls: f.falls, dealt: f.dealt }))
     const cfg = config
     ctx.audio.intensity(0.7)
     if (mode === 'online') { net.finished(); return screens.results({ title, note, next, won, rows, again: cfg.again, againLabel: 'Back to the lobby', menu: () => { net.leave(); demo(); screens.title() } }) }
@@ -210,9 +238,9 @@ async function create(ctx) {
   function endFight() {
     phase = 'end'; clock = 0; slow = 0
     const w = match.fighters[match.winner]
-    hud.announce('Game!', '', 1.8)
+    hud.announce(mode === 'chimes' ? 'Rung!' : 'Game!', '', 1.8)
     music.pause()
-    ctx.audio.play(w && (mode === 'online' ? w.i === net.mine : w.human) ? 'win' : 'lose')
+    ctx.audio.play(mode === 'rush' ? (scattered > save.rush ? 'win' : 'lose') : w && (mode === 'online' ? w.i === net.mine : w.human) ? 'win' : 'lose')
   }
 
   const screens = createScreens(root, {
@@ -220,7 +248,7 @@ async function create(ctx) {
     ctx, portraits,
     showcase: (list, box) => view.setShowcase(list, box),
     stagePreview: s => view.stagePreview(s),
-    startTour, startFree,
+    startTour, startFree, startChallenge,
     preview: id => music.play(id === 'shuffle' ? any(TRACKS).id : id === 'stage' ? 'menu' : id),
     volume: i => music.volume(i),
     toTitle() { demo(); screens.title() },
@@ -259,8 +287,14 @@ async function create(ctx) {
       for (const e of match.events) {
         if (e.type === 'ko' && phase === 'fight') {
           ctx.input.rumble(match.fighters[e.f].human ? 1 : 0.5, 220)
-          if (!match.over) hud.announce('K.O.', '', 0.8)
+          if (mode === 'rush' && !match.fighters[e.f].human) {
+            // Every echo scattered makes the next ones sharper.
+            scattered++
+            brains.forEach(b => { if (b) b.setSkill(rushSkill(scattered)) })
+            if (scattered % 10 === 0) hud.announce(String(scattered), 'echoes', 0.8)
+          } else if (!match.over && mode !== 'chimes') hud.announce('K.O.', '', 0.8)
         }
+        if (e.type === 'target' && phase === 'fight') ctx.input.rumble(0.4, 60)
         if (e.type === 'combo' && phase === 'fight') { const v = match.fighters[e.f], at = view.project(v.x, v.y + 3.1 * v.size); hud.combo(e.n, at.x, at.y) }
         if (e.type === 'hit' && phase === 'fight' && match.fighters[e.f].human) ctx.input.rumble(Math.min(1, e.speed / 25), 40 + e.speed * 3)
         // Online, only the host's device decides that the match is over.
@@ -281,6 +315,10 @@ async function create(ctx) {
         veil.classList.toggle('on', spot != null && !ctx.settings.reducedMotion)
       }
       if (phase !== 'menu') hud.update(match, view, ctx, frameDt)
+      if (phase === 'fight' || phase === 'count' || phase === 'end') {
+        if (mode === 'chimes') { const left = match.targets.filter(t => t.alive).length; hud.counter(`${left ? left + (left === 1 ? ' chime' : ' chimes') + ' left' : 'All rung'} · ${(match.frame / 60).toFixed(1)} s`) }
+        else if (mode === 'rush') hud.counter(`Echoes scattered: ${scattered}`)
+      }
     },
     pause() { music.pause(); if (mode === 'online') net.hold(true) },
     resume() { if (phase !== 'end') music.resume(); if (mode === 'online') net.hold(false) },
@@ -295,7 +333,7 @@ async function create(ctx) {
     },
     destroy() { net.close(); music.stop(); view.destroy(); root.remove(); style.remove() },
     /** For the tests. */
-    debug: { get match() { return match }, get phase() { return phase }, get mode() { return mode }, start, startTour, screens, net },
+    debug: { get match() { return match }, get phase() { return phase }, get mode() { return mode }, start, startTour, startChallenge, screens, net },
   }
 }
 

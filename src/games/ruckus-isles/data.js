@@ -328,4 +328,18 @@ export const TOUR = [
 ]
 /** Who a tour place turns out to be, given the player's own fighter. */
 export const tourFoe = (f, me) => f.id === 'self' ? me : f.id === me && f.alt ? f.alt : f.id
+// Chime runs: ring every chime as fast as you can. x, y: where it hangs; ax, ay, period: how it swings.
+const C = (x, y, ax = 0, ay = 0, period = 0) => ({ x, y, ax, ay, period })
+export const COURSES = [
+  { id: 'meadow', name: 'Meadow chimes', stage: 'meadow', note: 'Ten chimes, nothing moving. A good first run.',
+    targets: [C(-7, 1.6), C(7, 1.6), C(0, 2.2), C(-5, 5.4), C(5, 5.4), C(0, 8), C(-2.6, 4.4), C(2.6, 4.4), C(-10.4, 1.6), C(10.4, 1.6)] },
+  { id: 'moon', name: 'Garden chimes', stage: 'moon', note: 'High perches, and two chimes swinging out over the drop.',
+    targets: [C(0, 1.8), C(-4.4, 5), C(4.4, 5), C(-8.2, 7.4), C(8.2, 7.4), C(0, 8.3), C(-6.3, 2), C(6.3, 2), C(-10.2, 2.4, 0, 1.3, 4), C(10.2, 2.4, 0, -1.3, 4)] },
+  { id: 'works', name: 'Clockwork chimes', stage: 'works', note: 'Everything slides, the chimes included.',
+    targets: [C(-5, 1.6), C(5, 1.6), C(0, 2, 4, 0, 5), C(-5.4, 5.2), C(5.4, 5.2), C(0, 7.8), C(-8.2, 1.6), C(8.2, 1.6), C(0, 4.4, 5, 0, 6.5), C(0, 6, 0, 1.2, 3)] },
+]
+export const courseById = id => COURSES.find(c => c.id === id) || COURSES[0]
+/** Points for a chime run: quicker is more. */
+export const runPoints = frames => Math.max(100, Math.round(10000 - frames / 60 * 100))
+
 export const unlocked = (f, save) => !f.unlock || save.tour >= f.unlock

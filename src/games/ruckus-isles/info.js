@@ -18,7 +18,7 @@ export default {
   id: 'ruckus-isles',
   title: 'Ruckus Isles',
   kind: 'Platform brawler',
-  text: 'Nineteen fighters in five classes knock each other off floating islands: blades, bows, spells and heavy hammers.',
+  text: 'Nineteen fighters in five classes knock each other off floating islands. A sixteen-match story, chime runs, an endless Echo rush, and a friend by link.',
   category: 'fighting',
   players: { max: 2, on: 'computer' },
   order: 30,

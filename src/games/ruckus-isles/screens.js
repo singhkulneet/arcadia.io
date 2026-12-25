@@ -1,5 +1,5 @@
 // Title, pickers, how to play and results. Plain DOM buttons, so touch, keys and controllers all work.
-import { CLASSES, FIGHTERS, STAGES, TOUR, unlocked, fighterById, stageById, tourFoe } from './data.js'
+import { CLASSES, FIGHTERS, STAGES, TOUR, COURSES, unlocked, fighterById, stageById, tourFoe, courseById } from './data.js'
 import { ACTS, actOf } from './story.js'
 import { el } from './hud.js'
 import { TRACKS, LEVEL_NAMES } from './music.js'
@@ -43,9 +43,9 @@ export function createScreens(root, app) {
       show('title', logo, el('div', 'ri-menu',
         btn('Isle Tour', () => screens.tour(), 'go', save.tour >= TOUR.length ? 'The story is told. Replay any match.' : `${actOf(save.tour).name}, match ${save.tour + 1} of ${TOUR.length}: ${next.name}`),
         btn('Quick brawl', () => screens.pick('quick'), '', 'You against the computer'),
+        btn('Challenges', () => screens.challenges(), '', 'Chime runs, Echo rush and training'),
         btn('Two players', () => screens.pick('versus'), '', 'Same screen: keys or controllers'),
         btn('Play online', () => app.online(), '', 'A friend on another device, by link'),
-        btn('Training', () => screens.pick('training'), '', 'Practise with no knockouts'),
         btn('Jukebox', () => screens.jukebox()),
         btn('How to play', () => screens.how()),
         btn('Exit to Arcadia', () => app.ctx.exit())))
@@ -71,15 +71,33 @@ export function createScreens(root, app) {
       show('dim', bar('Isle Tour', () => screens.title()), list)
     },
 
+    /** Things to do alone, each with a best to beat. */
+    challenges() {
+      app.showcase(null)
+      const save = app.ctx.save.data
+      const cards = el('div', 'ri-stages')
+      const card = (pic, name, note, best, run, first) => {
+        const b = btn(pic, run)
+        b.append(el('b', '', name), el('small', '', note), el('small', 'ri-best', best))
+        if (first) b.dataset.first = '1'
+        cards.append(b)
+      }
+      const picture = id => { const img = el('img', 'ri-thumb'); img.src = app.stagePreview(stageById(id)); img.alt = ''; return img }
+      COURSES.forEach((c, i) => card(picture(c.stage), c.name, c.note, save.chimes[c.id] ? `Best: ${save.chimes[c.id]} points` : 'Not rung yet', () => screens.pick('chimes', c.id), !i))
+      card(picture('triad'), 'Echo rush', 'Grey echoes keep coming, and keep getting better. How many can you scatter with two lives?', save.rush ? `Best: ${save.rush} echoes` : 'Not tried yet', () => screens.pick('rush'))
+      card(picture('flat'), 'Training', 'Practise on a dummy with no knockouts.', '', () => screens.pick('training'))
+      show('dim', bar('Challenges', () => screens.title()), cards)
+    },
+
     /**
-     * Choose who fights. mode: tour, quick, versus, training. Picking only fills the highlighted
+     * Choose who fights. mode: tour, quick, versus, training, chimes (round is the course), rush. Picking only fills the highlighted
      * place in the line-up; the button at the top right is what moves on.
      */
     pick(mode, round, slot = 0) {
       const save = app.ctx.save.data
       const open = f => unlocked(f, save)
       const openIds = () => FIGHTERS.filter(open).map(f => f.id)
-      const tour = mode === 'tour' ? TOUR[round] : null
+      const tour = mode === 'tour' ? TOUR[round] : null, alone = mode === 'chimes' || mode === 'rush'
       const clean = id => id !== 'random' && openIds().includes(id) ? id : 'random'
       const info = el('div', 'ri-info'), roster = el('div', 'ri-roster'), lineup = el('div', 'ri-lineup'), buttons = new Map()
       const box = el('div', 'ri-preview'), names = el('div', 'ri-names')
@@ -90,7 +108,7 @@ export function createScreens(root, app) {
         const list = [{ tag: mode === 'versus' ? 'P1' : 'You', get: () => clean(save.fighter), set: v => { save.fighter = v } }]
         if (tour) return list.concat(tour.foes.map(f => ({ tag: f.ally ? 'Ally' : 'Rival', fixed: f, giant: f.giant, shade: f.shade, self: f.id === 'self' })))
         if (mode === 'versus') list.push({ tag: 'P2', get: () => clean(save.fighter2), set: v => { save.fighter2 = v } })
-        const cpus = mode === 'versus' ? save.extra : mode === 'training' ? 1 : save.foes
+        const cpus = alone ? 0 : mode === 'versus' ? save.extra : mode === 'training' ? 1 : save.foes
         for (let i = 0; i < cpus; i++) list.push({ tag: mode === 'training' ? 'Dummy' : 'CPU', cpu: i, get: () => clean(save.picks[i]), set: v => { save.picks[i] = v; rolls[i] = null } })
         return list
       }
@@ -169,14 +187,14 @@ export function createScreens(root, app) {
         const list = places()
         for (const p of list) if (p.cpu != null) roll(p.cpu)
         app.ctx.save.commit()
-        if (tour) app.startTour(round); else screens.stage(mode)
+        if (tour) app.startTour(round); else if (alone) app.startChallenge(mode, round); else screens.stage(mode)
       }
       let isle = null
-      if (tour) {
-        const s = stageById(tour.stage), img = el('img'); img.src = app.stagePreview(s); img.alt = ''
+      if (tour || mode === 'chimes') {
+        const s = stageById((tour || courseById(round)).stage), img = el('img'); img.src = app.stagePreview(s); img.alt = ''
         isle = el('div', 'ri-isle', img, el('span', '', el('b', '', s.name), el('small', '', s.note)))
       }
-      show('pick', bar(tour ? tour.name : mode === 'versus' ? 'Choose your fighters' : 'Choose the fighters', () => tour ? screens.tour() : screens.title(), btn(tour ? 'Start match ›' : 'Choose stage ›', go, 'go')), el('div', 'ri-picker', el('div', 'ri-left', isle, lineup, roster, info), box))
+      show('pick', bar(tour ? tour.name : mode === 'chimes' ? courseById(round).name : mode === 'rush' ? 'Echo rush' : mode === 'versus' ? 'Choose your fighters' : 'Choose the fighters', () => tour ? screens.tour() : alone || mode === 'training' ? screens.challenges() : screens.title(), btn(tour ? 'Start match ›' : alone ? 'Start ›' : 'Choose stage ›', go, 'go')), el('div', 'ri-picker', el('div', 'ri-left', isle, lineup, roster, info), box))
       paint()
     },
 
@@ -247,6 +265,7 @@ export function createScreens(root, app) {
         ['Classes', 'Lights string hits together. Heavies armour their smashes. Sword tips hit hardest. Archers shoot with smash, forward-tilt and forward-air. Mages strike from a step away.'],
         ['Ledge', 'Hanging from the edge: jump, climb, roll in with Shield, or climb up swinging with Attack.'],
         ['Items', 'Apple heals. Bomb: attack to throw. Mallet hits hard. Star powers you up.'],
+        ['Challenges', 'Chime runs: ring all ten chimes with any attack, as fast as you can. Echo rush: echoes fly far but never stop coming.'],
       ]
       const dl = el('dl', 'ri-how')
       for (const [k, v] of rows) dl.append(el('dt', '', k), el('dd', '', v))

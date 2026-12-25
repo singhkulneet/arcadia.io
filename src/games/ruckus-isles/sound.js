@@ -118,6 +118,7 @@ export function createSound(audio) {
         else if (e.type === 'strike') audio.play('bighit', { pan: p, rate: 1.5, volume: 0.7 })
         else if (e.type === 'quake') { audio.play('explode'); audio.play('bighit', { rate: 0.6 }) }
         else if (e.type === 'finisher') { audio.synth({ type: 'square', from: 2000, to: 120, time: 0.45, volume: 0.16, pan: p }); audio.play('explode', { pan: p, rate: 1.3 }) }
+        else if (e.type === 'target') { const f0 = 660 * 2 ** ((9 - Math.min(9, e.left)) / 12); audio.synth({ type: 'triangle', from: f0, time: 0.7, volume: 0.3, pan: p }); audio.synth({ type: 'sine', from: f0 * 2.01, time: 0.5, volume: 0.14, pan: p }); audio.synth({ type: 'sine', from: f0 * 3, time: 0.25, volume: 0.07, pan: p }) }
         else if (e.type === 'pickup') audio.play(e.kind === 'apple' ? 'coin' : 'power', { pan: p })
       }
     },

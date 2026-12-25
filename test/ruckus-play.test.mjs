@@ -85,3 +85,39 @@ test('the last tour match ends with the ending, then the results with the closin
   assert.ok(await page.locator('.ri-quote').count(), 'the closing line is on the results')
   assert.deepEqual(g.errors, []); await g.close()
 })
+
+test('touch: a chime run from the Challenges screen counts down, ends when the last chime rings and keeps the best', { timeout: 120000 }, async () => {
+  const g = await phone(), { page } = g
+  await page.tap('button:has-text("Challenges")')
+  await page.tap('button:has-text("Meadow chimes")')
+  await page.tap('button:has-text("Start")')
+  await page.waitForFunction(() => __shell.session.instance.debug.phase === 'fight')
+  await page.waitForSelector('.ri-count:has-text("10 chimes left")')
+  // Ring nine by hand of the test, and the last one with a real tap on Attack.
+  await page.evaluate(() => { const m = __shell.session.instance.debug.match, f = m.fighters[0]; m.targets.forEach((t, i) => { if (i) t.alive = false }); f.x = m.targets[0].x + 1; f.y = 0; f.facing = -1; f.vx = 0 })
+  await page.waitForSelector('.ri-count:has-text("1 chime left")')
+  const b = await page.locator('.tbtn', { hasText: 'Attack' }).boundingBox()
+  await g.down(1, b.x + b.width / 2, b.y + b.height / 2); await page.waitForTimeout(80); await g.up(1)
+  await page.waitForSelector('.ri-result:has-text("All ten in")', { timeout: 20000 })
+  assert.match(await page.textContent('.ri-result'), /points/)
+  await page.tap('button:has-text("Menu")'); await page.tap('button:has-text("Challenges")')
+  assert.match(await page.textContent('button:has-text("Meadow chimes")'), /Best: \d+ points/)
+  assert.deepEqual(g.errors, []); await g.close()
+})
+
+test('Echo rush counts the echoes scattered, ends with your last life and keeps the best', { timeout: 120000 }, async () => {
+  const g = await phone(), { page } = g
+  await page.tap('button:has-text("Challenges")')
+  await page.tap('button:has-text("Echo rush")')
+  await page.tap('button:has-text("Start")')
+  await page.waitForFunction(() => __shell.session.instance.debug.phase === 'fight')
+  const d = f => page.evaluate(f)
+  assert.deepEqual(await d(() => __shell.session.instance.debug.match.fighters.map(f => [f.human, f.shade, f.frail])), [[true, false, 1], [false, true, 2.4], [false, true, 2.4], [false, true, 2.4]])
+  await d(() => { const m = __shell.session.instance.debug.match; m.fighters[0].invuln = 600; m.fighters[1].x = 60; m.fighters[2].x = -60 })
+  await page.waitForSelector('.ri-count:has-text("Echoes scattered: 2")')
+  await d(() => { const m = __shell.session.instance.debug.match; m.fighters[0].stocks = 1; m.fighters[0].invuln = 0; m.fighters[0].x = 60 })
+  await page.waitForSelector('.ri-result:has-text("2 echoes scattered")', { timeout: 20000 })
+  await page.tap('button:has-text("Menu")'); await page.tap('button:has-text("Challenges")')
+  assert.match(await page.textContent('button:has-text("Echo rush")'), /Best: 2 echoes/)
+  assert.deepEqual(g.errors, []); await g.close()
+})

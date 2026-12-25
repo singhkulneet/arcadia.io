@@ -228,3 +228,73 @@ test('a middling player wins every tour match on the base setting more often tha
   })
   assert.deepEqual(weak, [])
 })
+
+// ---- challenges: chime runs and the echo rush
+import { COURSES, runPoints } from '../src/games/ruckus-isles/data.js'
+
+/** A plain player for a chime run: walk under the nearest chime, jump, swing; get back if it falls off. */
+function ringer(m, f) {
+  const inp = noInput(), home = m.platforms.find(p => p.solid), edge = home.w / 2
+  const over = m.platforms.some(p => Math.abs(f.x - p.x) < p.w / 2 && f.y >= p.y - 0.2)
+  let t = null, best = 1e9
+  for (const c of m.targets) if (c.alive) { const d = Math.abs(c.x - f.x) + Math.abs(c.y - f.y - 1) * 0.6; if (d < best) { best = d; t = c } }
+  if (!t) return inp
+  const dx = t.x - f.x, dy = t.y - (f.y + 1.1), out = Math.abs(t.x) > edge
+  // Off the island and dropping below it: come home first.
+  if (!over && !f.grounded && (f.y < -0.5 || f.vy < -6 && Math.abs(dx) > 2.5)) {
+    inp.x = -Math.sign(f.x)
+    if (f.state === 'attack' && f.move.kind === 'jet') { inp.y = f.y < 1.5 ? -1 : 0; inp.x *= inp.y ? 0.5 : 1 } else if (f.state === 'attack' && f.move.kind === 'teleport') inp.y = -1
+    else if (f.state === 'air' && f.vy <= 0) { if (f.jumps > 0) inp.jumpP = inp.jump = true; else if (!f.usedUp) { inp.y = -1; inp.specialP = inp.special = true } }
+    inp.jump = true
+    return inp
+  }
+  const free = f.state === 'idle' || f.state === 'run' || f.state === 'air'
+  if (Math.abs(dx) > 0.5) inp.x = Math.sign(dx)
+  // Never walk off: stop at the lip and jump out for chimes over the drop.
+  if (f.grounded && f.ground === home && Math.abs(f.x + inp.x * 0.6 - home.x) > edge - 0.3) { if (!out) inp.x = 0; else if (free) inp.jumpP = true }
+  // On a perch with the chime below: drop through, or walk off the end.
+  if (f.grounded && f.ground !== home && dy < -1.3) { if (Math.abs(dx) < 2) { inp.x = 0; inp.y = 1 } return inp }
+  // Standing beside it: turn and jab. Otherwise jump up beside it and spin: the spinning air attack reaches all round.
+  const ahead = dy - f.vy * 0.12
+  if (f.grounded && free && Math.abs(dx) < 1.5 && dy > -0.9 && dy < 1) { inp.x = 0; inp.face = Math.sign(dx) || 1; inp.attackP = inp.attack = true } else if (!f.grounded && free && Math.abs(dx) < 1.3 && Math.abs(ahead) < 1.2) { inp.x = 0; inp.attackP = inp.attack = true } else if (Math.abs(dx) < (out ? 3.5 : 1.4) && dy > -0.4 && free && (f.grounded || f.vy < 1 && f.jumps > 0 && dy > 1.2)) inp.jumpP = true
+  inp.jump = true
+  return inp
+}
+
+test('every fighter can ring every chime on every course', () => {
+  const stuck = []
+  for (const c of COURSES) for (const def of FIGHTERS) {
+    const m = makeMatch({ stage: c.stage, seed: 3, items: false, endless: true, targets: c.targets, players: [{ id: def.id, human: true }] })
+    for (let i = 0; i < 60 * 150 && !m.over; i++) step(m, [ringer(m, m.fighters[0])])
+    if (!m.over) stuck.push(`${def.id} on ${c.id}: ${m.targets.filter(t => t.alive).map(t => `${t.bx},${t.by}`).join(' ')} left, ${m.fighters[0].falls} falls`)
+    else assert.equal(m.winner, 0)
+  }
+  assert.deepEqual(stuck, [])
+  assert.ok(runPoints(60 * 20) > runPoints(60 * 30) && runPoints(60 * 3600) === 100)
+})
+
+test('shots ring chimes too, and a run does not end while one is left', () => {
+  const m = makeMatch({ stage: 'flat', seed: 1, items: false, endless: true, targets: [{ x: 6, y: 1.3 }, { x: -30, y: 5 }], players: [{ id: 'linnet', human: true }] })
+  const f = m.fighters[0]
+  for (let i = 0; i < 80; i++) step(m, [noInput()])
+  f.x = 0; f.facing = 1
+  let rang = 0
+  for (let i = 0; i < 120; i++) { const inp = noInput(); if (i === 0) inp.specialP = inp.special = true; step(m, [inp]); rang += m.events.filter(e => e.type === 'target').length }
+  assert.equal(rang, 1); assert.equal(m.over, false)
+})
+
+test('in a rush the echoes keep coming back, quickly, while you have lives', () => {
+  const m = makeMatch({ stage: 'flat', seed: 5, items: false, horde: true, stocks: 2, players: [{ id: 'gruff', human: true, team: 0 }, { id: 'nim', team: 1, shade: true, frail: 2, stocks: 999 }] })
+  const [me, echo] = m.fighters
+  for (let n = 0; n < 5; n++) {
+    echo.x = 40
+    let back = -1
+    for (let i = 0; i < 200 && back < 0; i++) { step(m, [noInput(), noInput()]); if (echo.state !== 'dead' && Math.abs(echo.x) < 9) back = i }
+    assert.ok(back > 0 && back < 100, `echo ${n + 1} came back`)
+    assert.ok(echo.invuln <= 40)
+  }
+  assert.equal(m.over, false); assert.equal(echo.falls, 5)
+  me.stocks = 1; me.x = 40
+  for (let i = 0; i < 10; i++) step(m, [noInput(), noInput()])
+  assert.equal(m.over, true)
+})
